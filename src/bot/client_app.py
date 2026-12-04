@@ -19,6 +19,7 @@ from src.bot.handlers.client_handlers import router as client_router
 from src.bot.handlers.service_messages import build_service_messages_router
 from src.bot.handlers.hockey_game_handlers import router as hockey_game_router
 from src.bot.handlers.ice_company_handlers import router as ice_company_router
+from src.bot.handlers.ice_going_ask_handlers import router as ice_going_ask_router
 from src.bot.winter_bot import client_router as winter_client_router
 from src.bot.main_mini_app_check import warn_if_main_mini_app_missing
 from src.bot.middlewares.client_menu_sync_middleware import ClientMenuSyncMiddleware
@@ -64,6 +65,7 @@ async def main(*, embedded: bool = False) -> None:
     dp.update.outer_middleware(ClientMenuSyncMiddleware())
     dp.include_router(build_service_messages_router())
     dp.include_router(ice_company_router)
+    dp.include_router(ice_going_ask_router)
     dp.include_router(winter_client_router)
     dp.include_router(hockey_game_router)
     dp.include_router(client_router)
