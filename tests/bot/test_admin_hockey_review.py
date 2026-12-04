@@ -288,7 +288,9 @@ async def test_close_month_button_writes_crowns_once(db_session) -> None:
 
 
 @pytest.mark.asyncio
-async def test_close_month_refuses_while_matches_are_open(db_session) -> None:
+async def test_close_month_refuses_while_matches_are_open(db_session, monkeypatch) -> None:
+    from src.application import hockey_races
+
     race = await ensure_month_race(db_session, now=at(10))
     await db_session.execute(
         text("""
@@ -297,6 +299,13 @@ async def test_close_month_refuses_while_matches_are_open(db_session) -> None:
             """),
         {"s": at(28)},
     )
+    real = hockey_races.confirm_close_month_by_race
+
+    async def _in_november(session, **kwargs):
+        kwargs["now"] = at(22)
+        return await real(session, **kwargs)
+
+    monkeypatch.setattr(hockey_races, "confirm_close_month_by_race", _in_november)
     cb = _callback(f"hk:cm:{race.id}:-")
     await admin_handlers.on_hockey_close_month(cb)
     assert "несыгранные" in cb.answer.await_args.args[0] or "Срез закрыть нельзя" in cb.answer.await_args.args[0]
