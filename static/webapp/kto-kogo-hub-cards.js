@@ -212,9 +212,13 @@
 
   // ---------- начался, итога нет (TASK-359) ----------
 
-  /** Мои ходы на начавшихся матчах без итога: матч не пропадает из хаба между стартом и подтверждением итога. */
+  /** Мои ходы на начавшихся матчах без итога + матч клуба: без потолка в три карточки. */
+  function pendingClub() {
+    return state.profile && state.profile.club ? state.profile.club.name : null;
+  }
+
   function pendingList() {
-    return S.pendingMatches(state.matches, new Date());
+    return S.hubPendingMatches(state.matches, pendingClub(), new Date());
   }
 
   function pendingSection() {
@@ -222,10 +226,10 @@
     var items = pendingList();
     if (!items.length) return null;
     var now = new Date();
-    var club = state.profile && state.profile.club ? state.profile.club.name : null;
+    var club = pendingClub();
     return h('div', { class: 'kk-sec' }, [
       h('div', { class: 'kk-sec__head' }, [h('h2', { class: 'kk-lbl kk-lbl--h', text: S.pendingHead(items, club, now) })]),
-      h('div', { class: 'kk-ml-list' }, items.slice(0, 3).map(function (m) { return K.matchRows.row(m, now); })),
+      h('div', { class: 'kk-ml-list' }, items.map(function (m) { return K.matchRows.row(m, now); })),
     ]);
   }
 
