@@ -91,6 +91,12 @@ async def arena(db_session) -> dict:
     return {"city_id": city_id, "arena_id": arena_id}
 
 
+def future_puck_drop(*, days: int = 21) -> datetime:
+    """19:30 Минск, ещё не начался. Фиксированная дата в тесте протухает, как 2 декабря 2026."""
+    when = datetime.now(timezone.utc) + timedelta(days=days)
+    return when.replace(hour=16, minute=30, second=0, microsecond=0)
+
+
 async def _match(
     db_session,
     *,

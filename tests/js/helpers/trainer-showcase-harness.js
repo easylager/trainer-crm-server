@@ -123,6 +123,9 @@ function trackAppButtons(el, doc) {
 // Тест, который сам включил t.mock.timers (подменил глобальный Date), получает свои часы, а не эти.
 const RealDate = Date;
 const FIXED_NOW = Date.parse('2026-11-19T09:00:00Z');
+const HARNESS_TODAY = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Europe/Minsk', year: 'numeric', month: '2-digit', day: '2-digit',
+}).format(new Date(FIXED_NOW));
 class FixedDate extends Date {
   constructor(...args) { if (args.length) super(...args); else super(FIXED_NOW); }
   static now() { return FIXED_NOW; }
@@ -248,4 +251,4 @@ function boot({ search = '', routes = [], profiles = { items: [], default_profil
   };
 }
 
-module.exports = { boot, resp, tick };
+module.exports = { boot, resp, tick, HARNESS_TODAY };

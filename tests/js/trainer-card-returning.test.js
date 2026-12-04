@@ -9,11 +9,7 @@ const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { boot, resp, tick } = require('./helpers/trainer-showcase-harness');
-
-function minskToday() {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Minsk', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
-}
+const { boot, resp, tick, HARNESS_TODAY } = require('./helpers/trainer-showcase-harness');
 
 function addDays(iso, n) {
   const d = new Date(iso + 'T00:00:00Z');
@@ -21,7 +17,7 @@ function addDays(iso, n) {
   return d.toISOString().slice(0, 10);
 }
 
-const TODAY = minskToday();
+const TODAY = HARNESS_TODAY;
 const D1 = addDays(TODAY, 1);
 const D2 = addDays(TODAY, 2);
 

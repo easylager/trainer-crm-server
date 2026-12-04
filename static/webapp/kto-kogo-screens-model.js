@@ -1298,17 +1298,57 @@
     return startMs(a) - startMs(b) || a.id - b.id;
   }
 
+  function isClubMatch(m, club) {
+    return !!club && (m.home_team === club || m.away_team === club);
+  }
+
+  function pendingPhase(m, now) {
+    var ph = matchPhase(m, now);
+    if (ph === 'live') return 'live';
+    if (ph === 'waiting' && !isStale(m, now)) return 'waiting';
+    return null;
+  }
+
   /** Мои ходы на начавшихся матчах без итога: идущие первыми, дальше ждущие итога. Для хаба игры и сводки. */
   function pendingMatches(list, now) {
     var live = [];
     var waiting = [];
     (list || []).forEach(function (m) {
       if (!m.my_pick) return;
-      var ph = matchPhase(m, now);
+      var ph = pendingPhase(m, now);
       if (ph === 'live') live.push(m);
-      else if (ph === 'waiting' && !isStale(m, now)) waiting.push(m);
+      else if (ph === 'waiting') waiting.push(m);
     });
     return live.sort(byStart).concat(waiting.sort(byStart));
+  }
+
+  /**
+   * Хаб: все идущие и ждущие итог с моим ходом, плюс матч клуба (даже без хода).
+   * Клуб — вверху, иначе при трёх параллельных играх его съедало «Все матчи».
+   */
+  function hubPendingMatches(list, club, now) {
+    var seen = {};
+    var live = [];
+    var waiting = [];
+    function take(m, force) {
+      if (!m || seen[m.id]) return;
+      var ph = pendingPhase(m, now);
+      if (!ph) return;
+      if (!force && !m.my_pick) return;
+      seen[m.id] = true;
+      if (ph === 'live') live.push(m);
+      else waiting.push(m);
+    }
+    (list || []).forEach(function (m) { take(m, isClubMatch(m, club)); });
+    function pin(arr) {
+      var mine = [];
+      var rest = [];
+      arr.sort(byStart).forEach(function (m) {
+        (isClubMatch(m, club) ? mine : rest).push(m);
+      });
+      return mine.concat(rest);
+    }
+    return pin(live).concat(pin(waiting));
   }
 
   /** Заголовок блока хаба: «ТВОЯ КОМАНДА · ЖДЁМ ИТОГ», «ИДЁТ», «ИДЁТ И ЖДЁМ ИТОГ». */
@@ -1858,6 +1898,7 @@
     matchPhase: matchPhase,
     isStale: isStale,
     pendingMatches: pendingMatches,
+    hubPendingMatches: hubPendingMatches,
     pendingHead: pendingHead,
     waitNote: waitNote,
     dayHeading: dayHeading,

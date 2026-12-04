@@ -9,10 +9,10 @@ import pytest
 from PIL import Image
 from sqlalchemy import text
 
-from tests.api.test_hockey_event import _client, _env, _match, arena  # noqa: F401
+from tests.api.test_hockey_event import _client, _env, _match, arena, future_puck_drop  # noqa: F401
 from tests.api.test_ice_invites import _headers
 
-START = datetime(2026, 12, 2, 16, 30, tzinfo=timezone.utc)  # ср, 2 декабря, 19:30 по Минску
+START = future_puck_drop()
 
 
 async def _invite(client, **body):

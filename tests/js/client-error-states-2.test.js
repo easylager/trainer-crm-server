@@ -87,6 +87,8 @@ describe('«Сообщить об ошибке» вне Telegram', () => {
       document: {
         readyState: 'complete',
         getElementById: (id) => els[id] || (id === 'btnHome' || id === 'btnBack' ? makeElement(id) : null),
+        querySelector: () => null,
+        querySelectorAll: () => [],
         addEventListener() {},
       },
       fetch: () => json({}),

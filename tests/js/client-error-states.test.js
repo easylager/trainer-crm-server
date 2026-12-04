@@ -193,6 +193,8 @@ async function bootArena(opts) {
         if (id === 'btnHome' || id === 'btnBack' || id === 'headerTitle') return makeElement(id);
         return null;
       },
+      querySelector: () => null,
+      querySelectorAll: () => [],
       addEventListener() {},
     },
     fetch: (url, init) => {
