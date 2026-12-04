@@ -15,7 +15,7 @@ pydantic>=2.5.0
 pydantic-settings>=2.1.0
 
 # API (upload endpoint)
-fastapi>=0.115.0,<0.165
+fastapi>=0.115.0,<0.164
 uvicorn[standard]>=0.32.0
 boto3>=1.35.0
 Pillow>=10.0.0
@@ -26,6 +26,8 @@ pytesseract>=0.3.10  # OCR for photo-only regional ice schedules (Orsha, Shklov)
 
 # Observability
 sentry-sdk[fastapi]>=2.19.0,<3
+# FastAPI 0.164+ native telemetry calls Logs API; 1.46 changed get_logger() and CI explodes.
+opentelemetry-api>=1.45.0,<1.46
 
 # Utils
 python-dotenv>=1.0.0
