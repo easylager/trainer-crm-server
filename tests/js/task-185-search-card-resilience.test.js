@@ -184,6 +184,8 @@ async function bootArenaCard(fetchImpl) {
         if (id === 'btnHome' || id === 'btnBack') return makeElement(id);
         return null;
       },
+      querySelector: () => null,
+      querySelectorAll: () => [],
       addEventListener() {},
     },
     fetch: fetchImpl,
