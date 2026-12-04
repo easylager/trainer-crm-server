@@ -15,7 +15,7 @@ pydantic>=2.5.0
 pydantic-settings>=2.1.0
 
 # API (upload endpoint)
-fastapi>=0.115.0
+fastapi>=0.115.0,<0.165
 uvicorn[standard]>=0.32.0
 boto3>=1.35.0
 Pillow>=10.0.0
@@ -25,7 +25,7 @@ pymupdf>=1.24.0
 pytesseract>=0.3.10  # OCR for photo-only regional ice schedules (Orsha, Shklov); needs system `tesseract` + `rus` language pack
 
 # Observability
-sentry-sdk[fastapi]>=2.19.0
+sentry-sdk[fastapi]>=2.19.0,<3
 
 # Utils
 python-dotenv>=1.0.0
