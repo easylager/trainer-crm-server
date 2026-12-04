@@ -80,6 +80,11 @@ async def _ensure_asks(db_session) -> None:
     await db_session.commit()
 
 
+def _afternoon() -> datetime:
+    """17:00 Минска: due через час не уезжает на утро (стенка 21:30)."""
+    return datetime(2026, 12, 4, 14, 0, tzinfo=timezone.utc)
+
+
 @pytest.mark.asyncio
 async def test_send_then_went_and_load(app_use_test_db, db_session, monkeypatch) -> None:
     await _ensure_asks(db_session)
@@ -87,7 +92,8 @@ async def test_send_then_went_and_load(app_use_test_db, db_session, monkeypatch)
     tid = _tid()
     client_id = await _client_row(db_session, telegram_id=tid)
     arena_id, sid = await _rink_and_session(db_session)
-    ended = datetime.now(timezone.utc) - timedelta(hours=2)
+    now = _afternoon()
+    ended = now - timedelta(hours=2)
     await db_session.execute(
         text(
             """
@@ -106,7 +112,7 @@ async def test_send_then_went_and_load(app_use_test_db, db_session, monkeypatch)
 
     bot = AsyncMock()
     bot.send_message = AsyncMock(return_value=SimpleNamespace(message_id=77))
-    n = await send_due(db_session, bot, now=datetime.now(timezone.utc))
+    n = await send_due(db_session, bot, now=now)
     assert n == 1
     bot.send_message.assert_awaited_once()
     body = bot.send_message.await_args.kwargs["text"]
@@ -117,13 +123,12 @@ async def test_send_then_went_and_load(app_use_test_db, db_session, monkeypatch)
         ).scalar_one()
     )
 
-    now = datetime.now(timezone.utc)
     went = await answer_went(db_session, ask_id, tid, went=True, now=now)
     assert went and went["status"] == STATUS_LOAD
     load = await answer_load(db_session, ask_id, tid, level=LOAD_PACKED, now=now)
     assert load and load["status"] == STATUS_DONE and load["load_level"] == 3
 
-    again = await send_due(db_session, bot, now=datetime.now(timezone.utc))
+    again = await send_due(db_session, bot, now=now)
     assert again == 0
 
 
@@ -134,7 +139,8 @@ async def test_did_not_go(app_use_test_db, db_session, monkeypatch) -> None:
     tid = _tid()
     client_id = await _client_row(db_session, telegram_id=tid)
     _, sid = await _rink_and_session(db_session)
-    ended = datetime.now(timezone.utc) - timedelta(hours=2)
+    now = _afternoon()
+    ended = now - timedelta(hours=2)
     await db_session.execute(
         text("UPDATE ice_sessions SET starts_at_utc = :s, ends_at_utc = :e WHERE id = :id"),
         {"s": ended - timedelta(minutes=45), "e": ended, "id": sid},
@@ -146,7 +152,7 @@ async def test_did_not_go(app_use_test_db, db_session, monkeypatch) -> None:
     await db_session.commit()
     bot = AsyncMock()
     bot.send_message = AsyncMock(return_value=SimpleNamespace(message_id=1))
-    assert await send_due(db_session, bot, now=datetime.now(timezone.utc)) == 1
+    assert await send_due(db_session, bot, now=now) == 1
     ask_id = int(
         (
             await db_session.execute(
