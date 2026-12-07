@@ -4,8 +4,9 @@
 Единственное место продукта с тёмной, драматичной подачей (DEC-007): это не часть
 интерфейса, а экспортируемый артефакт для чужой ленты. В чате его сначала видят,
 потом читают, поэтому на картинке — план, а не реклама: что, когда, почём, где.
-Фото арены сюда сознательно не тянем: оно лежит в объектном хранилище, а рендер
-не должен ходить в сеть; и фотография катка не говорит «сб 20:30, 25 BYN».
+Приглашение «Погнали кататься?» — цельная карточка: фото слева на og и сверху
+на сторис, текст справа или снизу. Байты фото передаёт вызывающий код, рендер
+в сеть не ходит. Остальные картинки места по-прежнему без фото.
 
 Всё, что на картинке, берётся из той же модели, что и страница (``place_page``):
 ни одной декоративной цифры.
@@ -21,6 +22,7 @@ from urllib.parse import urlparse
 from PIL import Image, ImageDraw, ImageFont
 
 from src.application.ice_city_day_og import _font
+from src.application.og_snow import fade_edge, paste_cover
 from src.shared.venue_types import has_public_skating
 from src.application.ice_city_day import plural_ru
 from src.application.place_page import (
@@ -383,6 +385,135 @@ def _render_story(
     return img
 
 
+_INVITE_TOP = (18, 51, 60)
+_INVITE_BOTTOM = (10, 28, 34)
+_INVITE_INK = (232, 244, 246)
+_INVITE_MUTED = (138, 160, 168)
+_INVITE_KIND = (106, 128, 136)
+_INVITE_SERIAL = (106, 144, 152)
+_INVITE_WHEN = (61, 214, 198)
+
+
+def _invite_panel(size: tuple[int, int]) -> Image.Image:
+    w, h = size
+    img = Image.new("RGB", size, _INVITE_BOTTOM)
+    draw = ImageDraw.Draw(img)
+    for y in range(h):
+        t = y / max(1, h - 1)
+        color = tuple(int(_INVITE_TOP[i] + (_INVITE_BOTTOM[i] - _INVITE_TOP[i]) * t) for i in range(3))
+        draw.line([(0, y), (w, y)], fill=color)
+    return img
+
+
+def _invite_headline(kicker: str) -> str:
+    if "КАТАТЬСЯ" in (kicker or ""):
+        return "Погнали кататься?"
+    return "Погнали?"
+
+
+def _render_invite_og(
+    lines: Mapping[str, str],
+    *,
+    cover_bytes: bytes | None,
+) -> Image.Image:
+    """Горизонтальная карточка: фото ~42%, справа приглашение. Не билет."""
+    w, h = OG_SIZE
+    img = _invite_panel(OG_SIZE)
+    photo_w = int(w * 0.42)
+    if paste_cover(img, cover_bytes, (0, 0, photo_w, h), focus=(0.5, 0.35)):
+        fade_edge(img, (0, 0, photo_w, h), side="right", width=56, color=_INVITE_BOTTOM)
+    draw = ImageDraw.Draw(img)
+    draw.polygon([(w - 64, 0), (w, 0), (w, 64)], fill=_INVITE_WHEN)
+    left = photo_w + 44
+    inner = w - left - 40
+    f_serial = _font("Inter-SemiBold.ttf", 22)
+    f_title = _font("Inter-Bold.ttf", 48)
+    f_place = _font("Inter-Regular.ttf", 32)
+    f_kind = _font("Inter-Regular.ttf", 28)
+    f_when = _font("Inter-Bold.ttf", 46)
+    f_price = _font("Inter-Regular.ttf", 28)
+    y = 52
+    draw.text((left, y), "ПРИГЛАШЕНИЕ · GLIDE", font=f_serial, fill=_INVITE_SERIAL)
+    y += 40
+    for line in _wrap(draw, _invite_headline(lines["kicker"]), f_title, inner, 2):
+        draw.text((left, y), line, font=f_title, fill=_INVITE_INK)
+        y += 56
+    y += 8
+    for line in _wrap(draw, lines["title"], f_place, inner, 2):
+        draw.text((left, y), line, font=f_place, fill=_INVITE_MUTED)
+        y += 38
+    if lines.get("kind"):
+        y += 4
+        for line in _wrap(draw, lines["kind"], f_kind, inner, 2):
+            draw.text((left, y), line, font=f_kind, fill=_INVITE_KIND)
+            y += 34
+    y += 16
+    for line in _wrap(draw, lines["big"], f_when, inner, 2):
+        draw.text((left, y), line, font=f_when, fill=_INVITE_WHEN)
+        y += 54
+    if lines.get("sub"):
+        y += 6
+        for line in _wrap(draw, lines["sub"], f_price, inner, 1):
+            draw.text((left, y), line, font=f_price, fill=_INVITE_MUTED)
+    return img
+
+
+def _render_invite_story(
+    lines: Mapping[str, str],
+    *,
+    share_url: str,
+    cover_bytes: bytes | None,
+) -> Image.Image:
+    """Сторис: фото сверху ~48%, тот же текст. QR внизу — картинка в сторис не кликается."""
+    w, h = STORY_SIZE
+    img = _invite_panel(STORY_SIZE)
+    photo_h = int(h * 0.48)
+    if paste_cover(img, cover_bytes, (0, 0, w, photo_h), focus=(0.5, 0.38)):
+        fade_edge(img, (0, 0, w, photo_h), side="bottom", width=72, color=_INVITE_BOTTOM)
+    draw = ImageDraw.Draw(img)
+    draw.polygon([(w - 84, 0), (w, 0), (w, 84)], fill=_INVITE_WHEN)
+    x = 64
+    inner = w - x * 2
+    y = photo_h + 48
+    f_serial = _font("Inter-SemiBold.ttf", 32)
+    f_title = _font("Inter-Bold.ttf", 78)
+    f_place = _font("Inter-Regular.ttf", 44)
+    f_kind = _font("Inter-Regular.ttf", 40)
+    f_when = _font("Inter-Bold.ttf", 72)
+    f_price = _font("Inter-Regular.ttf", 40)
+    f_hint = _font("Inter-Regular.ttf", 32)
+    draw.text((x, y), "ПРИГЛАШЕНИЕ · GLIDE", font=f_serial, fill=_INVITE_SERIAL)
+    y += 52
+    for line in _wrap(draw, _invite_headline(lines["kicker"]), f_title, inner, 3):
+        draw.text((x, y), line, font=f_title, fill=_INVITE_INK)
+        y += 90
+    y += 12
+    for line in _wrap(draw, lines["title"], f_place, inner, 3):
+        draw.text((x, y), line, font=f_place, fill=_INVITE_MUTED)
+        y += 52
+    if lines.get("kind"):
+        y += 6
+        for line in _wrap(draw, lines["kind"], f_kind, inner, 2):
+            draw.text((x, y), line, font=f_kind, fill=_INVITE_KIND)
+            y += 48
+    y += 20
+    for line in _wrap(draw, lines["big"], f_when, inner, 2):
+        draw.text((x, y), line, font=f_when, fill=_INVITE_WHEN)
+        y += 84
+    if lines.get("sub"):
+        y += 8
+        for line in _wrap(draw, lines["sub"], f_price, inner, 2):
+            draw.text((x, y), line, font=f_price, fill=_INVITE_MUTED)
+            y += 48
+    qr = _story_qr_image(share_url, _STORY_QR_SIZE)
+    if qr is not None:
+        qx = x + inner - _STORY_QR_SIZE
+        qy = h - _STORY_QR_SIZE - 64
+        img.paste(qr, (qx, qy))
+        draw.text((x, qy + 24), "Сканируй QR", font=f_hint, fill=_INVITE_MUTED)
+    return img
+
+
 def render_place_card(
     view: Mapping[str, Any],
     *,
@@ -391,14 +522,22 @@ def render_place_card(
     share_url: str = "",
     display_path: str = "",
     display_url: str = "",
+    cover_bytes: bytes | None = None,
 ) -> bytes:
     lines = card_lines(view, invite=invite)
     dp = display_path or display_url
-    img = (
-        _render_story(view, lines, share_url=share_url, display_path=dp)
-        if story
-        else _render_og(view, lines)
-    )
+    if invite and lines["kicker"].startswith("ПОГНАЛИ"):
+        img = (
+            _render_invite_story(lines, share_url=share_url, cover_bytes=cover_bytes)
+            if story
+            else _render_invite_og(lines, cover_bytes=cover_bytes)
+        )
+    else:
+        img = (
+            _render_story(view, lines, share_url=share_url, display_path=dp)
+            if story
+            else _render_og(view, lines)
+        )
     buf = io.BytesIO()
     img.save(buf, format="PNG", optimize=True)
     return buf.getvalue()

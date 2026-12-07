@@ -1704,6 +1704,9 @@ async def get_platform_stats(session: AsyncSession) -> dict:
     from src.application.hockey_promo import promo_report
 
     kk_promo = await promo_report(session)
+    from src.application.ice_going_admin_pulse import get_ice_going_pulse
+
+    ice_going_pulse = await get_ice_going_pulse(session)
     from src.application.warm_report import admin_slice as warm_admin_slice
 
     try:
@@ -1728,6 +1731,7 @@ async def get_platform_stats(session: AsyncSession) -> dict:
         "ice_watch_by_arena": ice_watch_by_arena,
         "booking_sources": booking_sources,
         "kk_promo": kk_promo,
+        "ice_going_pulse": ice_going_pulse,
         "warm_visitors": warm_visitors,
         "visitor_retention": visitor_retention,
         "trainers_by_status": trainers_by_status,

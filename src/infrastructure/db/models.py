@@ -492,6 +492,44 @@ class IceSession(Base):
     schedule_basis: Mapped[str] = mapped_column(String(16), nullable=False, server_default="live")
 
 
+class IceSessionGoing(Base):
+    """Клиент отметил «Я иду» на публичный сеанс."""
+
+    __tablename__ = "ice_session_goings"
+    __table_args__ = (
+        UniqueConstraint("client_id", "ice_session_id", name="uq_ice_session_goings_client_session"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    client_id: Mapped[int] = mapped_column(ForeignKey("clients.id", ondelete="CASCADE"), nullable=False, index=True)
+    ice_session_id: Mapped[int] = mapped_column(
+        ForeignKey("ice_sessions.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class IceGoingAsk(Base):
+    """После сеанса спрашиваем тех, кто жал «Я иду»: народ, лёд, по желанию слово."""
+
+    __tablename__ = "ice_going_asks"
+    __table_args__ = (
+        UniqueConstraint("client_id", "ice_session_id", name="uq_ice_going_asks_client_session"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    client_id: Mapped[int] = mapped_column(ForeignKey("clients.id", ondelete="CASCADE"), nullable=False)
+    ice_session_id: Mapped[int] = mapped_column(ForeignKey("ice_sessions.id", ondelete="CASCADE"), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, server_default="sent")
+    went: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
+    load_level: Mapped[Optional[int]] = mapped_column(SmallInteger, nullable=True)
+    ice_score: Mapped[Optional[int]] = mapped_column(SmallInteger, nullable=True)
+    ice_note: Mapped[Optional[str]] = mapped_column(String(400), nullable=True)
+    telegram_message_id: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
+    sent_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    answered_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class IceSalesSnapshot(Base):
     """Point-in-time Korona ticket counters per arena session slot (TASK-295)."""
 

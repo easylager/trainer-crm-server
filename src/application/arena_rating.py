@@ -1,0 +1,161 @@
+"""Оценка катка после визита: среднее с первой оценки, слова — если человек написал."""
+
+from __future__ import annotations
+
+import logging
+from datetime import datetime, timezone
+from decimal import Decimal, ROUND_HALF_UP
+from typing import Any, Mapping, Sequence
+from zoneinfo import ZoneInfo
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from src.shared.notification_hours import NOTIFICATION_TZ
+
+logger = logging.getLogger(__name__)
+
+MINSK = ZoneInfo(NOTIFICATION_TZ)
+NOTE_LIMIT = 400
+NOTES_SHOWN = 8
+
+
+def ru_count(n: int, one: str, few: str, many: str) -> str:
+    n = abs(int(n))
+    tail = n % 100
+    if 11 <= tail <= 14:
+        word = many
+    else:
+        last = tail % 10
+        word = one if last == 1 else few if 2 <= last <= 4 else many
+    return f"{n} {word}"
+
+
+def score_label(avg: Decimal) -> str:
+    rounded = avg.quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
+    return f"{rounded:.1f}".replace(".", ",")
+
+
+def clean_note(raw: str) -> str | None:
+    text_value = " ".join(str(raw or "").replace("\x00", "").split())
+    if not text_value or text_value.startswith("/"):
+        return None
+    if len(text_value) > NOTE_LIMIT:
+        text_value = text_value[:NOTE_LIMIT].rstrip()
+    return text_value or None
+
+
+def public_name(first_name: str | None) -> str:
+    word = str(first_name or "").strip().split(" ", 1)[0][:24]
+    return word or "Катающийся"
+
+
+def when_phrase(moment: datetime, *, now: datetime) -> str:
+    seen = moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
+    current = now if now.tzinfo else now.replace(tzinfo=timezone.utc)
+    delta = (current.astimezone(MINSK).date() - seen.astimezone(MINSK).date()).days
+    if delta <= 0:
+        return "сегодня"
+    if delta == 1:
+        return "вчера"
+    return ru_count(delta, "день", "дня", "дней") + " назад"
+
+
+def _score(value: Any) -> int | None:
+    try:
+        score = int(value)
+    except (TypeError, ValueError):
+        return None
+    return score if 1 <= score <= 5 else None
+
+
+def ratings_view(rows: Sequence[Mapping[str, Any]], *, now: datetime) -> dict[str, Any] | None:
+    """Сводка для карточки. Пусто — None, чтобы страница без оценок не менялась."""
+    scores = [score for row in rows if (score := _score(row.get("ice_score"))) is not None]
+    if not scores:
+        return None
+    buckets = {n: 0 for n in range(1, 6)}
+    for score in scores:
+        buckets[score] += 1
+    peak = max(buckets.values()) or 1
+    bars = [
+        {"score": n, "n": buckets[n], "width": int(round(100 * buckets[n] / peak))}
+        for n in range(5, 0, -1)
+    ]
+    notes: list[dict[str, Any]] = []
+    for row in rows:
+        body = clean_note(str(row.get("ice_note") or ""))
+        score_n = _score(row.get("ice_score"))
+        if not body or score_n is None:
+            continue
+        answered = row.get("answered_at")
+        notes.append(
+            {
+                "name": public_name(row.get("first_name")),
+                "score": score_n,
+                "stars": "★" * score_n,
+                "text": body,
+                "when": when_phrase(answered, now=now) if isinstance(answered, datetime) else "",
+            }
+        )
+        if len(notes) >= NOTES_SHOWN:
+            break
+    avg = Decimal(sum(scores)) / Decimal(len(scores))
+    return {
+        "score": score_label(avg),
+        "count": len(scores),
+        "count_label": ru_count(len(scores), "оценка", "оценки", "оценок"),
+        "bars": bars,
+        "notes": notes,
+    }
+
+
+async def rating_column_ready(session: AsyncSession) -> bool:
+    """Пока миграция не накатилась, карточка и бот живут как раньше.
+
+    Не кэшируем: колонка может появиться в этой сессии и исчезнуть с откатом теста.
+    """
+    found = await session.scalar(
+        text(
+            """
+            SELECT 1
+            FROM information_schema.columns
+            WHERE table_schema = 'public'
+              AND table_name = 'ice_going_asks'
+              AND column_name = 'ice_score'
+            """
+        )
+    )
+    return bool(found)
+
+
+async def public_ice_rating(session: AsyncSession, arena_id: int, *, now: datetime | None = None) -> dict[str, Any] | None:
+    try:
+        if not await rating_column_ready(session):
+            return None
+        rows = (
+            await session.execute(
+                text(
+                    """
+                    SELECT k.ice_score, k.ice_note, k.answered_at, c.first_name
+                    FROM ice_going_asks k
+                    JOIN ice_sessions s ON s.id = k.ice_session_id
+                    JOIN clients c ON c.id = k.client_id
+                    WHERE s.arena_id = :aid
+                      AND k.went IS TRUE
+                      AND k.ice_score BETWEEN 1 AND 5
+                      AND COALESCE(c.is_sandbox, false) = false
+                    ORDER BY k.answered_at DESC NULLS LAST, k.id DESC
+                    """
+                ),
+                {"aid": int(arena_id)},
+            )
+        ).mappings().all()
+    except Exception:
+        logger.exception("ice rating read failed arena_id=%s", arena_id)
+        try:
+            await session.rollback()
+        except Exception:
+            logger.exception("ice rating rollback failed arena_id=%s", arena_id)
+        return None
+    return ratings_view(rows, now=now or datetime.now(timezone.utc))

@@ -1521,6 +1521,106 @@ def _b_hero_chips(card: Mapping[str, Any], links: Mapping[str, Any]) -> str:
     return f'<div class="b-hero__chips">{"".join(chips)}</div>' if chips else ""
 
 
+_RATE_SHEET_SCRIPT = """<script>
+(function () {
+  var sheet = document.getElementById('bRateSheet');
+  var opener = document.querySelector('a.b-rate');
+  if (!sheet) return;
+  var panel = sheet.querySelector('.b-rate-sheet__panel');
+  function show(e) {
+    if (e) e.preventDefault();
+    sheet.classList.remove('is-closed');
+    sheet.classList.add('is-open');
+    document.documentElement.classList.add('b-rate-open');
+  }
+  function hide(e) {
+    if (e) e.preventDefault();
+    sheet.classList.remove('is-open');
+    sheet.classList.add('is-closed');
+    document.documentElement.classList.remove('b-rate-open');
+    if (location.hash === '#bRateSheet' || location.hash === '#') {
+      history.replaceState(null, '', location.pathname + location.search);
+    }
+  }
+  if (opener) opener.addEventListener('click', show);
+  if (location.hash === '#bRateSheet') show();
+  sheet.querySelectorAll('[data-rate-close]').forEach(function (el) {
+    el.addEventListener('click', hide);
+  });
+  var startY = null;
+  if (panel) {
+    panel.addEventListener('touchstart', function (e) {
+      if (!e.touches || !e.touches.length) return;
+      var onGrab = e.target.closest && e.target.closest('.b-rate-sheet__grab');
+      if (panel.scrollTop > 8 && !onGrab) { startY = null; return; }
+      startY = e.touches[0].clientY;
+    }, {passive: true});
+    panel.addEventListener('touchend', function (e) {
+      if (startY == null || !e.changedTouches || !e.changedTouches.length) return;
+      var dy = e.changedTouches[0].clientY - startY;
+      startY = null;
+      if (dy > 72) hide();
+    }, {passive: true});
+  }
+})();
+</script>"""
+
+
+def _b_rating_button(card: Mapping[str, Any]) -> str:
+    rating = card.get("ice_rating")
+    if not isinstance(rating, Mapping) or not rating.get("count"):
+        return ""
+    score = str(rating.get("score") or "")
+    label = str(rating.get("count_label") or "")
+    if not score or not label:
+        return ""
+    return (
+        f'<a class="b-rate" href="#bRateSheet" aria-label="{_esc(score)}, {_esc(label)}">'
+        f'<b>{_esc(score)}</b><span class="b-rate__star" aria-hidden="true">★</span>'
+        f'<span>{_esc(label)}</span><span class="b-rate__chev" aria-hidden="true">›</span></a>'
+    )
+
+
+def _b_rating_sheet(card: Mapping[str, Any]) -> str:
+    rating = card.get("ice_rating")
+    if not isinstance(rating, Mapping) or not rating.get("count"):
+        return ""
+    bars: list[str] = []
+    for bar in rating.get("bars") or []:
+        if not isinstance(bar, Mapping):
+            continue
+        try:
+            width = max(0, min(100, int(bar.get("width") or 0)))
+            count = int(bar.get("n") or 0)
+            score = int(bar.get("score"))
+        except (TypeError, ValueError):
+            continue
+        bars.append(
+            f'<div class="b-rate-bar"><span>{score}</span><i><b style="width:{width}%"></b></i><span>{count}</span></div>'
+        )
+    quotes: list[str] = []
+    for note in rating.get("notes") or []:
+        if not isinstance(note, Mapping) or not str(note.get("text") or "").strip():
+            continue
+        quotes.append(
+            '<article class="b-rate-q">'
+            f'<header><b>{_esc(note.get("name"))}</b><i>{_esc(note.get("stars"))}</i></header>'
+            f'<p>{_esc(note.get("text"))}</p><time>{_esc(note.get("when"))}</time></article>'
+        )
+    empty = "" if quotes else '<p class="b-rate-empty">Пока без комментариев.</p>'
+    name = format_public_name(str(card.get("name") or "Каток"))
+    return (
+        '<div class="b-rate-sheet" id="bRateSheet" role="dialog" aria-label="Оценки" data-nosnippet>'
+        '<a class="b-rate-sheet__bg" href="#" data-rate-close aria-label="Закрыть"></a>'
+        '<div class="b-rate-sheet__panel"><span class="b-rate-sheet__grab" aria-hidden="true"></span>'
+        '<a class="b-rate-sheet__x" href="#" data-rate-close aria-label="Закрыть">×</a>'
+        f'<h2>{_esc(name)}</h2>'
+        f'<p class="b-rate-sheet__score"><b>{_esc(rating.get("score"))}</b> {_esc(rating.get("count_label"))}</p>'
+        f'<div class="b-rate-bars">{"".join(bars)}</div>'
+        f'<div class="b-rate-quotes">{"".join(quotes)}{empty}</div></div>'
+        f"{_RATE_SHEET_SCRIPT}</div>"
+    )
+
 def _b_hero(card: Mapping[str, Any], *, status_html: str = "", chips_html: str = "") -> str:
     from src.application.style_b import back_pill, brand_link, hero_html, media_url
 
@@ -1547,7 +1647,7 @@ def _b_hero(card: Mapping[str, Any], *, status_html: str = "", chips_html: str =
         toned=toned,
         bar_html=bar,
         variant="place",
-        extra_html=status_html + chips_html,
+        extra_html=_b_rating_button(card) + status_html + chips_html,
         photo_variants=photo_variants,
         vt_name=place_vt_name(str(card.get("slug") or "")),
     )
@@ -2800,7 +2900,7 @@ def render_place_body_b(
             _b_onsite(card, cta_url=cta_url),
             _b_partners(card),
         ]
-        body = "".join(parts)
+        body = "".join(parts) + _b_rating_sheet(card)
         return body + phone_beacon_script(body)
     from src.application.place_links import public_telegram_cta_url, watch_start_param
     offer_html = ""
@@ -2873,5 +2973,5 @@ def render_place_body_b(
         _b_contacts(card, links),
         "" if nearby_early else nearby,
     ]
-    body = "".join(parts)
+    body = "".join(parts) + _b_rating_sheet(card)
     return body + phone_beacon_script(body) + offer_html

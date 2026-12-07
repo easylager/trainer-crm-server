@@ -42,6 +42,9 @@ async def test_get_platform_stats_includes_north_star_and_activation(db_session:
     assert "ghost_trainers_count" in data
     assert isinstance(data["live_trainers"], list)
     assert len(data["live_trainers"]) <= 15
+    going = data["ice_going_pulse"]
+    assert going["metric"] == "ice_going_pulse"
+    assert "summary" in going and "top_sessions" in going
 
 
 @pytest.mark.asyncio

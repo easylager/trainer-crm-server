@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import re
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime, time as dt_time
 from typing import Any, Iterable, Mapping, Sequence
 
@@ -29,6 +29,26 @@ LOAD_PLAN_LINES: dict[LoadLevel, str] = {
     LEVEL_MEDIUM: "Обычно народу в меру",
     LEVEL_BUSY: "Обычно людно — билет лучше взять заранее",
 }
+
+# После «Я иду»: те же черточки, но текст без «обычно».
+OBSERVED_PLAN_LINES: dict[LoadLevel, str] = {
+    LEVEL_CALM: "Сказали: свободно",
+    LEVEL_MEDIUM: "Сказали: народу в меру",
+    LEVEL_BUSY: "Сказали: людно",
+}
+OBSERVED_WORDS: dict[LoadLevel, str] = {
+    LEVEL_CALM: "сказали свободно",
+    LEVEL_MEDIUM: "сказали в меру",
+    LEVEL_BUSY: "сказали людно",
+}
+RULE_WORDS: dict[LoadLevel, str] = {
+    LEVEL_CALM: "обычно свободно",
+    LEVEL_MEDIUM: "обычно в меру",
+    LEVEL_BUSY: "обычно людно",
+}
+
+_VOTE_TO_LEVEL: dict[int, LoadLevel] = {1: LEVEL_CALM, 2: LEVEL_MEDIUM, 3: LEVEL_BUSY}
+_LEVEL_RANK: dict[LoadLevel, int] = {LEVEL_CALM: 0, LEVEL_MEDIUM: 1, LEVEL_BUSY: 2}
 
 
 LOW_SEATS = 30
@@ -132,6 +152,8 @@ class LoadRule:
 class SessionLoadContext:
     rules: tuple[LoadRule, ...]
     character_by_arena: dict[int, str]
+    # (arena_id, python weekday 0=пн, «HH:MM») → голоса 1/2/3 тех, кто катался.
+    observed_votes: dict[tuple[int, int, str], tuple[int, ...]] = field(default_factory=dict)
 
 
 def invalidate_session_load_cache() -> None:
@@ -224,6 +246,48 @@ def resolve_level(
     return _shift_level(level, character)
 
 
+def _step_toward(prior: LoadLevel, target: LoadLevel) -> LoadLevel:
+    a = _LEVEL_RANK[prior]
+    b = _LEVEL_RANK[target]
+    if a == b:
+        return prior
+    return LOAD_LEVELS[a + (1 if b > a else -1)]
+
+
+def blend_observed_load(prior: LoadLevel, votes: Sequence[int]) -> LoadLevel:
+    """Один голос сдвигает полоску на шаг; два и больше — медиана отзывов.
+
+    Не ждём три голоса на каждый слот: при шести «я иду» на всю страну это никогда
+    не заполнится. Один «яблоку негде» на «обычно свободно» даёт средне, не людно.
+    """
+    mapped = [_VOTE_TO_LEVEL[v] for v in votes if v in _VOTE_TO_LEVEL]
+    if not mapped:
+        return prior
+    if len(mapped) == 1:
+        return _step_toward(prior, mapped[0])
+    ranks = sorted(_LEVEL_RANK[level] for level in mapped)
+    n = len(ranks)
+    if n % 2:
+        mid = ranks[n // 2]
+    else:
+        mid = (ranks[n // 2 - 1] + ranks[n // 2]) / 2
+    return LOAD_LEVELS[int(mid + 0.5)] if isinstance(mid, float) else LOAD_LEVELS[mid]
+
+
+def _clock_key(starts_at_local: dt_time | str) -> str:
+    t = _parse_local_time(starts_at_local)
+    return f"{t.hour:02d}:{t.minute:02d}"
+
+
+def _observed_plan_line(level: LoadLevel, n: int) -> str:
+    line = OBSERVED_PLAN_LINES[level]
+    if n <= 1:
+        return line
+    from src.shared.ru_text import plural_ru
+
+    return f"{line} · {n} {plural_ru(n, 'голос', 'голоса', 'голосов')}"
+
+
 def typical_load_fields(
     ctx: SessionLoadContext,
     *,
@@ -231,7 +295,7 @@ def typical_load_fields(
     kind: str,
     local_date: date | str,
     starts_at_local: dt_time | str,
-) -> dict[str, str] | None:
+) -> dict[str, Any] | None:
     if kind not in TYPICAL_LOAD_SESSION_KINDS:
         return None
     # Публичная страница не должна падать из-за шкалы: нет дня или часа — нет уровня.
@@ -245,16 +309,26 @@ def typical_load_fields(
         except ValueError:
             return None
     character = ctx.character_by_arena.get(int(arena_id), "steady")
-    level = resolve_level(
+    weekday = local_date.weekday()
+    prior = resolve_level(
         ctx.rules,
         arena_id=int(arena_id),
         character=character,
-        local_weekday=local_date.weekday(),
+        local_weekday=weekday,
         starts_at_local=starts_at_local,
     )
+    votes = ctx.observed_votes.get((int(arena_id), weekday, _clock_key(starts_at_local)), ())
+    level = blend_observed_load(prior, votes)
+    people = bool(votes)
+    line = _observed_plan_line(level, len(votes)) if people else LOAD_PLAN_LINES[level]
+    word = OBSERVED_WORDS[level] if people else RULE_WORDS[level]
     return {
         "typical_load_level": level,
         "typical_load_label": LOAD_LABELS[level],
+        "typical_load_line": line,
+        "typical_load_word": word,
+        "typical_load_source": "people" if people else "rule",
+        "typical_load_votes": len(votes),
     }
 
 
@@ -314,10 +388,39 @@ async def load_session_load_context(session: AsyncSession) -> SessionLoadContext
         for r in sorted((r for r in rows if r[0] == "rule"), key=lambda r: int(r[1]))
     )
     character_by_arena = {int(r[4]): str(r[3]) for r in rows if r[0] == "character"}
-    ctx = SessionLoadContext(rules=rules, character_by_arena=character_by_arena)
+    observed = await _load_observed_votes(session)
+    ctx = SessionLoadContext(rules=rules, character_by_arena=character_by_arena, observed_votes=observed)
     _cache_mono = now
     _cache_ctx = ctx
     return ctx
+
+
+async def _load_observed_votes(session: AsyncSession) -> dict[tuple[int, int, str], tuple[int, ...]]:
+    has_table = await session.scalar(text("SELECT to_regclass('public.ice_going_asks')"))
+    if not has_table:
+        return {}
+    rows = (
+        await session.execute(
+            text(
+                """
+                SELECT s.arena_id,
+                       EXTRACT(ISODOW FROM s.local_date)::int - 1 AS weekday,
+                       to_char(s.starts_at_local, 'HH24:MI') AS hhmm,
+                       k.load_level
+                FROM ice_going_asks k
+                JOIN ice_sessions s ON s.id = k.ice_session_id
+                WHERE k.went IS TRUE
+                  AND k.load_level IN (1, 2, 3)
+                  AND k.answered_at >= NOW() - INTERVAL '120 days'
+                """
+            )
+        )
+    ).fetchall()
+    buckets: dict[tuple[int, int, str], list[int]] = {}
+    for arena_id, weekday, hhmm, level in rows:
+        key = (int(arena_id), int(weekday), str(hhmm))
+        buckets.setdefault(key, []).append(int(level))
+    return {key: tuple(vals) for key, vals in buckets.items()}
 
 
 async def enrich_sessions_with_typical_load(

@@ -702,6 +702,7 @@
       '<span class="arena-hero__meta">' +
       esc(M.heroMetaLine(card)) +
       '</span>' +
+      renderIceRatingChip() +
       renderQuickActions() +
       '</span>' +
       galleryHtml +
@@ -1586,6 +1587,7 @@
         : '') +
       (g.note ? '<p class="arena-ticket__note">' + esc(g.note) + '</p>' : '') +
       (picked.saleNote ? '<p class="arena-ticket__note">' + esc(picked.saleNote) + '</p>' : '') +
+      goingHtml(picked.sessionId) +
       '</div>'
     );
   }
@@ -2649,6 +2651,219 @@
       });
   }
 
+  var goingBusy = false;
+
+  function syncIceGoing() {
+    if (!state.card || state.card.id == null) return Promise.resolve();
+    var id = initData();
+    var opts = { cache: 'no-store', headers: {} };
+    if (id) opts.headers['X-Telegram-Init-Data'] = id;
+    return fetch('/api/public/arenas/' + encodeURIComponent(String(state.card.id)) + '/going', opts)
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (data) {
+        state.going = (data && data.sessions) || {};
+      })
+      .catch(function () {});
+  }
+
+  function goingHtml(sessionId) {
+    if (!skatingCard()) return '';
+    var sid = String(sessionId);
+    var row = (state.going && state.going[sid]) || { count: 0, me: false };
+    var n = Number(row.count) || 0;
+    var me = !!row.me;
+    var who;
+    if (me) who = n <= 1 ? 'Ты идёшь' : ('Ты идёшь · ' + n + ' из Glide');
+    else if (!n) who = 'Пока никто из Glide';
+    else who = 'Уже ' + n + ' из Glide';
+    var sub = me ? 'Отметка стоит' : (n ? 'Отметься, если идёшь' : 'Будь первым на этом сеансе');
+    return (
+      '<div class="arena-go">' +
+      '<div class="arena-go__who"><b>' + esc(who) + '</b><span>' + esc(sub) + '</span></div>' +
+      '<button type="button" class="arena-go__btn' + (me ? ' is-on' : '') +
+      '" data-action="going-toggle" data-session-id="' + esc(sid) + '">' +
+      (me ? 'Не иду' : 'Я иду') + '</button></div>'
+    );
+  }
+
+  function showGoingThanks(thenFn) {
+    var reduce = global.matchMedia && global.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    var old = document.getElementById('arenaGoingThanks');
+    if (old) old.remove();
+    var el = document.createElement('div');
+    el.id = 'arenaGoingThanks';
+    el.className = 'arena-thanks';
+    el.innerHTML =
+      '<div class="arena-thanks__card">' +
+      (reduce ? '' :
+        '<span class="arena-thanks__snow" aria-hidden="true">' +
+        '<i style="left:12%"></i><i style="left:28%"></i><i style="left:46%"></i>' +
+        '<i style="left:62%"></i><i style="left:78%"></i><i style="left:90%"></i></span>') +
+      '<div class="arena-thanks__emoji">⛸️</div>' +
+      '<b>Спасибо, что отметились</b>' +
+      '<p>Так видно, где лёд живой. Можно сразу позвать своих.</p></div>';
+    document.body.appendChild(el);
+    global.requestAnimationFrame(function () { el.classList.add('is-on'); });
+    var wait = reduce ? 400 : 1100;
+    global.setTimeout(function () {
+      el.classList.remove('is-on');
+      global.setTimeout(function () {
+        if (el.parentNode) el.parentNode.removeChild(el);
+      }, 220);
+      if (typeof thenFn === 'function') thenFn();
+    }, wait);
+  }
+
+  function applyGoingPayload(body) {
+    if (!body) return;
+    if (body.sessions) state.going = body.sessions;
+    else if (body.session_id != null) {
+      var sid = String(body.session_id);
+      if (!state.going) state.going = {};
+      state.going[sid] = { count: body.count || 0, me: !!body.me };
+    }
+  }
+
+  function toggleGoing(sessionId) {
+    var sid = String(sessionId || '');
+    if (!sid || goingBusy) return;
+    var id = initData();
+    if (!id) {
+      var tg0 = global.Telegram && global.Telegram.WebApp;
+      if (tg0 && tg0.showAlert) tg0.showAlert('Отметиться можно в Telegram.');
+      return;
+    }
+    goingBusy = true;
+    var me = !!(state.going && state.going[sid] && state.going[sid].me);
+    var url = '/api/webapp/client/ice-going' + (me ? '/' + encodeURIComponent(sid) : '');
+    fetch(url, {
+      method: me ? 'DELETE' : 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Telegram-Init-Data': id },
+      body: me ? undefined : JSON.stringify({ session_id: Number(sid) }),
+    })
+      .then(function (r) { return r.ok ? r.json() : Promise.reject(r.status); })
+      .then(function (body) {
+        goingBusy = false;
+        applyGoingPayload(body);
+        paintRowsOnly();
+        if (me) return;
+        state.sharePickSessionId = sid;
+        showGoingThanks(function () { openShare('invite'); });
+        var tg = global.Telegram && global.Telegram.WebApp;
+        try {
+          if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('success');
+        } catch (eH) { /* без вибрации */ }
+      })
+      .catch(function () {
+        goingBusy = false;
+        var tg = global.Telegram && global.Telegram.WebApp;
+        if (tg && tg.showAlert) tg.showAlert('Не удалось отметить. Попробуйте ещё раз.');
+      });
+  }
+
+  function renderIceRatingChip() {
+    var rating = state.card && state.card.ice_rating;
+    if (!rating || !rating.score || !rating.count_label) return '';
+    return (
+      '<button type="button" class="arena-rate ga-press" data-action="ice-rating" aria-label="' +
+      esc(rating.score + ', ' + rating.count_label) +
+      '"><b>' +
+      esc(rating.score) +
+      '</b><span class="arena-rate__star" aria-hidden="true">★</span><span>' +
+      esc(rating.count_label) +
+      '</span><span class="arena-rate__chev" aria-hidden="true">›</span></button>'
+    );
+  }
+
+  function iceRatingSheetHtml(rating) {
+    var bars = (rating.bars || []).map(function (bar) {
+      var width = Math.max(0, Math.min(100, Number(bar.width) || 0));
+      return (
+        '<div class="arena-rate-bar"><span>' +
+        esc(bar.score) +
+        '</span><i><b style="width:' +
+        width +
+        '%"></b></i><span>' +
+        esc(bar.n) +
+        '</span></div>'
+      );
+    }).join('');
+    var notes = (rating.notes || []).filter(function (note) { return note && note.text; });
+    var quotes = notes.map(function (note) {
+      return (
+        '<article class="arena-rate-q"><header><b>' +
+        esc(note.name || 'Катающийся') +
+        '</b><i>' +
+        esc(note.stars || '') +
+        '</i></header><p>' +
+        esc(note.text) +
+        '</p><time>' +
+        esc(note.when || '') +
+        '</time></article>'
+      );
+    }).join('');
+    if (!quotes) quotes = '<p class="arena-rate-empty">Пока без комментариев.</p>';
+    return (
+      '<button type="button" class="arena-modal__backdrop" data-rate-close aria-label="Закрыть"></button>' +
+      '<div class="arena-modal__sheet" role="dialog" aria-label="Оценки">' +
+      '<span class="arena-rate-grab" aria-hidden="true"></span>' +
+      '<div class="arena-modal__head"><h2>' +
+      esc(rating.score) +
+      '</h2><button type="button" class="arena-modal__close" data-rate-close aria-label="Закрыть">×</button></div>' +
+      '<p class="arena-rate-lead">' +
+      esc(rating.count_label) +
+      '</p><div class="arena-rate-bars">' +
+      bars +
+      '</div><div class="arena-rate-quotes">' +
+      quotes +
+      '</div></div>'
+    );
+  }
+
+  function closeIceRating() {
+    var host = document.getElementById('arenaRatingSheet');
+    if (!host) return;
+    host.classList.remove('is-open');
+    var token = (host._closeToken || 0) + 1;
+    host._closeToken = token;
+    global.setTimeout(function () {
+      if (host._closeToken === token && !host.classList.contains('is-open')) host.hidden = true;
+    }, 200);
+  }
+
+  function openIceRating() {
+    var rating = state.card && state.card.ice_rating;
+    if (!rating) return;
+    var host = document.getElementById('arenaRatingSheet');
+    if (!host) {
+      host = document.createElement('div');
+      host.id = 'arenaRatingSheet';
+      host.className = 'arena-modal';
+      document.body.appendChild(host);
+      host.addEventListener('click', function (ev) {
+        if (ev.target.closest('[data-rate-close]')) closeIceRating();
+      });
+      var startY = null;
+      host.addEventListener('touchstart', function (ev) {
+        var sheet = host.querySelector('.arena-modal__sheet');
+        if (!sheet || !ev.touches || !ev.touches.length) return;
+        var onGrab = ev.target.closest && ev.target.closest('.arena-rate-grab');
+        if (sheet.scrollTop > 8 && !onGrab) { startY = null; return; }
+        startY = ev.touches[0].clientY;
+      }, { passive: true });
+      host.addEventListener('touchend', function (ev) {
+        if (startY == null || !ev.changedTouches || !ev.changedTouches.length) return;
+        var dy = ev.changedTouches[0].clientY - startY;
+        startY = null;
+        if (dy > 72) closeIceRating();
+      }, { passive: true });
+    }
+    host.innerHTML = iceRatingSheetHtml(rating);
+    host._closeToken = (host._closeToken || 0) + 1;
+    host.hidden = false;
+    global.requestAnimationFrame(function () { host.classList.add('is-open'); });
+  }
+
   function onRootClick(ev) {
     var toPartners = ev.target.closest('a[href="#arenaPartners"]');
     if (toPartners) {
@@ -2710,6 +2925,14 @@
     var t = ev.target.closest('[data-action]');
     if (!t) return;
     var action = t.getAttribute('data-action');
+    if (action === 'going-toggle') {
+      toggleGoing(t.getAttribute('data-session-id'));
+      return;
+    }
+    if (action === 'ice-rating') {
+      openIceRating();
+      return;
+    }
     if (action === 'open-match') {
       var matchPath = String(t.getAttribute('data-path') || '');
       if (/^client-match\?id=[1-9][0-9]*$/.test(matchPath)) shellNav(matchPath);
@@ -2864,6 +3087,7 @@
         state.sessionsError = false;
         applyScheduleFocus();
         paint();
+        syncIceGoing().then(function () { paintRowsOnly(); });
       })
       .catch(function () {
         // Старое расписание после сбоя не оставляем в памяти: его не от чего считать свежим.
@@ -2933,6 +3157,7 @@
   }
 
   function load() {
+    closeIceRating();
     var tg = global.Telegram && global.Telegram.WebApp;
     var start =
       (tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param) ||
@@ -2999,6 +3224,9 @@
           syncIceWatches().then(function () {
             paint();
             startWatchOffer();
+          });
+          syncIceGoing().then(function () {
+            paintRowsOnly();
           });
           trainersP.then(function (tr) {
             state.trainers = tr.ok ? tr.data : { items: [], groups: [] };

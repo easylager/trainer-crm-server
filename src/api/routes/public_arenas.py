@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_session
 from src.api.catalog_share_actor import catalog_share_actor as _catalog_share_actor
+from src.api.miniapp_auth import client_catalog_telegram_key
 from src.api.miniapp_auth.deps import get_optional_client_miniapp_principal
 from src.api.miniapp_auth.types import MiniAppPrincipal
 from src.api.public_list_cache import set_public_json_fresh_cache, set_public_json_list_cache
@@ -333,6 +334,32 @@ async def get_public_arena_sessions(
         raise HTTPException(status_code=404, detail="Arena not found")
     set_public_json_list_cache(response)
     return payload
+
+
+@router.get("/arenas/{arena_ref}/going")
+async def get_public_arena_going(
+    arena_ref: str,
+    response: Response,
+    city_id: int | None = Query(None),
+    city: str | None = Query(None),
+    session: AsyncSession = Depends(get_session),
+    principal: MiniAppPrincipal | None = Depends(get_optional_client_miniapp_principal),
+) -> dict:
+    """Счётчики «Я иду» по живым сеансам катка. ``me`` — только если есть initData."""
+    from src.application.arena_public_use_cases import _load_arena_by_ref
+    from src.application.client_profile_use_cases import resolve_acting_client_id
+    from src.application.ice_session_going import going_snapshot
+
+    response.headers["Cache-Control"] = "no-store"
+    scoped = await _slug_city_id(session, arena_ref, city_id, city)
+    row = await _load_arena_by_ref(session, arena_ref, city_id=scoped)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Arena not found")
+    client_id = None
+    if principal is not None:
+        client_id = await resolve_acting_client_id(session, client_catalog_telegram_key(principal), None)
+    snap = await going_snapshot(session, int(row["id"]), client_id=client_id)
+    return {"sessions": snap}
 
 
 @router.get("/arenas/{arena_id:int}/matches")

@@ -11,6 +11,7 @@ from src.application.session_load import (
     LEVEL_MEDIUM,
     LoadRule,
     SessionLoadContext,
+    blend_observed_load,
     resolve_level,
     typical_load_fields,
 )
@@ -178,6 +179,44 @@ def test_rental_kind_has_no_typical_load_fields() -> None:
         )
         is None
     )
+
+
+def test_one_packed_vote_steps_from_calm_to_medium() -> None:
+    assert blend_observed_load(LEVEL_CALM, [3]) == LEVEL_MEDIUM
+    assert blend_observed_load(LEVEL_CALM, [2]) == LEVEL_MEDIUM
+    assert blend_observed_load(LEVEL_BUSY, [1]) == LEVEL_MEDIUM
+    assert blend_observed_load(LEVEL_MEDIUM, [3]) == LEVEL_BUSY
+    assert blend_observed_load(LEVEL_CALM, [1]) == LEVEL_CALM
+
+
+def test_two_packed_votes_replace_calm_prior() -> None:
+    assert blend_observed_load(LEVEL_CALM, [3, 3]) == LEVEL_BUSY
+    assert blend_observed_load(LEVEL_BUSY, [1, 3]) == LEVEL_MEDIUM
+    assert blend_observed_load(LEVEL_MEDIUM, [2, 2, 3]) == LEVEL_MEDIUM
+
+
+def test_people_vote_changes_fields_and_copy() -> None:
+    mon = date(2026, 10, 20)
+    ctx = SessionLoadContext(
+        rules=_seed_mon_thu_rules(),
+        character_by_arena={1: "steady"},
+        observed_votes={(1, mon.weekday(), "10:00"): (3,)},
+    )
+    fields = typical_load_fields(
+        ctx, arena_id=1, kind="public_skate", local_date=mon, starts_at_local="10:00"
+    )
+    assert fields is not None
+    assert fields["typical_load_source"] == "people"
+    assert fields["typical_load_votes"] == 1
+    assert fields["typical_load_level"] == LEVEL_MEDIUM
+    assert fields["typical_load_line"] == "Сказали: народу в меру"
+    assert "Обычно" not in fields["typical_load_line"]
+    other = typical_load_fields(
+        ctx, arena_id=1, kind="public_skate", local_date=mon, starts_at_local="17:00"
+    )
+    assert other is not None
+    assert other["typical_load_source"] == "rule"
+    assert other["typical_load_line"].startswith("Обычно")
 
 
 def test_empty_rules_medium() -> None:
