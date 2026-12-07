@@ -10,6 +10,7 @@ from typing import Any, Mapping, Sequence
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.shared.notification_hours import NOTIFICATION_TZ
@@ -181,43 +182,87 @@ async def going_ask_arena_column_ready(session: AsyncSession) -> bool:
     return bool(found)
 
 
-async def public_ice_rating(session: AsyncSession, arena_id: int, *, now: datetime | None = None) -> dict[str, Any] | None:
-    """Оценки этого катка. Отдельной проверки колонки нет: это лишний запрос на каждый просмотр."""
-    if await going_ask_arena_column_ready(session):
-        rating_sql = """
-            SELECT k.ice_score, k.ice_note, k.answered_at, c.first_name
-            FROM ice_going_asks k
-            JOIN clients c ON c.id = k.client_id
-            WHERE k.arena_id = :aid
-              AND k.went IS TRUE
-              AND k.ice_score BETWEEN 1 AND 5
-              AND COALESCE(c.is_sandbox, false) = false
-            ORDER BY k.answered_at DESC NULLS LAST, k.id DESC
-        """
-    else:
-        rating_sql = """
-            SELECT k.ice_score, k.ice_note, k.answered_at, c.first_name
-            FROM ice_going_asks k
-            JOIN ice_sessions s ON s.id = k.ice_session_id
-            JOIN clients c ON c.id = k.client_id
-            WHERE s.arena_id = :aid
-              AND k.went IS TRUE
-              AND k.ice_score BETWEEN 1 AND 5
-              AND COALESCE(c.is_sandbox, false) = false
-            ORDER BY k.answered_at DESC NULLS LAST, k.id DESC
-        """
+_RATING_BY_ARENA_SQL = """
+    SELECT k.ice_score, k.ice_note, k.answered_at, c.first_name
+    FROM ice_going_asks k
+    JOIN clients c ON c.id = k.client_id
+    WHERE k.arena_id = :aid
+      AND k.went IS TRUE
+      AND k.ice_score BETWEEN 1 AND 5
+      AND COALESCE(c.is_sandbox, false) = false
+    ORDER BY k.answered_at DESC NULLS LAST, k.id DESC
+"""
+
+_rating_by_arena_ok: bool | None = None
+
+
+def invalidate_public_ice_rating_cache() -> None:
+    global _rating_by_arena_ok
+    _rating_by_arena_ok = None
+
+
+def _missing_ice_going_arena_id_column(exc: BaseException) -> bool:
+    parts = [str(exc)]
+    if isinstance(exc, DBAPIError) and exc.orig is not None:
+        parts.append(str(exc.orig))
+    msg = " ".join(parts).lower()
+    return "ice_going_asks" in msg and "arena_id" in msg and (
+        "does not exist" in msg or "undefinedcolumn" in msg
+    )
+
+
+_RATING_BY_SESSION_SQL = """
+    SELECT k.ice_score, k.ice_note, k.answered_at, c.first_name
+    FROM ice_going_asks k
+    JOIN ice_sessions s ON s.id = k.ice_session_id
+    JOIN clients c ON c.id = k.client_id
+    WHERE s.arena_id = :aid
+      AND k.went IS TRUE
+      AND k.ice_score BETWEEN 1 AND 5
+      AND COALESCE(c.is_sandbox, false) = false
+    ORDER BY k.answered_at DESC NULLS LAST, k.id DESC
+"""
+
+
+async def _fetch_ice_ratings(session: AsyncSession, params: dict[str, int]) -> list[Any] | None:
+    global _rating_by_arena_ok
+    if _rating_by_arena_ok is False:
+        return (await session.execute(text(_RATING_BY_SESSION_SQL), params)).mappings().all()
+    if _rating_by_arena_ok is True:
+        return (await session.execute(text(_RATING_BY_ARENA_SQL), params)).mappings().all()
     try:
-        rows = (
-            await session.execute(
-                text(rating_sql),
-                {"aid": int(arena_id)},
-            )
-        ).mappings().all()
-    except Exception:
-        logger.exception("ice rating read failed arena_id=%s", arena_id)
+        rows = (await session.execute(text(_RATING_BY_ARENA_SQL), params)).mappings().all()
+        _rating_by_arena_ok = True
+        return rows
+    except Exception as exc:
+        if not _missing_ice_going_arena_id_column(exc):
+            logger.exception("ice rating read failed arena_id=%s", params.get("aid"))
+            try:
+                await session.rollback()
+            except Exception:
+                logger.exception("ice rating rollback failed arena_id=%s", params.get("aid"))
+            return None
         try:
             await session.rollback()
         except Exception:
-            logger.exception("ice rating rollback failed arena_id=%s", arena_id)
+            logger.exception("ice rating rollback failed arena_id=%s", params.get("aid"))
+            return None
+        try:
+            rows = (await session.execute(text(_RATING_BY_SESSION_SQL), params)).mappings().all()
+            _rating_by_arena_ok = False
+            return rows
+        except Exception:
+            logger.exception("ice rating read failed arena_id=%s", params.get("aid"))
+            try:
+                await session.rollback()
+            except Exception:
+                logger.exception("ice rating rollback failed arena_id=%s", params.get("aid"))
+            return None
+
+
+async def public_ice_rating(session: AsyncSession, arena_id: int, *, now: datetime | None = None) -> dict[str, Any] | None:
+    """Оценки этого катка. Без information_schema: denorm arena_id после 0339, иначе join по сеансу."""
+    rows = await _fetch_ice_ratings(session, {"aid": int(arena_id)})
+    if rows is None:
         return None
     return ratings_view(rows, now=now or datetime.now(timezone.utc))

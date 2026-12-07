@@ -116,6 +116,8 @@ _SCOPE_ARENA = "arena"
 _CACHE_TTL_SEC = 60.0
 _cache_mono: float | None = None
 _cache_ctx: SessionLoadContext | None = None
+_observed_votes_by_arena_ok: bool | None = None
+_observed_votes_by_arena_ok: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -157,9 +159,13 @@ class SessionLoadContext:
 
 
 def invalidate_session_load_cache() -> None:
-    global _cache_mono, _cache_ctx
+    from src.application.arena_rating import invalidate_public_ice_rating_cache
+
+    global _cache_mono, _cache_ctx, _observed_votes_by_arena_ok
     _cache_mono = None
     _cache_ctx = None
+    _observed_votes_by_arena_ok = None
+    invalidate_public_ice_rating_cache()
 
 
 def weekday_to_day_group(weekday: int) -> str:
@@ -399,49 +405,53 @@ async def _load_observed_votes(session: AsyncSession) -> dict[tuple[int, int, st
     has_table = await session.scalar(text("SELECT to_regclass('public.ice_going_asks')"))
     if not has_table:
         return {}
-    has_arena = await session.scalar(
-        text(
-            """
-            SELECT 1
-            FROM information_schema.columns
-            WHERE table_schema = 'public'
-              AND table_name = 'ice_going_asks'
-              AND column_name = 'arena_id'
-            """
-        )
-    )
-    if has_arena:
-        load_sql = """
-            SELECT k.arena_id,
-                   COALESCE(
-                       k.session_weekday,
-                       EXTRACT(ISODOW FROM s.local_date)::int - 1
-                   ) AS weekday,
-                   COALESCE(
-                       k.session_starts_hhmm,
-                       to_char(s.starts_at_local, 'HH24:MI')
-                   ) AS hhmm,
-                   k.load_level
-            FROM ice_going_asks k
-            LEFT JOIN ice_sessions s ON s.id = k.ice_session_id
-            WHERE k.went IS TRUE
-              AND k.load_level IN (1, 2, 3)
-              AND k.arena_id IS NOT NULL
-              AND k.answered_at >= NOW() - INTERVAL '120 days'
-        """
+    load_by_arena_sql = """
+        SELECT k.arena_id,
+               COALESCE(
+                   k.session_weekday,
+                   EXTRACT(ISODOW FROM s.local_date)::int - 1
+               ) AS weekday,
+               COALESCE(
+                   k.session_starts_hhmm,
+                   to_char(s.starts_at_local, 'HH24:MI')
+               ) AS hhmm,
+               k.load_level
+        FROM ice_going_asks k
+        LEFT JOIN ice_sessions s ON s.id = k.ice_session_id
+        WHERE k.went IS TRUE
+          AND k.load_level IN (1, 2, 3)
+          AND k.arena_id IS NOT NULL
+          AND k.answered_at >= NOW() - INTERVAL '120 days'
+    """
+    load_by_session_sql = """
+        SELECT s.arena_id,
+               EXTRACT(ISODOW FROM s.local_date)::int - 1 AS weekday,
+               to_char(s.starts_at_local, 'HH24:MI') AS hhmm,
+               k.load_level
+        FROM ice_going_asks k
+        JOIN ice_sessions s ON s.id = k.ice_session_id
+        WHERE k.went IS TRUE
+          AND k.load_level IN (1, 2, 3)
+          AND k.answered_at >= NOW() - INTERVAL '120 days'
+    """
+    global _observed_votes_by_arena_ok
+    if _observed_votes_by_arena_ok is False:
+        rows = (await session.execute(text(load_by_session_sql))).fetchall()
+    elif _observed_votes_by_arena_ok is True:
+        rows = (await session.execute(text(load_by_arena_sql))).fetchall()
     else:
-        load_sql = """
-            SELECT s.arena_id,
-                   EXTRACT(ISODOW FROM s.local_date)::int - 1 AS weekday,
-                   to_char(s.starts_at_local, 'HH24:MI') AS hhmm,
-                   k.load_level
-            FROM ice_going_asks k
-            JOIN ice_sessions s ON s.id = k.ice_session_id
-            WHERE k.went IS TRUE
-              AND k.load_level IN (1, 2, 3)
-              AND k.answered_at >= NOW() - INTERVAL '120 days'
-        """
-    rows = (await session.execute(text(load_sql))).fetchall()
+        try:
+            rows = (await session.execute(text(load_by_arena_sql))).fetchall()
+            _observed_votes_by_arena_ok = True
+        except Exception as exc:
+            from src.application.arena_rating import _missing_ice_going_arena_id_column
+
+            if not _missing_ice_going_arena_id_column(exc):
+                await session.rollback()
+                return {}
+            await session.rollback()
+            rows = (await session.execute(text(load_by_session_sql))).fetchall()
+            _observed_votes_by_arena_ok = False
     buckets: dict[tuple[int, int, str], list[int]] = {}
     for arena_id, weekday, hhmm, level in rows:
         key = (int(arena_id), int(weekday), str(hhmm))

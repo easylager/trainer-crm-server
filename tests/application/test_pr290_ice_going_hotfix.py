@@ -11,6 +11,7 @@ import pytest
 from sqlalchemy import text
 
 from src.application.arena_rating import public_ice_note_text, public_ice_rating
+from src.application.session_load import invalidate_session_load_cache
 from src.application.ice_going_ask import (
     LOAD_PACKED,
     NoteSaveOutcome,
@@ -66,6 +67,7 @@ async def _ensure_asks(db_session) -> None:
     ):
         await db_session.execute(text(stmt))
     await db_session.commit()
+    invalidate_session_load_cache()
     await db_session.execute(
         text(
             """

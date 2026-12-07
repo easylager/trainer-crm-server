@@ -81,6 +81,7 @@ async def test_place_page_sql_does_not_scan_the_catalog(app_use_test_db, db_sess
             warm_sql = list(counts["sql"])
     finally:
         event.remove(bind, "before_cursor_execute", before)
+        invalidate_session_load_cache()
 
     assert first.status_code == 200, first.text
     assert second.status_code == 200, second.text
