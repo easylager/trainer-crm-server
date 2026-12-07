@@ -305,7 +305,7 @@ async def test_story_image_changes_with_session_not_next_slot(app_use_test_db, d
         )
     assert generic.status_code == 200 and focused.status_code == 200
     assert generic.content != focused.content
-    assert share.json()["story_image_url"].endswith(f"/session/{sid_late}/story.png?i=1")
+    assert share.json()["story_image_url"].endswith(f"/session/{sid_late}/story.png?i=1&d=2")
     # invite=true: share_body — короткий вопрос; время сеанса — в place_share_text.
     assert "17:15" in share.json()["place_share_text"]
 
@@ -552,7 +552,7 @@ async def test_share_api_points_at_the_page_and_counts_the_click(app_use_test_db
     assert body["share_text"].startswith(body["share_url"])
     assert body["share_body"] == "Погнали кататься?"
     assert body["place_share_body"].startswith(place["name"] + " — массовое катание")
-    assert body["story_image_url"].endswith(f"/session/{sid}/story.png?i=1")
+    assert body["story_image_url"].endswith(f"/session/{sid}/story.png?i=1&d=2")
     assert missing.status_code == 404
 
     row = (
