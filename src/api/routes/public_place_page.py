@@ -411,18 +411,18 @@ async def _arena_hero_bytes(session: AsyncSession | None, arena_id: int) -> tupl
     if not hero:
         return None, ""
     variants = hero.get("variants") if isinstance(hero.get("variants"), Mapping) else {}
-    key = str(
-        (variants or {}).get("card")
-        or (variants or {}).get("hero")
-        or hero.get("storage_key")
-        or ""
-    ).strip()
-    if not key or ".." in key:
-        return None, ""
-    found = s3.get_photo(key)
-    if not found:
-        return None, ""
-    return found[0], key
+    seen: set[str] = set()
+    for raw in ((variants or {}).get("card"), (variants or {}).get("hero"), hero.get("storage_key")):
+        key = str(raw or "").strip()
+        if not key or ".." in key or key in seen:
+            continue
+        if key.startswith(("http://", "https://", "/")):
+            continue
+        seen.add(key)
+        found = s3.get_photo(key)
+        if found:
+            return found[0], key
+    return None, ""
 
 
 async def _image(

@@ -19,6 +19,7 @@
     focus: null,
     /* Сеанс для «Позвать» / «Поделиться»; тап по времени в сетке. */
     sharePickSessionId: null,
+    inviteShareOpened: false,
     /* Выбранный день в секции ОХМ (независимо от МК). */
     ohmDay: null,
     extraDay: {},
@@ -178,7 +179,7 @@
     );
   }
 
-  function showGoingThanks(thenFn) {
+  function showGoingThanks() {
     var reduce = global.matchMedia && global.matchMedia('(prefers-reduced-motion: reduce)').matches;
     var old = document.getElementById('arenaGoingThanks');
     if (old) old.remove();
@@ -193,17 +194,31 @@
         '<i style="left:62%"></i><i style="left:78%"></i><i style="left:90%"></i></span>') +
       '<div class="arena-thanks__emoji">⛸️</div>' +
       '<b>Спасибо, что отметились</b>' +
-      '<p>Так видно, где лёд живой. Можно сразу позвать своих.</p></div>';
+      '<p>Так видно, где лёд живой. Можно сразу позвать своих.</p>' +
+      '<button type="button" class="arena-thanks__btn">Позвать своих</button></div>';
     document.body.appendChild(el);
+    var btn = el.querySelector('.arena-thanks__btn');
+    if (btn) {
+      btn.addEventListener('click', function () {
+        dismissThanks(el);
+        openShare('invite');
+      });
+    }
+    el.addEventListener('click', function (ev) {
+      if (ev.target === el) dismissThanks(el);
+    });
     global.requestAnimationFrame(function () { el.classList.add('is-on'); });
-    var wait = reduce ? 400 : 1100;
+    var wait = reduce ? 1600 : 4200;
+    global.setTimeout(function () { dismissThanks(el); }, wait);
+  }
+
+  function dismissThanks(el) {
+    if (!el || !el.parentNode || el.getAttribute('data-closing') === '1') return;
+    el.setAttribute('data-closing', '1');
+    el.classList.remove('is-on');
     global.setTimeout(function () {
-      el.classList.remove('is-on');
-      global.setTimeout(function () {
-        if (el.parentNode) el.parentNode.removeChild(el);
-      }, 220);
-      if (typeof thenFn === 'function') thenFn();
-    }, wait);
+      if (el.parentNode) el.parentNode.removeChild(el);
+    }, 220);
   }
 
   function applyGoingPayload(body) {
@@ -240,9 +255,7 @@
         paintRowsOnly();
         if (me) return;
         state.sharePickSessionId = sid;
-        showGoingThanks(function () {
-          openShare('invite');
-        });
+        showGoingThanks();
         var tg = global.Telegram && global.Telegram.WebApp;
         try {
           if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('success');
@@ -3041,6 +3054,21 @@
     }
   }
 
+  /* Кнопка бота «Позвать своих»: /webapp/arena?s=<сеанс>&share=invite открывает шаринг этого сеанса. */
+  function consumeInviteShare() {
+    if (state.inviteShareOpened || !state.card || !state.sessions || state.sessionsError) return;
+    var share = '';
+    try {
+      share = new URLSearchParams(global.location.search || '').get('share') || '';
+    } catch (eShare) {
+      return;
+    }
+    if (share !== 'invite') return;
+    state.inviteShareOpened = true;
+    if (state.focus && state.focus.sessionId) state.sharePickSessionId = String(state.focus.sessionId);
+    openShare('invite');
+  }
+
   function arenaApiBase() {
     if (!state.ref) return '';
     return '/api/public/arenas/' + encodeURIComponent(state.ref);
@@ -3232,6 +3260,7 @@
           syncIceGoing().then(function () {
             paintRowsOnly();
           });
+          consumeInviteShare();
           trainersP.then(function (tr) {
             state.trainers = tr.ok ? tr.data : { items: [], groups: [] };
             state.trainersError = !tr.ok;

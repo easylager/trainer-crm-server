@@ -2794,7 +2794,7 @@ def _b_plan(view: Mapping[str, Any], *, invite: bool) -> str:
     status_on = bool(soon or load_on)
     status = f'<p class="b-plan__status"{"" if status_on else " hidden"}>{span("soon", soon)}{load}</p>'
     company = _company_link(view)
-    foot_bits = (f'<span class="b-plan__where">{_esc(where)}</span>' if where else "") + company
+    foot_bits = _plan_going(view) + (f'<span class="b-plan__where">{_esc(where)}</span>' if where else "") + company
     foot = f'<footer class="b-plan__foot">{foot_bits}</footer>' if foot_bits else ""
     section_hidden = " hidden" if focus is None else ""
     return (
@@ -2810,6 +2810,58 @@ def _b_plan(view: Mapping[str, Any], *, invite: bool) -> str:
         + "</div>"
         + foot
         + "</div></section>"
+    )
+
+
+def _plan_session_id(view: Mapping[str, Any]) -> int | None:
+    focus = view.get("focus")
+    if isinstance(focus, Mapping) and focus.get("id"):
+        return int(focus["id"])
+    nxt = view.get("next_slot")
+    if isinstance(nxt, Mapping) and nxt.get("id"):
+        return int(nxt["id"])
+    for day in view.get("days") or []:
+        if not isinstance(day, Mapping):
+            continue
+        for slot in day.get("sessions") or []:
+            if isinstance(slot, Mapping) and slot.get("id"):
+                return int(slot["id"])
+    return None
+
+
+def _plan_going(view: Mapping[str, Any]) -> str:
+    """Строка «Я иду» в билете сеанса. Та же связка, что в приложении: кто идёт и кнопка.
+
+    На сайте человек ещё не в боте, поэтому кнопка — вход ``/start go_<сеанс>``, как колокольчик.
+    Счётчик подставляет place-share.js из публичного списка отметок.
+    """
+    from src.application.empty_state_telemetry import GOAL_TELEGRAM_CTA, SURFACE_PLACE, track_attrs
+    from src.application.place_links import going_start_param, public_telegram_cta_url
+    from src.shared.config import Settings
+
+    card = view.get("card")
+    if not isinstance(card, Mapping) or not card.get("id") or not _skating(card):
+        return ""
+    session_id = _plan_session_id(view)
+    if session_id is None:
+        return ""
+    url = public_telegram_cta_url(
+        Settings().webapp_base_url or "",
+        start_param=going_start_param(session_id),
+        surface="place_page",
+        city_id=int(card.get("city_id") or 0) or None,
+        arena_id=int(card["id"]),
+        session_id=session_id,
+    )
+    if not url:
+        return ""
+    track = track_attrs(
+        GOAL_TELEGRAM_CTA, surface=SURFACE_PLACE, action="going", arena_id=int(card["id"])
+    )
+    return (
+        f'<div class="b-plan__go"><div><b>Пока никто из Glide</b>'
+        f"<small>Будь первым на этом сеансе</small></div>"
+        f'<a href="{_esc(url)}" rel="nofollow" {track}>Я иду</a></div>'
     )
 
 

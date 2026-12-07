@@ -32,6 +32,7 @@ from src.shared.html_template import safe_external_url
 from src.application.place_links import (
     clean_share_src,
     is_valid_start_param,
+    parse_going_start_param,
     parse_watch_start_param,
     public_telegram_entry_link,
     telegram_bot_start_link,
@@ -116,10 +117,11 @@ async def open_telegram_from_public_page(
 
     if (
         parse_watch_start_param(startapp) is not None
+        or parse_going_start_param(startapp) is not None
         or startapp.startswith("mbell_")
         or parse_winter_start(startapp) is not None
     ):
-        # TASK-330, TASK-347, TASK-436 (зима): колокольчик ставит бот по /start — мини-апп этот параметр не получила бы.
+        # Колокольчик и «Я иду» ставит бот по /start: у сайта нет initData, мини-апп параметр не получила бы.
         link = telegram_bot_start_link(client_bot_username=settings.client_bot_username, start_param=startapp)
     else:
         # Флаг public_entry_via_start — тоже через /start, иначе как раньше (мини-апп сразу).

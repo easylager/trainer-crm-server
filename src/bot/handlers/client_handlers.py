@@ -988,6 +988,36 @@ async def cmd_start(message: Message) -> None:
         await message.answer(watch_reply["text"], parse_mode=ParseMode.HTML, reply_markup=watch_markup)
         return
 
+    # «Я иду» со страницы катка: go_<сеанс>. Отметку ставит бот — у сайта нет initData.
+    from src.application.ice_going_bot_start import mark_going_from_bot_start, parse_going_start
+
+    going_session_id = parse_going_start(payload)
+    if going_session_id is not None:
+        async with async_session_factory() as db_session:
+            going_reply = await mark_going_from_bot_start(
+                db_session,
+                telegram_id=telegram_id,
+                ice_session_id=going_session_id,
+                webapp_base_url=Settings().webapp_base_url or "",
+                telegram_username=(message.from_user.username if message.from_user else None),
+            )
+        if going_reply is None:
+            await message.answer(msg.CLIENT_START_WELCOME)
+            return
+        going_markup = None
+        if going_reply["url"]:
+            going_markup = InlineKeyboardMarkup(
+                inline_keyboard=[
+                    [
+                        InlineKeyboardButton(
+                            text=going_reply["button_text"], web_app=WebAppInfo(url=going_reply["url"])
+                        )
+                    ]
+                ]
+            )
+        await message.answer(going_reply["text"], reply_markup=going_markup)
+        return
+
     # TASK-146: arena_<id> / catalog_<city>[_<intent>] — с публичной страницы места или
     # из пересланного сообщения. Человек хочет этот экран, а не меню: одна кнопка на него.
     if is_catalog_deep_link(payload):

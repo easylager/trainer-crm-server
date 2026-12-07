@@ -219,6 +219,45 @@
     paintPlanLoad(plan, session.typical_load_level, seatsPlanLine(session.capacity_note));
     syncPlanStatus(plan);
     syncCompanyLink(plan, sessionId);
+    paintGoing(plan, sessionId);
+  }
+
+  var goingCounts = null;
+
+  function goingCopy(n) {
+    if (!n) return ['Пока никто из Glide', 'Будь первым на этом сеансе'];
+    return ['Уже ' + n + ' из Glide', 'Отметься, если идёшь'];
+  }
+
+  function applyGoing(plan, sessionId) {
+    var row = plan.querySelector('.b-plan__go');
+    if (!row) return;
+    var link = row.querySelector('a');
+    if (link) {
+      var href = link.getAttribute('href') || '';
+      link.setAttribute(
+        'href',
+        href.replace(/go_\d+/, 'go_' + sessionId).replace(/([?&]s=)\d+/, '$1' + sessionId)
+      );
+    }
+    var n = goingCounts ? Number((goingCounts[String(sessionId)] || {}).count) || 0 : 0;
+    var pair = goingCopy(n);
+    var who = row.querySelector('b');
+    var sub = row.querySelector('small');
+    if (who) who.textContent = pair[0];
+    if (sub) sub.textContent = pair[1];
+  }
+
+  function paintGoing(plan, sessionId) {
+    applyGoing(plan, sessionId);
+    if (goingCounts || !boot.ref) return;
+    fetch('/api/public/arenas/' + encodeURIComponent(String(boot.ref)) + '/going', { cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (data) {
+        goingCounts = (data && data.sessions) || {};
+        applyGoing(plan, sessionId);
+      })
+      .catch(function () { goingCounts = {}; });
   }
 
   /* Слово к черточкам на квадрате: здесь человек и узнаёт, что они значат. Тексты — как в

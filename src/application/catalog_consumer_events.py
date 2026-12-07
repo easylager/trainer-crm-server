@@ -436,13 +436,27 @@ async def resolve_entry_scope(
             if coach is not None and coach[1] is not None:
                 arena_id = coach[1]
             else:
-                from src.application.place_links import parse_follow_start_param, parse_watch_start_param
+                from src.application.place_links import (
+                    parse_follow_start_param,
+                    parse_going_start_param,
+                    parse_watch_start_param,
+                )
 
                 from src.application.winter_links import parse_winter_start
 
                 winter = parse_winter_start(sp)
                 winter_arena = winter[1] if winter is not None and winter[0] == "bell" else None
                 arena_id = parse_watch_start_param(sp) or parse_follow_start_param(sp) or winter_arena
+                going_sid = parse_going_start_param(sp)
+                if arena_id is None and going_sid is not None:
+                    found = (
+                        await session.execute(
+                            text("SELECT arena_id FROM ice_sessions WHERE id = :id"),
+                            {"id": going_sid},
+                        )
+                    ).first()
+                    if found is not None and found[0] is not None:
+                        arena_id = int(found[0])
     if city_id is None and arena_id is None:
         target = parse_catalog_start_param(sp)
         if target is not None and target[0] is not None:

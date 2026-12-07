@@ -50,6 +50,7 @@ BOT_ONLY_PREFIXES = (
     "sg_",
     "mbell_",
     "watch_",
+    "go_",  # «Я иду» со страницы катка: отвечает своя ветка, не общее «Откройте Glide»
     "wbell_",
     "wphoto_",
     "wgone_",

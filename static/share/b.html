@@ -119,8 +119,22 @@
         if (keptTime) keptTime.style.viewTransitionName = keptSession;
       }
 
-      document.addEventListener('pointerdown', function (event) {
-        var time = event.target && event.target.closest && event.target.closest('[data-session-vt]');
+      // Имя перехода нельзя ставить в том же жесте, что и обычный переход по ссылке:
+      // с @view-transition { navigation: auto } браузер глотает первый click
+      // (ссылка только фокусируется). Поэтому переход делаем сами, уже после имени.
+      document.addEventListener('click', function (event) {
+        if (event.defaultPrevented || event.button !== 0) return;
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        var target = event.target;
+        if (!target || !target.closest) return;
+        var link = target.closest('a[href]');
+        if (!link || link.hasAttribute('data-invite-arena')) return;
+        if (link.target && link.target !== '_self') return;
+        var href = link.href;
+        if (!href) return;
+        var time = target.closest('[data-session-vt]');
+        var card = target.closest('[data-place-vt]');
+        if (!time && !card) return;
         if (time) {
           var sessionName = time.getAttribute('data-session-vt') || '';
           if (/^glide-s-\d+$/.test(sessionName)) {
@@ -131,16 +145,19 @@
             try { sessionStorage.setItem('glide-session-vt', sessionName); } catch (err) {}
           }
         }
-        var card = event.target && event.target.closest && event.target.closest('[data-place-vt]');
-        if (!card) return;
-        var name = card.getAttribute('data-place-vt') || '';
-        if (!/^glide-place-[a-z0-9-]+$/.test(name)) return;
-        var named = document.querySelectorAll('[data-place-vt]');
-        for (var i = 0; i < named.length; i++) {
-          if (named[i] !== card) named[i].style.viewTransitionName = '';
+        if (card) {
+          var name = card.getAttribute('data-place-vt') || '';
+          if (/^glide-place-[a-z0-9-]+$/.test(name)) {
+            var named = document.querySelectorAll('[data-place-vt]');
+            for (var i = 0; i < named.length; i++) {
+              if (named[i] !== card) named[i].style.viewTransitionName = '';
+            }
+            card.style.viewTransitionName = name;
+            try { sessionStorage.setItem('glide-place-vt', name); } catch (err2) {}
+          }
         }
-        card.style.viewTransitionName = name;
-        try { sessionStorage.setItem('glide-place-vt', name); } catch (err) {}
+        event.preventDefault();
+        window.location.assign(href);
       }, true);
       (function () {
         var nav = performance.getEntriesByType('navigation')[0];
