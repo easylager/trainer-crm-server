@@ -399,23 +399,49 @@ async def _load_observed_votes(session: AsyncSession) -> dict[tuple[int, int, st
     has_table = await session.scalar(text("SELECT to_regclass('public.ice_going_asks')"))
     if not has_table:
         return {}
-    rows = (
-        await session.execute(
-            text(
-                """
-                SELECT s.arena_id,
-                       EXTRACT(ISODOW FROM s.local_date)::int - 1 AS weekday,
-                       to_char(s.starts_at_local, 'HH24:MI') AS hhmm,
-                       k.load_level
-                FROM ice_going_asks k
-                JOIN ice_sessions s ON s.id = k.ice_session_id
-                WHERE k.went IS TRUE
-                  AND k.load_level IN (1, 2, 3)
-                  AND k.answered_at >= NOW() - INTERVAL '120 days'
-                """
-            )
+    has_arena = await session.scalar(
+        text(
+            """
+            SELECT 1
+            FROM information_schema.columns
+            WHERE table_schema = 'public'
+              AND table_name = 'ice_going_asks'
+              AND column_name = 'arena_id'
+            """
         )
-    ).fetchall()
+    )
+    if has_arena:
+        load_sql = """
+            SELECT k.arena_id,
+                   COALESCE(
+                       k.session_weekday,
+                       EXTRACT(ISODOW FROM s.local_date)::int - 1
+                   ) AS weekday,
+                   COALESCE(
+                       k.session_starts_hhmm,
+                       to_char(s.starts_at_local, 'HH24:MI')
+                   ) AS hhmm,
+                   k.load_level
+            FROM ice_going_asks k
+            LEFT JOIN ice_sessions s ON s.id = k.ice_session_id
+            WHERE k.went IS TRUE
+              AND k.load_level IN (1, 2, 3)
+              AND k.arena_id IS NOT NULL
+              AND k.answered_at >= NOW() - INTERVAL '120 days'
+        """
+    else:
+        load_sql = """
+            SELECT s.arena_id,
+                   EXTRACT(ISODOW FROM s.local_date)::int - 1 AS weekday,
+                   to_char(s.starts_at_local, 'HH24:MI') AS hhmm,
+                   k.load_level
+            FROM ice_going_asks k
+            JOIN ice_sessions s ON s.id = k.ice_session_id
+            WHERE k.went IS TRUE
+              AND k.load_level IN (1, 2, 3)
+              AND k.answered_at >= NOW() - INTERVAL '120 days'
+        """
+    rows = (await session.execute(text(load_sql))).fetchall()
     buckets: dict[tuple[int, int, str], list[int]] = {}
     for arena_id, weekday, hhmm, level in rows:
         key = (int(arena_id), int(weekday), str(hhmm))

@@ -27,8 +27,13 @@ from src.application.ice_going_ask import (
     load_keyboard,
     load_text,
     missed_text,
+    note_keyboard,
+    note_prompt_text,
+    note_rejected_text,
     note_saved_text,
+    open_note_prompt,
     parse_callback,
+    mark_note_prompt,
     save_note,
     score_thanks_text,
     when_line,
@@ -88,6 +93,11 @@ async def on_going_ask(query: CallbackQuery) -> None:
     await _ack(query)
     try:
         async with async_session_factory() as session:
+            if action == "w":
+                row = await open_note_prompt(session, ask_id, tid, now=now)
+                if row is not None:
+                    await _edit(query, note_prompt_text())
+                return
             if action in ("y", "n"):
                 row = await answer_went(session, ask_id, tid, went=action == "y", now=now)
             elif action in ("1", "2", "3"):
@@ -114,10 +124,12 @@ async def on_going_ask(query: CallbackQuery) -> None:
             await _edit(query, ice_text(), ice_keyboard(ask_id))
             return
         if row["status"] == STATUS_NOTE:
-            await _edit(
-                query,
-                score_thanks_text(place=place, score=int(row.get("ice_score") or 0)),
-            )
+            thanks = score_thanks_text(place=place, score=int(row.get("ice_score") or 0))
+            await _edit(query, thanks, note_keyboard(ask_id))
+            msg = query.message
+            mid = getattr(msg, "message_id", None)
+            async with async_session_factory() as session:
+                await mark_note_prompt(session, ask_id, tid, message_id=int(mid) if mid else None)
     except Exception:
         logger.exception("ice_going_ask callback failed ask_id=%s action=%s", ask_id, action)
 
@@ -127,20 +139,25 @@ async def on_ice_note(message: Message) -> None:
     body = message.text or ""
     if body.startswith("/") or message.from_user is None:
         raise SkipHandler()
+    reply_id = getattr(getattr(message, "reply_to_message", None), "message_id", None)
     try:
         async with async_session_factory() as session:
-            place = await save_note(
+            outcome = await save_note(
                 session,
                 int(message.from_user.id),
                 body,
                 now=datetime.now(timezone.utc),
+                reply_to_message_id=int(reply_id) if reply_id is not None else None,
             )
     except Exception:
         logger.exception("ice_going_ask note failed")
         raise SkipHandler() from None
-    if not place:
+    if outcome.kind == "skip":
         raise SkipHandler()
     try:
-        await message.answer(note_saved_text(place))
+        if outcome.kind == "ok":
+            await message.answer(note_saved_text(outcome.place))
+        elif outcome.kind == "reject":
+            await message.answer(note_rejected_text())
     except TelegramBadRequest:
         pass

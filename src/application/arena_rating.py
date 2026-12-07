@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from datetime import datetime, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Any, Mapping, Sequence
@@ -12,6 +13,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.shared.notification_hours import NOTIFICATION_TZ
+from src.shared.phone_guard import is_valid_public_phone
 
 logger = logging.getLogger(__name__)
 
@@ -36,6 +38,14 @@ def score_label(avg: Decimal) -> str:
     return f"{rounded:.1f}".replace(".", ",")
 
 
+_URL_MARKERS = re.compile(
+    r"(?i)(?:https?://|www\.|t\.me/|telegram\.me/|vk\.com/|viber://|wa\.me/)"
+)
+_PROFANITY = re.compile(
+    r"(?i)(?:хуй|ху[йяеёю]|пизд\w*|бля\w*|еб\w*|ёб\w*|сука|мудил)"
+)
+
+
 def clean_note(raw: str) -> str | None:
     text_value = " ".join(str(raw or "").replace("\x00", "").split())
     if not text_value or text_value.startswith("/"):
@@ -43,6 +53,18 @@ def clean_note(raw: str) -> str | None:
     if len(text_value) > NOTE_LIMIT:
         text_value = text_value[:NOTE_LIMIT].rstrip()
     return text_value or None
+
+
+def public_ice_note_text(raw: str) -> str | None:
+    """Текст для карточки катка: без ссылок, телефонов и мата."""
+    text_value = clean_note(raw)
+    if text_value is None:
+        return None
+    if _URL_MARKERS.search(text_value) or is_valid_public_phone(text_value):
+        return None
+    if _PROFANITY.search(text_value):
+        return None
+    return text_value
 
 
 def public_name(first_name: str | None) -> str:
@@ -129,24 +151,50 @@ async def rating_column_ready(session: AsyncSession) -> bool:
     return bool(found)
 
 
+async def going_ask_arena_column_ready(session: AsyncSession) -> bool:
+    found = await session.scalar(
+        text(
+            """
+            SELECT 1
+            FROM information_schema.columns
+            WHERE table_schema = 'public'
+              AND table_name = 'ice_going_asks'
+              AND column_name = 'arena_id'
+            """
+        )
+    )
+    return bool(found)
+
+
 async def public_ice_rating(session: AsyncSession, arena_id: int, *, now: datetime | None = None) -> dict[str, Any] | None:
     """Оценки этого катка. Отдельной проверки колонки нет: это лишний запрос на каждый просмотр."""
+    if await going_ask_arena_column_ready(session):
+        rating_sql = """
+            SELECT k.ice_score, k.ice_note, k.answered_at, c.first_name
+            FROM ice_going_asks k
+            JOIN clients c ON c.id = k.client_id
+            WHERE k.arena_id = :aid
+              AND k.went IS TRUE
+              AND k.ice_score BETWEEN 1 AND 5
+              AND COALESCE(c.is_sandbox, false) = false
+            ORDER BY k.answered_at DESC NULLS LAST, k.id DESC
+        """
+    else:
+        rating_sql = """
+            SELECT k.ice_score, k.ice_note, k.answered_at, c.first_name
+            FROM ice_going_asks k
+            JOIN ice_sessions s ON s.id = k.ice_session_id
+            JOIN clients c ON c.id = k.client_id
+            WHERE s.arena_id = :aid
+              AND k.went IS TRUE
+              AND k.ice_score BETWEEN 1 AND 5
+              AND COALESCE(c.is_sandbox, false) = false
+            ORDER BY k.answered_at DESC NULLS LAST, k.id DESC
+        """
     try:
         rows = (
             await session.execute(
-                text(
-                    """
-                    SELECT k.ice_score, k.ice_note, k.answered_at, c.first_name
-                    FROM ice_going_asks k
-                    JOIN ice_sessions s ON s.id = k.ice_session_id
-                    JOIN clients c ON c.id = k.client_id
-                    WHERE s.arena_id = :aid
-                      AND k.went IS TRUE
-                      AND k.ice_score BETWEEN 1 AND 5
-                      AND COALESCE(c.is_sandbox, false) = false
-                    ORDER BY k.answered_at DESC NULLS LAST, k.id DESC
-                    """
-                ),
+                text(rating_sql),
                 {"aid": int(arena_id)},
             )
         ).mappings().all()

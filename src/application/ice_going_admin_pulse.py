@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timedelta, timezone
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -9,11 +10,39 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+logger = logging.getLogger(__name__)
+
 _MINSK = ZoneInfo("Europe/Minsk")
 _HORIZON_DAYS = 14
 _TOP_SESSIONS = 20
 _TOP_ARENAS = 10
 _RECENT_MARKINGS = 25
+
+_EMPTY_PULSE: dict[str, Any] = {
+    "metric": "ice_going_pulse",
+    "horizon_days": _HORIZON_DAYS,
+    "summary": {
+        "markings": 0,
+        "distinct_clients": 0,
+        "sessions_with_going": 0,
+        "arenas_with_going": 0,
+        "markings_7d": 0,
+        "distinct_clients_7d": 0,
+        "markings_prev_7d": 0,
+        "distinct_clients_prev_7d": 0,
+    },
+    "top_sessions": [],
+    "top_arenas": [],
+    "recent_markings": [],
+    "disclaimer": "Снятие «Не иду» удаляет строку; воронку снятий не видим.",
+}
+
+
+def _empty_pulse(as_of_dt: datetime) -> dict[str, Any]:
+    out = dict(_EMPTY_PULSE)
+    out["as_of"] = as_of_dt.astimezone(_MINSK).isoformat()
+    return out
+
 
 _CLIENT_LABEL = """
 COALESCE(
@@ -35,6 +64,18 @@ async def get_ice_going_pulse(
     if as_of_dt.tzinfo is None:
         as_of_dt = as_of_dt.replace(tzinfo=timezone.utc)
 
+    has_goings = await session.scalar(text("SELECT to_regclass('public.ice_session_goings')"))
+    if not has_goings:
+        return _empty_pulse(as_of_dt)
+
+    try:
+        return await _ice_going_pulse_loaded(session, as_of_dt=as_of_dt)
+    except Exception:
+        logger.warning("ice_going_pulse query failed", exc_info=True)
+        return _empty_pulse(as_of_dt)
+
+
+async def _ice_going_pulse_loaded(session: AsyncSession, *, as_of_dt: datetime) -> dict[str, Any]:
     horizon_end = as_of_dt + timedelta(days=_HORIZON_DAYS)
     active_filter = """
         s.status = 'active'
