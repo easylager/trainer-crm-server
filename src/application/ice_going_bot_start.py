@@ -75,7 +75,7 @@ async def mark_going_from_bot_start(
     except IceGoingError as exc:
         return {"text": str(exc), "button_text": "Открыть каток", "url": url}
     return {
-        "text": "Спасибо, что отметились.\n\nТак видно, где лёд живой. Можно сразу позвать своих.",
+        "text": "Отметка есть, спасибо!\n\nТак видно, где лёд живой. Можно сразу позвать своих.",
         "button_text": "Позвать своих",
         "url": url,
     }

@@ -47,13 +47,15 @@ def test_copy_and_callback() -> None:
     went = went_text(place="ТЦ Замок", when="сегодня 19:15–20:00")
     assert "отметка «иду»" in went and "Получилось выйти на лёд" in went
     assert "отмечался" not in went and "Дошёл" not in went
-    crowd = load_text(place="Замок", when="вчера 19:15–20:00")
+    crowd = load_text(place="Замок", when="вчера, 19:15–20:00")
+    assert "Сеанс на катке «Замок»" in crowd
+    assert "Ты был" not in crowd
     assert "Сколько было народу?" in crowd
     assert "ямы" in ice_text() and "как стекло" in ice_text()
     assert "четвёрка" in score_thanks_text(place="Замок", score=4)
     assert parse_callback("ig:12:y") == (12, "y")
     assert parse_callback("ig:12:x") is None
-    assert "вчера 19:15–20:00" == when_line(
+    assert "вчера, 19:15–20:00" == when_line(
         datetime(2026, 12, 3, tzinfo=MINSK).date(),
         "19:15",
         "20:00",

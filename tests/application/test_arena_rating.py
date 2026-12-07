@@ -96,7 +96,7 @@ def test_bot_copy_has_no_skip_button() -> None:
     assert "А как лёд?" in ice and "1 · ямы" in ice and "5 · как стекло" in ice
     thanks = score_thanks_text(place="Каток на Немиге", score=4)
     assert "четвёрка" in thanks
-    assert "Можно ничего не писать" in thanks
+    assert "Можно и не писать, ответ уже учтён" in thanks
     assert "пропустить" not in thanks.lower()
     assert parse_callback("ig:9:r4") == (9, "r4")
     assert parse_callback("ig:9:1") == (9, "1")

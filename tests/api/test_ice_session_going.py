@@ -183,7 +183,7 @@ async def test_site_going_link_opens_bot_chat_and_marks_the_session(app_use_test
     )
     assert reply is not None
     assert reply["text"] == (
-        "Спасибо, что отметились.\n\nТак видно, где лёд живой. Можно сразу позвать своих."
+        "Отметка есть, спасибо!\n\nТак видно, где лёд живой. Можно сразу позвать своих."
     )
     assert reply["button_text"] == "Позвать своих"
     assert reply["url"] == f"https://glide.by/webapp/arena?arena_id={arena_id}&s={sid}&share=invite"

@@ -73,7 +73,7 @@ def when_line(
         day = "вчера"
     else:
         day = short_day_word(local_date, today=today)
-    return f"{day} {clock}"
+    return f"{day}, {clock}"
 
 
 def _place(place: str) -> str:
@@ -89,7 +89,7 @@ def went_text(*, place: str, when: str) -> str:
 
 def load_text(*, place: str, when: str) -> str:
     return (
-        f"Ты был на {_place(place)} {html.escape(when)}.\n\n"
+        f"Сеанс на катке «{_place(place)}» {html.escape(when)}. "
         "Сколько было народу?\n"
         "По твоему ответу кто-то выберет, во сколько ехать."
     )
@@ -112,7 +112,7 @@ def score_thanks_text(*, place: str, score: int) -> str:
     return (
         f"Спасибо, твоя {word} уже на карточке «{_place(place)}».\n"
         "Есть что сказать про лёд или прокат? Напиши, другим пригодится.\n\n"
-        "Можно ничего не писать, оценка уже сохранена."
+        "Можно и не писать, ответ уже учтён."
     )
 
 

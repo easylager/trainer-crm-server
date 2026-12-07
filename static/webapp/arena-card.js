@@ -193,7 +193,7 @@
         '<i style="left:12%"></i><i style="left:28%"></i><i style="left:46%"></i>' +
         '<i style="left:62%"></i><i style="left:78%"></i><i style="left:90%"></i></span>') +
       '<div class="arena-thanks__emoji">⛸️</div>' +
-      '<b>Спасибо, что отметились</b>' +
+      '<b>Отметка есть, спасибо!</b>' +
       '<p>Так видно, где лёд живой. Можно сразу позвать своих.</p>' +
       '<button type="button" class="arena-thanks__btn">Позвать своих</button></div>';
     document.body.appendChild(el);
