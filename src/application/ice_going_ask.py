@@ -117,7 +117,7 @@ def score_thanks_text(*, place: str, score: int) -> str:
     word = _SCORE_WORD.get(int(score), "оценка")
     return (
         f"Спасибо, твоя {word} уже на карточке «{_place(place)}».\n"
-        "Есть что сказать про лёд или прокат? Напиши, другим пригодится.\n\n"
+        "Есть что добавить про лёд или прокат? Нажми «Написать отзыв».\n\n"
         "Можно и не писать, ответ уже учтён."
     )
 
@@ -176,11 +176,17 @@ def note_keyboard(ask_id: int) -> InlineKeyboardMarkup:
 
 
 def note_prompt_text() -> str:
-    return "Напиши отзыв ответом на это сообщение. Без ссылок и телефонов — до 400 символов."
+    return (
+        "Пиши отзыв прямо сюда, ответом на это сообщение. "
+        "Без ссылок и телефонов, до 400 символов."
+    )
 
 
 def note_rejected_text() -> str:
-    return "Не публикуем отзыв со ссылками, телефонами или грубыми словами. Можно переписать короче."
+    return (
+        "Такой отзыв не опубликуем: в нём ссылка, телефон или грубые слова. "
+        "Перепиши, пожалуйста."
+    )
 
 
 @dataclass(frozen=True)
@@ -298,7 +304,9 @@ async def due_rows(session: AsyncSession, *, now: datetime, limit: int = BATCH) 
                 WHERE k.id IS NULL
                   AND c.telegram_id IS NOT NULL
                   AND COALESCE(c.is_sandbox, false) = false
-                  AND s.ends_at_utc <= :cutoff
+                  AND s.starts_at_utc <= :now_utc
+                  AND s.ends_at_utc <= :now_utc
+                  AND s.ends_at_utc + interval '1 hour' <= :now_utc
                   AND s.ends_at_utc > :oldest
                   AND {_DUE_AT_SQL} <= :now_utc
                 ORDER BY {_DUE_AT_SQL}, s.ends_at_utc
@@ -306,7 +314,6 @@ async def due_rows(session: AsyncSession, *, now: datetime, limit: int = BATCH) 
                 """
             ),
             {
-                "cutoff": now_utc - SEND_AFTER,
                 "oldest": now_utc - SEND_WINDOW,
                 "now_utc": now_utc,
                 "lim": int(limit),
@@ -502,29 +509,6 @@ async def mark_note_prompt(
     await session.commit()
 
 
-async def open_note_prompt(
-    session: AsyncSession, ask_id: int, telegram_id: int, *, now: datetime
-) -> dict[str, Any] | None:
-    if not await _note_prompt_ready(session):
-        return None
-    row = await load_ask_for_telegram(session, ask_id, telegram_id)
-    if row is None or row["status"] != STATUS_NOTE:
-        return None
-    await session.execute(
-        text(
-            """
-            UPDATE ice_going_asks
-            SET note_prompt_at = :now
-            WHERE id = :id AND status = 'note' AND ice_note IS NULL
-            """
-        ),
-        {"id": int(ask_id), "now": now},
-    )
-    await session.commit()
-    row["note_prompt_at"] = now
-    return row
-
-
 async def save_note(
     session: AsyncSession,
     telegram_id: int,
@@ -533,7 +517,7 @@ async def save_note(
     now: datetime,
     reply_to_message_id: int | None = None,
 ) -> NoteSaveOutcome:
-    """Осознанный отзыв: кнопка «Написать отзыв» или ответ на сообщение бота, в окне 15 минут."""
+    """Отзыв только ответом на сообщение бота с подсказкой (ForceReply), в окне 15 минут."""
     if not await rating_column_ready(session):
         return NoteSaveOutcome.skip()
     if not await _note_prompt_ready(session):
@@ -586,18 +570,12 @@ async def save_note(
     if moment - answered > NOTE_WINDOW:
         return NoteSaveOutcome.skip()
 
-    prompted = row.get("note_prompt_at")
     prompt_mid = row.get("note_prompt_message_id")
-    via_button = (
-        isinstance(prompted, datetime)
-        and moment - prompted <= NOTE_WINDOW
-    )
-    via_reply = (
-        reply_to_message_id is not None
-        and prompt_mid is not None
-        and int(reply_to_message_id) == int(prompt_mid)
-    )
-    if not via_button and not via_reply:
+    if (
+        reply_to_message_id is None
+        or prompt_mid is None
+        or int(reply_to_message_id) != int(prompt_mid)
+    ):
         return NoteSaveOutcome.skip()
 
     note = public_ice_note_text(raw)

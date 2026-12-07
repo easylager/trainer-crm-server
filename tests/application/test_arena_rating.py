@@ -36,6 +36,7 @@ def test_labels_and_silence() -> None:
     assert clean_note("/start") is None
     assert clean_note("   ") is None
     assert public_ice_note_text("t.me/spam") is None
+    assert public_ice_note_text("лед тебе понравился") == "лед тебе понравился"
     assert public_name("Саша Иванов") == "Саша"
     assert public_name("") == "Катающийся"
     assert when_phrase(datetime(2026, 12, 6, 18, tzinfo=timezone.utc), now=NOW) == "вчера"
@@ -117,7 +118,6 @@ async def test_visit_score_shows_before_the_optional_word(db_session) -> None:
         answer_load,
         answer_score,
         answer_went,
-        open_note_prompt,
         save_note,
     )
     from tests.api.test_ice_session_going import _client_row, _rink_and_session, _tid
@@ -193,8 +193,12 @@ async def test_visit_score_shows_before_the_optional_word(db_session) -> None:
     assert scored is not None and scored["status"] == STATUS_NOTE
     early = await public_ice_rating(db_session, arena_id, now=now)
     assert early is not None and early["score"] == "4,0" and early["notes"] == []
-    assert await open_note_prompt(db_session, ask_id, tid, now=now) is not None
-    saved = await save_note(db_session, tid, "лёд ровный", now=now)
+    await db_session.execute(
+        text("UPDATE ice_going_asks SET note_prompt_message_id = 9001 WHERE id = :id"),
+        {"id": ask_id},
+    )
+    await db_session.commit()
+    saved = await save_note(db_session, tid, "лёд ровный", now=now, reply_to_message_id=9001)
     assert saved.kind == "ok"
     late = await public_ice_rating(db_session, arena_id, now=now)
     assert late is not None

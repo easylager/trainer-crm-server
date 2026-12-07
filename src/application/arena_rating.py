@@ -41,8 +41,18 @@ def score_label(avg: Decimal) -> str:
 _URL_MARKERS = re.compile(
     r"(?i)(?:https?://|www\.|t\.me/|telegram\.me/|vk\.com/|viber://|wa\.me/)"
 )
+_MENTION = re.compile(r"(?<![\w@])@[a-zA-Z0-9_]{3,}")
+_BARE_DOMAIN = re.compile(
+    r"(?i)(?<![@\w/])(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+"
+    r"(?:ru|by|com|org|net|io|me|info|biz)(?:/[^\s]*)?"
+)
+_CYR_WORD_EDGE = r"(?<![а-яёА-ЯЁa-zA-Z])"
 _PROFANITY = re.compile(
-    r"(?i)(?:хуй|ху[йяеёю]|пизд\w*|бля\w*|еб\w*|ёб\w*|сука|мудил)"
+    _CYR_WORD_EDGE
+    + r"(?:хуй|хуя|хуе|хую|хуём|пизда|пизде|пизду|пиздой|пиздец|блять|блядь|бля|"
+    r"ебать|ебан|ебёт|ёбан|ёб|сука|мудила|мудило)"
+    + r"(?![а-яёА-ЯЁa-zA-Z])",
+    re.IGNORECASE,
 )
 
 
@@ -60,7 +70,12 @@ def public_ice_note_text(raw: str) -> str | None:
     text_value = clean_note(raw)
     if text_value is None:
         return None
-    if _URL_MARKERS.search(text_value) or is_valid_public_phone(text_value):
+    if (
+        _URL_MARKERS.search(text_value)
+        or _MENTION.search(text_value)
+        or _BARE_DOMAIN.search(text_value)
+        or is_valid_public_phone(text_value)
+    ):
         return None
     if _PROFANITY.search(text_value):
         return None

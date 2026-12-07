@@ -19,7 +19,6 @@ from src.application.ice_going_ask import (
     answer_went,
     due_at_utc,
     due_rows,
-    open_note_prompt,
     save_note,
     send_due,
 )
@@ -131,8 +130,12 @@ async def _full_ask_flow(db_session, *, tid: int) -> tuple[int, int, int]:
 def test_public_note_filters() -> None:
     assert public_ice_note_text("лёд ровный") == "лёд ровный"
     assert public_ice_note_text("заходите на https://spam.example/x") is None
+    assert public_ice_note_text("пиши в @badactor") is None
+    assert public_ice_note_text("сайт катка example.by/ice") is None
     assert public_ice_note_text("+375 29 123 45 67") is None
     assert public_ice_note_text("полный пиздец на входе") is None
+    for safe in ("тебе", "себе", "ребёнок", "лебедь"):
+        assert public_ice_note_text(f"лед {safe} понравился") == f"лед {safe} понравился"
 
 
 @pytest.mark.asyncio
@@ -149,20 +152,22 @@ async def test_save_note_skips_without_intent(db_session) -> None:
 
 
 @pytest.mark.asyncio
-async def test_save_note_after_write_button(db_session) -> None:
+async def test_save_note_only_as_reply_to_prompt(db_session) -> None:
     await _ensure_asks(db_session)
     tid = _tid()
-    ask_id, arena_id, _ = await _full_ask_flow(db_session, tid=tid)
+    ask_id, _, _ = await _full_ask_flow(db_session, tid=tid)
     now = datetime.now(timezone.utc)
     await answer_went(db_session, ask_id, tid, went=True, now=now)
     await answer_load(db_session, ask_id, tid, level=LOAD_PACKED, now=now)
     await answer_score(db_session, ask_id, tid, score=4, now=now)
-    assert await open_note_prompt(db_session, ask_id, tid, now=now) is not None
-    out = await save_note(db_session, tid, "ровный лёд", now=now)
+    await db_session.execute(
+        text("UPDATE ice_going_asks SET note_prompt_message_id = 5555 WHERE id = :id"),
+        {"id": ask_id},
+    )
+    await db_session.commit()
+    assert (await save_note(db_session, tid, "ровный лёд", now=now)).kind == "skip"
+    out = await save_note(db_session, tid, "ровный лёд", now=now, reply_to_message_id=5555)
     assert out.kind == "ok"
-    rating = await public_ice_rating(db_session, arena_id, now=now)
-    assert rating is not None
-    assert rating["notes"] and rating["notes"][0]["text"] == "ровный лёд"
 
 
 @pytest.mark.asyncio
@@ -194,8 +199,14 @@ async def test_going_asks_survive_session_ttl(db_session) -> None:
     await answer_went(db_session, ask_id, tid, went=True, now=now)
     await answer_load(db_session, ask_id, tid, level=LOAD_PACKED, now=now)
     await answer_score(db_session, ask_id, tid, score=5, now=now)
-    await open_note_prompt(db_session, ask_id, tid, now=now)
-    assert (await save_note(db_session, tid, "держит", now=now)).kind == "ok"
+    await db_session.execute(
+        text("UPDATE ice_going_asks SET note_prompt_message_id = 7777 WHERE id = :id"),
+        {"id": ask_id},
+    )
+    await db_session.commit()
+    assert (
+        await save_note(db_session, tid, "держит", now=now, reply_to_message_id=7777)
+    ).kind == "ok"
     aged_end = now - timedelta(days=20)
     await db_session.execute(
         text("UPDATE ice_sessions SET starts_at_utc = :s, ends_at_utc = :e WHERE id = :id"),
@@ -291,3 +302,40 @@ async def test_due_rows_prefers_morning_over_stale_evening(app_use_test_db, db_s
     assert sent == 1
     got_tid = int(bot.send_message.await_args.kwargs["chat_id"])
     assert got_tid == morning_tid
+
+
+@pytest.mark.asyncio
+async def test_future_going_not_polled_before_end_plus_hour(db_session) -> None:
+    await _ensure_asks(db_session)
+    tid = _tid()
+    client_id = await _client_row(db_session, telegram_id=tid)
+    arena_id, _ = await _rink_and_session(db_session)
+    now = datetime(2026, 12, 7, 12, 0, tzinfo=timezone.utc)
+    start = now + timedelta(hours=2)
+    end = start + timedelta(minutes=45)
+    future_sid = int(
+        (
+            await db_session.execute(
+                text(
+                    """
+                    INSERT INTO ice_sessions (
+                        arena_id, kind, status, starts_at_utc, ends_at_utc,
+                        starts_at_local, ends_at_local, local_date, schedule_basis, currency_code
+                    )
+                    VALUES (
+                        :a, 'public_skate', 'active', :s, :e,
+                        '19:15', '20:00', :d, 'live', 'BYN'
+                    )
+                    RETURNING id
+                    """
+                ),
+                {"a": arena_id, "s": start, "e": end, "d": start.date()},
+            )
+        ).scalar_one()
+    )
+    await db_session.execute(
+        text("INSERT INTO ice_session_goings (client_id, ice_session_id) VALUES (:c, :s)"),
+        {"c": client_id, "s": future_sid},
+    )
+    await db_session.commit()
+    assert await due_rows(db_session, now=now, limit=20) == []

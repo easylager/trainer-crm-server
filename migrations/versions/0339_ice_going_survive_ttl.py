@@ -47,7 +47,11 @@ def upgrade() -> None:
           AND k.arena_id IS NULL
         """
     )
-    op.execute("DELETE FROM ice_going_asks WHERE arena_id IS NULL")
+    orphans = bind.execute(sa.text("SELECT COUNT(*) FROM ice_going_asks WHERE arena_id IS NULL")).scalar()
+    if orphans and int(orphans) > 0:
+        raise RuntimeError(
+            f"ice_going_asks: {int(orphans)} row(s) without arena_id; fix data before running 0339"
+        )
 
     op.alter_column("ice_going_asks", "arena_id", nullable=False)
     fk_names = {fk["name"] for fk in insp.get_foreign_keys("ice_going_asks")}
@@ -87,14 +91,29 @@ def downgrade() -> None:
     insp = sa.inspect(bind)
     if not insp.has_table("ice_going_asks"):
         return
+
     indexes = {i["name"] for i in insp.get_indexes("ice_going_asks")}
     if "ix_ice_going_asks_arena" in indexes:
         op.drop_index("ix_ice_going_asks_arena", table_name="ice_going_asks")
-    for name in ("ice_going_asks_arena_id_fkey",):
-        try:
-            op.drop_constraint(name, "ice_going_asks", type_="foreignkey")
-        except Exception:
-            pass
+
+    fk_names = {fk["name"] for fk in insp.get_foreign_keys("ice_going_asks")}
+    if "ice_going_asks_arena_id_fkey" in fk_names:
+        op.drop_constraint("ice_going_asks_arena_id_fkey", "ice_going_asks", type_="foreignkey")
+
+    if "ice_going_asks_ice_session_id_fkey" in fk_names:
+        op.drop_constraint("ice_going_asks_ice_session_id_fkey", "ice_going_asks", type_="foreignkey")
+
+    op.execute("DELETE FROM ice_going_asks WHERE ice_session_id IS NULL")
+    op.alter_column("ice_going_asks", "ice_session_id", nullable=False)
+    op.create_foreign_key(
+        "ice_going_asks_ice_session_id_fkey",
+        "ice_going_asks",
+        "ice_sessions",
+        ["ice_session_id"],
+        ["id"],
+        ondelete="CASCADE",
+    )
+
     cols = {c["name"] for c in insp.get_columns("ice_going_asks")}
     for col in ("note_prompt_message_id", "note_prompt_at", "session_starts_hhmm", "session_weekday", "arena_id"):
         if col in cols:

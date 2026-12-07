@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from aiogram import F, Router
 from aiogram.dispatcher.event.bases import SkipHandler
 from aiogram.exceptions import TelegramBadRequest
-from aiogram.types import CallbackQuery, Message
+from aiogram.types import CallbackQuery, ForceReply, Message
 
 from src.application.ice_going_ask import (
     LOAD_CALM,
@@ -31,13 +31,14 @@ from src.application.ice_going_ask import (
     note_prompt_text,
     note_rejected_text,
     note_saved_text,
-    open_note_prompt,
+    load_ask_for_telegram,
     parse_callback,
     mark_note_prompt,
     save_note,
     score_thanks_text,
     when_line,
 )
+from src.bot.handlers.client_handlers import blocks_ice_rink_review_capture
 from src.infrastructure.db import async_session_factory
 
 logger = logging.getLogger(__name__)
@@ -92,12 +93,25 @@ async def on_going_ask(query: CallbackQuery) -> None:
     now = datetime.now(timezone.utc)
     await _ack(query)
     try:
+        if action == "w":
+            async with async_session_factory() as session:
+                row = await load_ask_for_telegram(session, ask_id, tid)
+                if row is None or row["status"] != STATUS_NOTE:
+                    return
+            msg = query.message
+            chat_id = getattr(getattr(msg, "chat", None), "id", None) or tid
+            sent = await query.bot.send_message(
+                chat_id=int(chat_id),
+                text=note_prompt_text(),
+                reply_markup=ForceReply(force_reply=True, selective=True),
+                disable_web_page_preview=True,
+            )
+            mid = getattr(sent, "message_id", None)
+            async with async_session_factory() as session:
+                await mark_note_prompt(session, ask_id, tid, message_id=int(mid) if mid else None)
+            return
+
         async with async_session_factory() as session:
-            if action == "w":
-                row = await open_note_prompt(session, ask_id, tid, now=now)
-                if row is not None:
-                    await _edit(query, note_prompt_text())
-                return
             if action in ("y", "n"):
                 row = await answer_went(session, ask_id, tid, went=action == "y", now=now)
             elif action in ("1", "2", "3"):
@@ -138,6 +152,9 @@ async def on_going_ask(query: CallbackQuery) -> None:
 async def on_ice_note(message: Message) -> None:
     body = message.text or ""
     if body.startswith("/") or message.from_user is None:
+        raise SkipHandler()
+    tid = int(message.from_user.id)
+    if blocks_ice_rink_review_capture(tid):
         raise SkipHandler()
     reply_id = getattr(getattr(message, "reply_to_message", None), "message_id", None)
     try:

@@ -69,7 +69,8 @@ async def get_ice_going_pulse(
         return _empty_pulse(as_of_dt)
 
     try:
-        return await _ice_going_pulse_loaded(session, as_of_dt=as_of_dt)
+        async with session.begin_nested():
+            return await _ice_going_pulse_loaded(session, as_of_dt=as_of_dt)
     except Exception:
         logger.warning("ice_going_pulse query failed", exc_info=True)
         return _empty_pulse(as_of_dt)
