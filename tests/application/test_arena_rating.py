@@ -93,7 +93,7 @@ def test_bot_copy_has_no_skip_button() -> None:
     assert "По твоему ответу кто-то выберет" in load
     assert "пропустить" not in load.lower()
     ice = ice_text()
-    assert "А лёд какой?" in ice and "1 · ямы" in ice and "5 · как стекло" in ice
+    assert "А как лёд?" in ice and "1 · ямы" in ice and "5 · как стекло" in ice
     thanks = score_thanks_text(place="Каток на Немиге", score=4)
     assert "четвёрка" in thanks
     assert "Можно ничего не писать" in thanks

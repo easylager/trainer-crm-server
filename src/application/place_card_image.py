@@ -411,50 +411,90 @@ def _invite_headline(kicker: str) -> str:
     return "Погнали?"
 
 
+def _draw_lines(
+    draw: ImageDraw.ImageDraw,
+    lines: list[str],
+    *,
+    xy: tuple[int, int],
+    font: Any,
+    fill: tuple[int, int, int],
+    step: int,
+) -> int:
+    x, y = xy
+    for line in lines:
+        draw.text((x, y), line, font=font, fill=fill)
+        y += step
+    return y
+
+
 def _render_invite_og(
     lines: Mapping[str, str],
     *,
     cover_bytes: bytes | None,
 ) -> Image.Image:
-    """Горизонтальная карточка: фото ~42%, справа приглашение. Не билет."""
+    """Горизонтальная карточка: фото ~42%, справа приглашение. Не билет.
+
+    Текст не кучей у верхнего края: заголовок сверху, дата по центру панели,
+    слово Glide стоит на нижней кромке — иначе бренд теряется в строке «ПРИГЛАШЕНИЕ».
+    """
     w, h = OG_SIZE
     img = _invite_panel(OG_SIZE)
     photo_w = int(w * 0.42)
     if paste_cover(img, cover_bytes, (0, 0, photo_w, h), focus=(0.5, 0.35)):
         fade_edge(img, (0, 0, photo_w, h), side="right", width=56, color=_INVITE_BOTTOM)
     draw = ImageDraw.Draw(img)
-    draw.polygon([(w - 64, 0), (w, 0), (w, 64)], fill=_INVITE_WHEN)
-    left = photo_w + 44
-    inner = w - left - 40
-    f_serial = _font("Inter-SemiBold.ttf", 22)
-    f_title = _font("Inter-Bold.ttf", 48)
+    draw.polygon([(w - 72, 0), (w, 0), (w, 72)], fill=_INVITE_WHEN)
+    left = photo_w + 48
+    inner = w - left - 48
+    f_serial = _font("Inter-SemiBold.ttf", 26)
+    f_title = _font("Inter-Bold.ttf", 56)
     f_place = _font("Inter-Regular.ttf", 32)
     f_kind = _font("Inter-Regular.ttf", 28)
-    f_when = _font("Inter-Bold.ttf", 46)
+    f_when = _font("Inter-Bold.ttf", 52)
     f_price = _font("Inter-Regular.ttf", 28)
-    y = 52
-    draw.text((left, y), "ПРИГЛАШЕНИЕ · GLIDE", font=f_serial, fill=_INVITE_SERIAL)
-    y += 40
-    for line in _wrap(draw, _invite_headline(lines["kicker"]), f_title, inner, 2):
-        draw.text((left, y), line, font=f_title, fill=_INVITE_INK)
-        y += 56
-    y += 8
-    for line in _wrap(draw, lines["title"], f_place, inner, 2):
-        draw.text((left, y), line, font=f_place, fill=_INVITE_MUTED)
-        y += 38
+    f_brand = _font("Inter-Bold.ttf", 48)
+    y = 44
+    y = _draw_lines(draw, ["ПРИГЛАШЕНИЕ"], xy=(left, y), font=f_serial, fill=_INVITE_SERIAL, step=36)
+    y += 10
+    y = _draw_lines(
+        draw,
+        _wrap(draw, _invite_headline(lines["kicker"]), f_title, inner, 2),
+        xy=(left, y),
+        font=f_title,
+        fill=_INVITE_INK,
+        step=66,
+    )
+    y += 12
+    y = _draw_lines(
+        draw,
+        _wrap(draw, lines["title"], f_place, inner, 2),
+        xy=(left, y),
+        font=f_place,
+        fill=_INVITE_MUTED,
+        step=40,
+    )
     if lines.get("kind"):
-        y += 4
-        for line in _wrap(draw, lines["kind"], f_kind, inner, 2):
-            draw.text((left, y), line, font=f_kind, fill=_INVITE_KIND)
-            y += 34
-    y += 16
-    for line in _wrap(draw, lines["big"], f_when, inner, 2):
-        draw.text((left, y), line, font=f_when, fill=_INVITE_WHEN)
-        y += 54
-    if lines.get("sub"):
-        y += 6
-        for line in _wrap(draw, lines["sub"], f_price, inner, 1):
-            draw.text((left, y), line, font=f_price, fill=_INVITE_MUTED)
+        y += 2
+        y = _draw_lines(
+            draw,
+            _wrap(draw, lines["kind"], f_kind, inner, 2),
+            xy=(left, y),
+            font=f_kind,
+            fill=_INVITE_KIND,
+            step=36,
+        )
+    when = _wrap(draw, lines["big"], f_when, inner, 2)
+    price = _wrap(draw, lines.get("sub") or "", f_price, inner, 1) if lines.get("sub") else []
+    facts_h = len(when) * 62 + (10 + 34 if price else 0)
+    brand_y = h - 44 - 48
+    rule_y = brand_y - 24
+    facts_y = max(y + 28, rule_y - 20 - facts_h)
+    y = _draw_lines(draw, when, xy=(left, facts_y), font=f_when, fill=_INVITE_WHEN, step=62)
+    if price:
+        y += 8
+        _draw_lines(draw, price, xy=(left, y), font=f_price, fill=_INVITE_MUTED, step=34)
+    draw.line([(left, rule_y), (left + inner, rule_y)], fill=(42, 74, 82), width=2)
+    draw.text((left, brand_y), "Glide", font=f_brand, fill=_INVITE_WHEN)
     return img
 
 
@@ -471,46 +511,64 @@ def _render_invite_story(
     if paste_cover(img, cover_bytes, (0, 0, w, photo_h), focus=(0.5, 0.38)):
         fade_edge(img, (0, 0, w, photo_h), side="bottom", width=72, color=_INVITE_BOTTOM)
     draw = ImageDraw.Draw(img)
-    draw.polygon([(w - 84, 0), (w, 0), (w, 84)], fill=_INVITE_WHEN)
-    x = 64
+    draw.polygon([(w - 96, 0), (w, 0), (w, 96)], fill=_INVITE_WHEN)
+    x = 72
     inner = w - x * 2
-    y = photo_h + 48
-    f_serial = _font("Inter-SemiBold.ttf", 32)
-    f_title = _font("Inter-Bold.ttf", 78)
-    f_place = _font("Inter-Regular.ttf", 44)
+    y = photo_h + 56
+    f_serial = _font("Inter-SemiBold.ttf", 34)
+    f_title = _font("Inter-Bold.ttf", 84)
+    f_place = _font("Inter-Regular.ttf", 46)
     f_kind = _font("Inter-Regular.ttf", 40)
-    f_when = _font("Inter-Bold.ttf", 72)
+    f_when = _font("Inter-Bold.ttf", 76)
     f_price = _font("Inter-Regular.ttf", 40)
+    f_brand = _font("Inter-Bold.ttf", 72)
     f_hint = _font("Inter-Regular.ttf", 32)
-    draw.text((x, y), "ПРИГЛАШЕНИЕ · GLIDE", font=f_serial, fill=_INVITE_SERIAL)
-    y += 52
-    for line in _wrap(draw, _invite_headline(lines["kicker"]), f_title, inner, 3):
-        draw.text((x, y), line, font=f_title, fill=_INVITE_INK)
-        y += 90
-    y += 12
-    for line in _wrap(draw, lines["title"], f_place, inner, 3):
-        draw.text((x, y), line, font=f_place, fill=_INVITE_MUTED)
-        y += 52
+    y = _draw_lines(draw, ["ПРИГЛАШЕНИЕ"], xy=(x, y), font=f_serial, fill=_INVITE_SERIAL, step=48)
+    y += 16
+    y = _draw_lines(
+        draw,
+        _wrap(draw, _invite_headline(lines["kicker"]), f_title, inner, 2),
+        xy=(x, y),
+        font=f_title,
+        fill=_INVITE_INK,
+        step=98,
+    )
+    y += 16
+    y = _draw_lines(
+        draw,
+        _wrap(draw, lines["title"], f_place, inner, 2),
+        xy=(x, y),
+        font=f_place,
+        fill=_INVITE_MUTED,
+        step=56,
+    )
     if lines.get("kind"):
-        y += 6
-        for line in _wrap(draw, lines["kind"], f_kind, inner, 2):
-            draw.text((x, y), line, font=f_kind, fill=_INVITE_KIND)
-            y += 48
-    y += 20
-    for line in _wrap(draw, lines["big"], f_when, inner, 2):
-        draw.text((x, y), line, font=f_when, fill=_INVITE_WHEN)
-        y += 84
-    if lines.get("sub"):
-        y += 8
-        for line in _wrap(draw, lines["sub"], f_price, inner, 2):
-            draw.text((x, y), line, font=f_price, fill=_INVITE_MUTED)
-            y += 48
+        y += 4
+        y = _draw_lines(
+            draw,
+            _wrap(draw, lines["kind"], f_kind, inner, 2),
+            xy=(x, y),
+            font=f_kind,
+            fill=_INVITE_KIND,
+            step=50,
+        )
+    when = _wrap(draw, lines["big"], f_when, inner, 2)
+    price = _wrap(draw, lines.get("sub") or "", f_price, inner, 2) if lines.get("sub") else []
     qr = _story_qr_image(share_url, _STORY_QR_SIZE)
+    foot_h = _STORY_QR_SIZE if qr is not None else 88
+    foot_y = h - 64 - foot_h
+    # Дата сразу под местом. Пустое место остаётся над «Glide» и QR, а не дырой в тексте.
+    facts_y = y + 28
+    y = _draw_lines(draw, when, xy=(x, facts_y), font=f_when, fill=_INVITE_WHEN, step=88)
+    if price:
+        y += 10
+        _draw_lines(draw, price, xy=(x, y), font=f_price, fill=_INVITE_MUTED, step=50)
     if qr is not None:
-        qx = x + inner - _STORY_QR_SIZE
-        qy = h - _STORY_QR_SIZE - 64
-        img.paste(qr, (qx, qy))
-        draw.text((x, qy + 24), "Сканируй QR", font=f_hint, fill=_INVITE_MUTED)
+        img.paste(qr, (x + inner - _STORY_QR_SIZE, foot_y))
+        draw.text((x, foot_y + 8), "Glide", font=f_brand, fill=_INVITE_WHEN)
+        draw.text((x, foot_y + 96), "Сканируй QR", font=f_hint, fill=_INVITE_MUTED)
+    else:
+        draw.text((x, foot_y), "Glide", font=f_brand, fill=_INVITE_WHEN)
     return img
 
 

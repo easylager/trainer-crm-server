@@ -153,18 +153,6 @@
     status.hidden = !((soon && !soon.hidden) || (load && !load.hidden));
   }
 
-  /* Ссылка собрана под сеанс из адреса страницы. Смена времени подставляет новый id. */
-  function syncCompanyLink(plan, sessionId) {
-    var link = plan.querySelector('.b-plan__company');
-    if (!link || !sessionId) return;
-    var href = link.getAttribute('href') || '';
-    if (!href) return;
-    link.setAttribute(
-      'href',
-      href.replace(/company_\d+/, 'company_' + sessionId).replace(/([?&]s=)\d+/, '$1' + sessionId)
-    );
-  }
-
   /* Зал («Большая арена») не говорит, что это ОХМ: тип впереди, как на сервере. */
   function planKindLabel(session) {
     var label = M.iceKindLabel ? M.iceKindLabel(session) : '';
@@ -218,7 +206,6 @@
     setPlanText(plan, 'soon', planSoonLine(session));
     paintPlanLoad(plan, session.typical_load_level, seatsPlanLine(session.capacity_note));
     syncPlanStatus(plan);
-    syncCompanyLink(plan, sessionId);
     paintGoing(plan, sessionId);
   }
 

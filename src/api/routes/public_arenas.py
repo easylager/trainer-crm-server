@@ -560,6 +560,13 @@ def _with_photo_token(url: str, token: str) -> str:
     return url + ("&" if "?" in url else "?") + "ph=" + token
 
 
+def _with_invite_draw(url: str, invite: bool) -> str:
+    """Метка рисунка в адресе: Telegram иначе держит прошлую карточку без бренда."""
+    if not invite:
+        return url
+    return url + ("&" if "?" in url else "?") + "d=2"
+
+
 @router.get("/arenas/{arena_ref}/share")
 async def get_public_place_share(
     arena_ref: str,
@@ -636,8 +643,12 @@ async def get_public_place_share(
         "place_share_url": plain["share_url"],
         "place_share_body": plain["share_body"],
         "place_share_text": plain["share_text"],
-        "og_image_url": _with_photo_token(place_image_url(**url_kwargs, invite=invite), photo),
-        "story_image_url": _with_photo_token(place_image_url(**url_kwargs, invite=invite, story=True), photo),
+        "og_image_url": _with_invite_draw(
+            _with_photo_token(place_image_url(**url_kwargs, invite=invite), photo), invite
+        ),
+        "story_image_url": _with_invite_draw(
+            _with_photo_token(place_image_url(**url_kwargs, invite=invite, story=True), photo), invite
+        ),
         "venue_type": card.get("venue_type"),
         "session_id": focus_id,
         "share_context": ctx,

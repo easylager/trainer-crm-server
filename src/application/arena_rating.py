@@ -130,9 +130,8 @@ async def rating_column_ready(session: AsyncSession) -> bool:
 
 
 async def public_ice_rating(session: AsyncSession, arena_id: int, *, now: datetime | None = None) -> dict[str, Any] | None:
+    """Оценки этого катка. Отдельной проверки колонки нет: это лишний запрос на каждый просмотр."""
     try:
-        if not await rating_column_ready(session):
-            return None
         rows = (
             await session.execute(
                 text(
