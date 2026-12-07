@@ -125,19 +125,21 @@ body.ar-pilot--arena .client-app-header {
   margin-top: 8px;
   padding: 5px 10px 5px 8px;
   border: 0;
-  border-radius: 999px;
-  background: var(--g-accent-wash, #e5f4f4);
-  color: var(--g-accent-ink, #0b6e70);
-  font: 600 14px/1.2 var(--g-font, inherit);
+  border-radius: var(--app-radius-pill);
+  background: var(--g-accent-wash);
+  color: var(--g-accent-ink);
+  font-size: var(--app-text-body);
+  font-weight: var(--app-weight-semibold);
+  line-height: 1.2;
   cursor: pointer;
 }
 
-.arena-rate b { font-size: 16px; letter-spacing: -0.02em; }
-.arena-rate__chev { font-size: 16px; line-height: 1; }
+.arena-rate b { font-size: var(--app-text-lead); letter-spacing: -0.02em; }
+.arena-rate__chev { font-size: var(--app-text-lead); line-height: 1; }
 
 .arena-hero--photo .arena-rate {
   background: rgba(255, 255, 255, 0.16);
-  color: #fff;
+  color: var(--g-on-photo);
 }
 
 .arena-rate-lead {
@@ -153,14 +155,14 @@ body.ar-pilot--arena .client-app-header {
   grid-template-columns: 14px 1fr 24px;
   gap: 8px;
   align-items: center;
-  font-size: 13px;
+  font-size: var(--app-text-caption);
   color: var(--glide-hint);
 }
 
 .arena-rate-bar i {
   display: block;
   height: 6px;
-  border-radius: 99px;
+  border-radius: var(--app-radius-pill);
   background: var(--glide-line);
   overflow: hidden;
 }
@@ -168,15 +170,15 @@ body.ar-pilot--arena .client-app-header {
 .arena-rate-bar b {
   display: block;
   height: 100%;
-  border-radius: 99px;
-  background: var(--g-accent-ink, #0b6e70);
+  border-radius: var(--app-radius-pill);
+  background: var(--g-accent-ink);
 }
 
 .arena-rate-quotes { display: grid; gap: 8px; }
 
 .arena-rate-q {
-  background: var(--g-bg, #f5f7f8);
-  border-radius: 14px;
+  background: var(--g-bg);
+  border-radius: var(--app-radius-md);
   padding: 12px;
 }
 
@@ -185,12 +187,12 @@ body.ar-pilot--arena .client-app-header {
   justify-content: space-between;
   gap: 8px;
   margin-bottom: 4px;
-  font-size: 14px;
+  font-size: var(--app-text-body);
 }
 
-.arena-rate-q i { font-style: normal; color: var(--g-accent-ink, #0b6e70); letter-spacing: 0.04em; }
-.arena-rate-q p { margin: 0; font-size: 15px; }
-.arena-rate-q time, .arena-rate-empty { display: block; margin-top: 6px; font-size: 12px; color: var(--glide-hint); }
+.arena-rate-q i { font-style: normal; color: var(--g-accent-ink); letter-spacing: 0.04em; }
+.arena-rate-q p { margin: 0; font-size: var(--app-text-body); }
+.arena-rate-q time, .arena-rate-empty { display: block; margin-top: 6px; font-size: var(--app-text-caption); color: var(--glide-hint); }
 .arena-rate-empty { margin-top: 0; }
 
 .arena-rate-grab {
@@ -198,8 +200,8 @@ body.ar-pilot--arena .client-app-header {
   width: 36px;
   height: 4px;
   margin: 0 auto 10px;
-  border-radius: 2px;
-  background: var(--glide-line-strong, #c9d5dc);
+  border-radius: var(--app-radius-pill);
+  background: var(--glide-line-strong);
   position: relative;
   touch-action: none;
 }
