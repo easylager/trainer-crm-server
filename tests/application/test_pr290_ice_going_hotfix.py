@@ -136,6 +136,8 @@ def test_public_note_filters() -> None:
     assert public_ice_note_text("сайт катка example.by/ice") is None
     assert public_ice_note_text("+375 29 123 45 67") is None
     assert public_ice_note_text("полный пиздец на входе") is None
+    for blocked in ("ебаный", "охуенно", "заебись", "нахуй", "похуй", "пиздецовый"):
+        assert public_ice_note_text(f"каток {blocked}") is None
     for safe in ("тебе", "себе", "ребёнок", "лебедь"):
         assert public_ice_note_text(f"лед {safe} понравился") == f"лед {safe} понравился"
 

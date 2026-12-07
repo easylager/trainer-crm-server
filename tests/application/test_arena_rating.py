@@ -37,6 +37,18 @@ def test_labels_and_silence() -> None:
     assert clean_note("   ") is None
     assert public_ice_note_text("t.me/spam") is None
     assert public_ice_note_text("лед тебе понравился") == "лед тебе понравился"
+    for blocked in (
+        "ебаный персонал",
+        "охуенно скользко",
+        "заебись каток",
+        "нахуй сюда",
+        "похуй на очередь",
+        "пиздецовый сервис",
+        "полный пиздец на входе",
+    ):
+        assert public_ice_note_text(blocked) is None
+    for safe in ("тебе", "себе", "ребёнок", "лебедь"):
+        assert public_ice_note_text(f"лед {safe} понравился") == f"лед {safe} понравился"
     assert public_name("Саша Иванов") == "Саша"
     assert public_name("") == "Катающийся"
     assert when_phrase(datetime(2026, 12, 6, 18, tzinfo=timezone.utc), now=NOW) == "вчера"

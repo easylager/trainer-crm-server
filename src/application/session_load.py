@@ -435,23 +435,19 @@ async def _load_observed_votes(session: AsyncSession) -> dict[tuple[int, int, st
           AND k.answered_at >= NOW() - INTERVAL '120 days'
     """
     global _observed_votes_by_arena_ok
-    if _observed_votes_by_arena_ok is False:
-        rows = (await session.execute(text(load_by_session_sql))).fetchall()
-    elif _observed_votes_by_arena_ok is True:
+    if _observed_votes_by_arena_ok is True:
         rows = (await session.execute(text(load_by_arena_sql))).fetchall()
     else:
         try:
-            rows = (await session.execute(text(load_by_arena_sql))).fetchall()
+            async with session.begin_nested():
+                rows = (await session.execute(text(load_by_arena_sql))).fetchall()
             _observed_votes_by_arena_ok = True
         except Exception as exc:
             from src.application.arena_rating import _missing_ice_going_arena_id_column
 
             if not _missing_ice_going_arena_id_column(exc):
-                await session.rollback()
                 return {}
-            await session.rollback()
             rows = (await session.execute(text(load_by_session_sql))).fetchall()
-            _observed_votes_by_arena_ok = False
     buckets: dict[tuple[int, int, str], list[int]] = {}
     for arena_id, weekday, hhmm, level in rows:
         key = (int(arena_id), int(weekday), str(hhmm))

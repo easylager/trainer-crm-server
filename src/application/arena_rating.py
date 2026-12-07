@@ -50,8 +50,19 @@ _BARE_DOMAIN = re.compile(
 _CYR_WORD_EDGE = r"(?<![а-яёА-ЯЁa-zA-Z])"
 _PROFANITY = re.compile(
     _CYR_WORD_EDGE
-    + r"(?:хуй|хуя|хуе|хую|хуём|пизда|пизде|пизду|пиздой|пиздец|блять|блядь|бля|"
-    r"ебать|ебан|ебёт|ёбан|ёб|сука|мудила|мудило)"
+    + r"(?:"
+    r"(?:на|по)хуй|"
+    r"ху(?:й|я|е|ю|ём)\w*|"
+    r"охуенн\w+|"
+    r"заеб\w+|"
+    r"пиздец\w+|"
+    r"пизд(?:а|е|у|ой)\w*|"
+    r"бля(?:ть|дь|д)\w*|"
+    r"еб(?:ан\w+|ат\w+|ёт\w*)|"
+    r"ёб\w+|"
+    r"сука|"
+    r"мудил\w*"
+    r")"
     + r"(?![а-яёА-ЯЁa-zA-Z])",
     re.IGNORECASE,
 )
@@ -226,38 +237,22 @@ _RATING_BY_SESSION_SQL = """
 
 async def _fetch_ice_ratings(session: AsyncSession, params: dict[str, int]) -> list[Any] | None:
     global _rating_by_arena_ok
-    if _rating_by_arena_ok is False:
-        return (await session.execute(text(_RATING_BY_SESSION_SQL), params)).mappings().all()
     if _rating_by_arena_ok is True:
         return (await session.execute(text(_RATING_BY_ARENA_SQL), params)).mappings().all()
     try:
-        rows = (await session.execute(text(_RATING_BY_ARENA_SQL), params)).mappings().all()
+        async with session.begin_nested():
+            rows = (await session.execute(text(_RATING_BY_ARENA_SQL), params)).mappings().all()
         _rating_by_arena_ok = True
         return rows
     except Exception as exc:
         if not _missing_ice_going_arena_id_column(exc):
             logger.exception("ice rating read failed arena_id=%s", params.get("aid"))
-            try:
-                await session.rollback()
-            except Exception:
-                logger.exception("ice rating rollback failed arena_id=%s", params.get("aid"))
             return None
-        try:
-            await session.rollback()
-        except Exception:
-            logger.exception("ice rating rollback failed arena_id=%s", params.get("aid"))
-            return None
-        try:
-            rows = (await session.execute(text(_RATING_BY_SESSION_SQL), params)).mappings().all()
-            _rating_by_arena_ok = False
-            return rows
-        except Exception:
-            logger.exception("ice rating read failed arena_id=%s", params.get("aid"))
-            try:
-                await session.rollback()
-            except Exception:
-                logger.exception("ice rating rollback failed arena_id=%s", params.get("aid"))
-            return None
+    try:
+        return (await session.execute(text(_RATING_BY_SESSION_SQL), params)).mappings().all()
+    except Exception:
+        logger.exception("ice rating read failed arena_id=%s", params.get("aid"))
+        return None
 
 
 async def public_ice_rating(session: AsyncSession, arena_id: int, *, now: datetime | None = None) -> dict[str, Any] | None:

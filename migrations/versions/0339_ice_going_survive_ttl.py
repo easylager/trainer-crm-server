@@ -103,7 +103,15 @@ def downgrade() -> None:
     if "ice_going_asks_ice_session_id_fkey" in fk_names:
         op.drop_constraint("ice_going_asks_ice_session_id_fkey", "ice_going_asks", type_="foreignkey")
 
-    op.execute("DELETE FROM ice_going_asks WHERE ice_session_id IS NULL")
+    detached = bind.execute(
+        sa.text("SELECT COUNT(*) FROM ice_going_asks WHERE ice_session_id IS NULL")
+    ).scalar()
+    if detached and int(detached) > 0:
+        raise RuntimeError(
+            f"ice_going_asks: {int(detached)} row(s) with ice_session_id IS NULL; "
+            "archive or re-link sessions before downgrading 0339"
+        )
+
     op.alter_column("ice_going_asks", "ice_session_id", nullable=False)
     op.create_foreign_key(
         "ice_going_asks_ice_session_id_fkey",
