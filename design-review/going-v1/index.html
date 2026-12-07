@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Glide · Я иду — канон сеанса как события</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../v6/board.css">
+<link rel="stylesheet" href="going.css">
+</head>
+<body>
+<div class="page-top">
+  <div>
+    <h1>Я иду · сеанс как событие</h1>
+    <p>RSVP на слот → спасибо → уже существующий шит «Поделиться». Счётчик из Glide. После льда — три чипа. Без пола, мэтча и анкет.</p>
+  </div>
+</div>
+<main class="board">
+
+<section class="grp" id="ticket">
+  <h2>Карточка катка</h2>
+  <p>Покупка билета — главная кнопка. «Я иду» живёт в тёмном блоке сеанса: тумблер + счётчик. Имена — вторым тапом.</p>
+  <div class="row">
+
+    <figure class="shot">
+      <div class="ph" data-shot="g01-empty">
+        <div class="tg"><span class="back">Закрыть</span><span class="ttl">Glide Club</span><span class="more">···</span></div>
+        <div class="scroll"><div class="scroll-in">
+          <div class="hero">
+            <h1>ТЦ Замок</h1>
+            <span class="where">Центральный · каток до 23:00</span>
+          </div>
+          <div class="pad">
+            <div class="days">
+              <button class="day on"><span class="wd">сегодня</span><span class="n">3</span><span class="cnt">чт</span></button>
+              <button class="day"><span class="wd">завтра</span><span class="n">4</span><span class="cnt">пт</span></button>
+              <button class="day"><span class="wd">сб</span><span class="n">5</span></button>
+              <button class="day"><span class="wd">вс</span><span class="n">6</span></button>
+            </div>
+            <div class="times">
+              <button class="time on"><b>19:15</b><span class="bar busy"><i style="width:80%"></i></span></button>
+              <button class="time"><b>20:15</b><span class="bar mid"><i style="width:55%"></i></span></button>
+              <button class="time"><b>21:15</b><span class="bar ok"><i style="width:30%"></i></span></button>
+            </div>
+            <div class="ticket">
+              <p class="kicker">Сегодня · длится 45 мин</p>
+              <div class="hh">19:15</div>
+              <p class="row2">Начало через <strong>45 мин</strong> · свободно <strong>22 из 110</strong></p>
+              <div class="prices"><b>Взрослый 11 · детский 8 · прокат 9 BYN</b></div>
+              <div class="go">
+                <button class="who"><b>Пока никто из Glide</b><span>Будь первым на этом сеансе</span></button>
+                <button class="go-btn">Я иду</button>
+              </div>
+            </div>
+          </div>
+        </div></div>
+        <div class="dock"><button class="btn main">Купить билет · 11 BYN</button></div>
+      </div>
+      <figcaption><b>g01 · Пусто</b>Один «Я иду» уже ценность. Покупка не прячется.</figcaption>
+    </figure>
+
+    <figure class="shot">
+      <div class="ph" data-shot="g02-count">
+        <div class="tg"><span class="back">Закрыть</span><span class="ttl">Glide Club</span><span class="more">···</span></div>
+        <div class="scroll"><div class="scroll-in">
+          <div class="hero"><h1>ТЦ Замок</h1><span class="where">Сегодня · 19:15</span></div>
+          <div class="pad">
+            <div class="times">
+              <button class="time on"><b>19:15</b><span class="bar busy"><i style="width:80%"></i></span></button>
+              <button class="time"><b>20:15</b><span class="bar mid"><i style="width:55%"></i></span></button>
+              <button class="time"><b>21:15</b><span class="bar ok"><i style="width:30%"></i></span></button>
+            </div>
+            <div class="ticket">
+              <p class="kicker">Сегодня · длится 45 мин</p>
+              <div class="hh">19:15</div>
+              <p class="row2">Начало через <strong>45 мин</strong> · свободно <strong>22 из 110</strong></p>
+              <p class="load-note">Вчера в это время сказали: плотно · 12 голосов</p>
+              <div class="prices"><b>Взрослый 11 · детский 8 · прокат 9 BYN</b></div>
+              <div class="go">
+                <button class="who">
+                  <b>Уже 8 из Glide ›</b>
+                  <span class="faces-mini">
+                    <i class="av">М</i><i class="av g">И</i><i class="av b">К</i><i class="av">А</i>
+                  </span>
+                </button>
+                <button class="go-btn">Я иду</button>
+              </div>
+            </div>
+          </div>
+        </div></div>
+        <div class="dock"><button class="btn main">Купить билет · 11 BYN</button></div>
+      </div>
+      <figcaption><b>g02 · Живой слот</b>Счётчик + мини-лица. Имена по тапу на строку. Загрузка вчера — подсказка, не приказ.</figcaption>
+    </figure>
+
+    <figure class="shot">
+      <div class="ph" data-shot="g03-going">
+        <div class="tg"><span class="back">Закрыть</span><span class="ttl">Glide Club</span><span class="more">···</span></div>
+        <div class="scroll"><div class="scroll-in">
+          <div class="hero"><h1>ТЦ Замок</h1><span class="where">Сегодня · 19:15</span></div>
+          <div class="pad">
+            <div class="ticket">
+              <p class="kicker">Сегодня · длится 45 мин</p>
+              <div class="hh">19:15</div>
+              <p class="row2">Начало через <strong>45 мин</strong> · свободно <strong>22 из 110</strong></p>
+              <div class="prices"><b>Взрослый 11 · детский 8 · прокат 9 BYN</b></div>
+              <div class="go">
+                <button class="who">
+                  <b>Ты идёшь · 9 из Glide ›</b>
+                  <span>Имя в списке — как в «Я»</span>
+                </button>
+                <button class="go-btn off">Не иду</button>
+              </div>
+            </div>
+          </div>
+        </div></div>
+        <div class="dock"><button class="btn main">Купить билет · 11 BYN</button></div>
+      </div>
+      <figcaption><b>g03 · Ты идёшь</b>Снять так же просто. Билет по-прежнему отдельно.</figcaption>
+    </figure>
+
+    <figure class="shot">
+      <div class="ph" data-shot="g04-after-tap">
+        <div class="tg"><span class="back">‹ Назад</span><span class="ttl">Glide Club</span><span class="more">···</span></div>
+        <div class="scroll" style="position:relative">
+          <div class="sheet-wrap">
+            <div class="scrim"></div>
+            <div class="sheet share-full">
+              <div class="handle"></div>
+              <div class="thanks thanks-lg">
+                <div class="snow" aria-hidden="true">
+                  <span class="flake" style="left:8%;animation-delay:0s">❄</span>
+                  <span class="flake" style="left:18%;animation-delay:.35s;font-size:8px">✦</span>
+                  <span class="flake" style="left:30%;animation-delay:.1s">❄</span>
+                  <span class="flake" style="left:42%;animation-delay:.55s;font-size:9px">❄</span>
+                  <span class="flake" style="left:55%;animation-delay:.2s">✦</span>
+                  <span class="flake" style="left:68%;animation-delay:.7s">❄</span>
+                  <span class="flake" style="left:80%;animation-delay:.4s;font-size:8px">❄</span>
+                  <span class="flake" style="left:90%;animation-delay:.15s">✦</span>
+                </div>
+                <div class="emoji">⛸️</div>
+                <h3>Спасибо, что отметились</h3>
+                <p>Так видно, где лёд живой. Можно сразу позвать своих.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <figcaption><b>g04 · Сразу после «Я иду»</b>~1 с снега. Дальше не новый экран — тот же шит «Поделиться».</figcaption>
+    </figure>
+
+    <figure class="shot">
+      <div class="ph" data-shot="g04b-share">
+        <div class="tg"><span class="back">‹ Назад</span><span class="ttl">Glide Club</span><span class="more">···</span></div>
+        <div class="scroll" style="position:relative">
+          <div class="sheet-wrap">
+            <div class="scrim"></div>
+            <div class="sheet share-full">
+              <div class="handle"></div>
+              <div class="share-head">Поделиться<span class="share-x">×</span></div>
+              <div class="gss-tabs">
+                <button class="gss-tab on">Погнали кататься</button>
+                <button class="gss-tab">Компания</button>
+                <button class="gss-tab">Открытка</button>
+                <button class="gss-tab">Расписание</button>
+              </div>
+              <div class="gss-sum">
+                <span>Сегодня · 19:15 · 11 BYN</span>
+                <button>Другое время</button>
+              </div>
+              <div class="poster" style="min-height:0;padding:14px">
+                <div class="k">Погнали кататься?</div>
+                <h3>ТЦ Замок</h3>
+                <div class="big" style="font-size:32px">19:15</div>
+                <div class="meta">Массовое катание</div>
+              </div>
+              <p class="cap">Я иду сегодня в 19:15, ТЦ Замок ⛸️</p>
+              <button class="btn main">Отправить в чат</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <figcaption><b>g04b · Тот же шит</b>Как с кнопки на катке. Слот уже выбран (это в коде есть). Картинка внизу объясняет вкладку. × — отметка не снимается.</figcaption>
+    </figure>
+
+    <figure class="shot">
+      <div class="ph" data-shot="g05-names">
+        <div class="tg"><span class="back">‹ Замок</span><span class="ttl">Glide Club</span><span class="more">···</span></div>
+        <div class="scroll"><div class="scroll-in">
+          <div class="page">
+            <div class="eyebrow">Замок · сегодня 19:15</div>
+            <h2 class="disp">Кто идёт</h2>
+            <p class="hint">Имена из «Я». Не анкеты. Написать нельзя — только увидеть, что лёд не пустой.</p>
+            <div class="list" style="padding:4px 16px 8px">
+              <div class="nm"><div class="av">М</div><div><b>Маша</b><span>ты</span></div></div>
+              <div class="nm"><div class="av g">И</div><div><b>Илья</b></div></div>
+              <div class="nm"><div class="av b">К</div><div><b>Катя</b></div></div>
+              <div class="nm"><div class="av">А</div><div><b>Артём</b></div></div>
+              <div class="nm"><div class="av g">О</div><div><b>Оля</b></div></div>
+              <div class="nm"><div class="av">Д</div><div><b>ещё 4</b><span>без разворота в профили</span></div></div>
+            </div>
+          </div>
+        </div></div>
+        <div class="dock"><button class="btn main">Я иду</button></div>
+      </div>
+      <figcaption><b>g05 · Список</b>Как событие в Telegram. Нет «написать», нет карточки «о себе».</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="grp" id="share">
+  <h2>Чат и сторис</h2>
+  <p>Не новая картинка: Погнали (og.png), компания (лёд + имена), сторис уже есть (/p/…/story.png). Шутка crowd_line только своего числа.</p>
+  <div class="row">
+
+    <figure class="shot">
+      <div class="ph" data-shot="g06-chat">
+        <div class="tg"><span class="back">‹ Назад</span><span class="ttl">Чат</span><span class="more">···</span></div>
+        <div class="scroll"><div class="scroll-in chat">
+          <div class="msg-lab">Семейный чат · Погнали кататься</div>
+          <div class="poster">
+            <div class="k">Погнали кататься?</div>
+            <h3>ТЦ Замок</h3>
+            <div class="big">Чт, 3 дек · 19:15</div>
+            <div class="meta">11 BYN · Центральный</div>
+            <div class="foot"><span>9 из Glide уже идут</span><span>Glide</span></div>
+          </div>
+          <div class="bbtns"><button class="btn">Открыть сеанс</button></div>
+        </div></div>
+      </div>
+      <figcaption><b>g06 · Погнали</b>Как og.png места: что, когда, почём. Не пустой квадрат и не «вдвоём» при девяти.</figcaption>
+    </figure>
+
+    <figure class="shot">
+      <div class="ph" data-shot="g06b-photo">
+        <div class="tg"><span class="back">‹ Назад</span><span class="ttl">Чат</span><span class="more">···</span></div>
+        <div class="scroll"><div class="scroll-in chat">
+          <div class="msg-lab">Погнали · фото арены фоном</div>
+          <div class="poster photo">
+            <div class="k">Погнали кататься?</div>
+            <h3>ТЦ Замок</h3>
+            <div class="big">19:15</div>
+            <div class="meta">Чт, 3 дек · 11 BYN · 9 из Glide идут</div>
+            <div class="foot"><span>Расписание и билет — по ссылке</span><span>Glide</span></div>
+          </div>
+        </div></div>
+      </div>
+      <figcaption><b>g06b · Фото фоном</b>Только из нашего хранилища, без сети в рендере. Мыло и чужие водяные знаки — не кладём, остаётся градиент как сейчас.</figcaption>
+    </figure>
+
+    <figure class="shot">
+      <div class="ph" data-shot="g06c-company">
+        <div class="tg"><span class="back">‹ Назад</span><span class="ttl">Чат</span><span class="more">···</span></div>
+        <div class="scroll"><div class="scroll-in chat">
+          <div class="msg-lab">Компания · живая PNG</div>
+          <div class="company">
+            <div class="top">
+              <div>
+                <div class="k">Четверг</div>
+                <div class="tm">19:15</div>
+                <div class="pl">ТЦ Замок</div>
+              </div>
+              <span class="chip">Массовое катание</span>
+            </div>
+            <div class="ice">
+              <i class="p" style="left:18%;top:28%">М</i>
+              <i class="p" style="right:18%;top:28%">И</i>
+              <i class="p" style="left:22%;bottom:22%">К</i>
+              <i class="p" style="right:20%;bottom:24%">А</i>
+            </div>
+            <div class="botl">Четверг на льду</div>
+            <div class="bots">Девятеро — каток, считай, ваш</div>
+          </div>
+        </div></div>
+      </div>
+      <figcaption><b>g06c · Компания</b>Уже существующая карточка. crowd_line для 9, не для 2.</figcaption>
+    </figure>
+
+    <figure class="shot">
+      <div class="ph" data-shot="g07-story">
+        <div class="tg"><span class="back">‹ Назад</span><span class="ttl">Сторис</span><span class="more">···</span></div>
+        <div class="scroll"><div class="scroll-in" style="display:flex;flex-direction:column;align-items:center;padding:12px 0;gap:10px">
+          <div class="story-ticket">
+            <div class="k">Погнали кататься?</div>
+            <div class="stub">
+              <h3>ТЦ Замок</h3>
+              <div class="kind">Массовое катание</div>
+              <div class="when">Чт, 3 дек</div>
+              <div class="tm">19:15</div>
+              <div class="sub">11 BYN · 9 из Glide идут</div>
+              <div class="tear">
+                <div>
+                  <div style="font:800 18px/1 Unbounded,sans-serif;color:#5ed6d2">GLIDE</div>
+                  <div style="font-size:11px;margin-top:4px;opacity:.7">Сканируй QR</div>
+                </div>
+                <div class="qr"></div>
+              </div>
+            </div>
+          </div>
+          <button class="btn main" style="width:calc(100% - 32px)">В галерею</button>
+        </div></div>
+      </div>
+      <figcaption><b>g07 · Сторис</b>Уже есть: story.png 1080×1920, билет + QR. Отдельный виджет не рисуем.</figcaption>
+    </figure>
+
+    <figure class="shot">
+      <div class="ph" data-shot="g08-share-sheet">
+        <div class="tg"><span class="back">‹ Замок</span><span class="ttl">Glide Club</span><span class="more">···</span></div>
+        <div class="scroll" style="position:relative">
+          <div class="sheet-wrap">
+            <div class="scrim"></div>
+            <div class="sheet share-full">
+              <div class="handle"></div>
+              <div class="share-head">Поделиться<span class="share-x">×</span></div>
+              <div class="gss-tabs">
+                <button class="gss-tab on">Погнали кататься</button>
+                <button class="gss-tab">Компания</button>
+                <button class="gss-tab">Открытка</button>
+                <button class="gss-tab">Расписание</button>
+              </div>
+              <p class="gss-q">На какое время зовём?</p>
+              <div class="gss-days">
+                <button class="gss-d on"><span>Сегодня</span><b>4</b><i>13</i></button>
+                <button class="gss-d"><span>Завтра</span><b>5</b><i>13</i></button>
+                <button class="gss-d"><span>Сб</span><b>6</b><i>13</i></button>
+                <button class="gss-d"><span>Вс</span><b>7</b><i>13</i></button>
+                <button class="gss-d"><span>Пн</span><b>8</b><i>13</i></button>
+                <button class="gss-d"><span>Вт</span><b>9</b><i>13</i></button>
+              </div>
+              <div class="gss-row"><span>15:15</span><em>11 BYN</em></div>
+              <div class="gss-row on"><span>19:15</span><em>11 BYN</em></div>
+              <div class="gss-row"><span>20:15</span><em>11 BYN</em></div>
+              <div class="poster" style="min-height:0;padding:12px 14px">
+                <div class="k">Погнали кататься?</div>
+                <h3>ТЦ Замок</h3>
+                <div class="meta">Массовое катание</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <figcaption><b>g08 · Лист как сейчас</b>Из кнопки share — с выбором времени. После «Я иду» тот же лист, но время уже стоит (g04b).</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="grp" id="after">
+  <h2>После сеанса и загрузка</h2>
+  <p>Спрашиваем только тех, кто не снял «я иду». Три чипа = калибровка полоски на слоте.</p>
+  <div class="row">
+
+    <figure class="shot">
+      <div class="ph" data-shot="g09-bot">
+        <div class="tg"><span class="back">‹ Назад</span><span class="ttl">Glide Club · бот</span><span class="more">···</span></div>
+        <div class="scroll"><div class="scroll-in bot">
+          <div class="msg-lab">После 19:15 · Замок</div>
+          <div class="msg">
+            <b>Как было на льду?</b>
+            <p>Один тап. Это увидят завтра на этом слоте.</p>
+            <span class="t">20:10</span>
+          </div>
+          <div class="tri">
+            <button class="a">Свободно</button>
+            <button class="b">Нормально</button>
+            <button class="c">Яблоку негде</button>
+          </div>
+        </div></div>
+      </div>
+      <figcaption><b>g09 · Три чипа</b>Не NPS. Не текст. Цвета = полоска на слоте.</figcaption>
+    </figure>
+
+    <figure class="shot">
+      <div class="ph" data-shot="g10-thanks">
+        <div class="tg"><span class="back">‹ Назад</span><span class="ttl">Glide Club · бот</span><span class="more">···</span></div>
+        <div class="scroll"><div class="scroll-in bot">
+          <div class="msg"><b>Записали: яблоку негде</b><p>Завтра на 19:15 покажем «вчера сказали: битком». Спасибо, лёд это помнит.</p><span class="t">20:11</span></div>
+        </div></div>
+      </div>
+      <figcaption><b>g10 · Спасибо</b>Без «расскажите подробнее».</figcaption>
+    </figure>
+
+    <figure class="shot">
+      <div class="ph" data-shot="g11-one">
+        <div class="tg"><span class="back">Закрыть</span><span class="ttl">Glide Club</span><span class="more">···</span></div>
+        <div class="scroll"><div class="scroll-in">
+          <div class="hero" style="height:88px"><h1>ТЦ Замок</h1></div>
+          <div class="pad">
+            <div class="ticket">
+              <p class="kicker">Сегодня · длится 45 мин</p>
+              <div class="hh">19:15</div>
+              <div class="go">
+                <button class="who"><b>Пока один из Glide ›</b><span>Одному можно, вдвоём веселее</span></button>
+                <button class="go-btn">Я иду</button>
+              </div>
+            </div>
+          </div>
+        </div></div>
+        <div class="dock"><button class="btn main">Купить билет · 11 BYN</button></div>
+      </div>
+      <figcaption><b>g11 · Один человек</b>Уже не пусто. Без «свидания».</figcaption>
+    </figure>
+
+    <figure class="shot">
+      <div class="ph theme-dark" data-shot="g12-dark">
+        <div class="tg"><span class="back">Закрыть</span><span class="ttl">Glide Club</span><span class="more">···</span></div>
+        <div class="scroll"><div class="scroll-in">
+          <div class="hero"><h1>ТЦ Замок</h1><span class="where">Сегодня</span></div>
+          <div class="pad">
+            <div class="ticket">
+              <p class="kicker">Сегодня · длится 45 мин</p>
+              <div class="hh">19:15</div>
+              <p class="row2">Начало через <strong>45 мин</strong></p>
+              <p class="load-note">Вчера сказали: плотно · 12 голосов</p>
+              <div class="go">
+                <button class="who"><b>Уже 8 из Glide ›</b><span>Тап — список имён</span></button>
+                <button class="go-btn">Я иду</button>
+              </div>
+            </div>
+          </div>
+        </div></div>
+        <div class="dock"><button class="btn main">Купить билет · 11 BYN</button></div>
+      </div>
+      <figcaption><b>g12 · Тёмная</b></figcaption>
+    </figure>
+  </div>
+</section>
+</main>
+</body>
+</html>

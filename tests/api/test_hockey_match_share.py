@@ -10,12 +10,12 @@ from PIL import Image
 from sqlalchemy import text
 
 from src.api.routes.public_ice_company import reset_company_rate_limits
-from tests.api.test_hockey_event import _client, _companies, _env, _match, arena  # noqa: F401
+from tests.api.test_hockey_event import _client, _companies, _env, _match, arena, future_puck_drop  # noqa: F401
 from tests.api.test_ice_company_api import _init
 from tests.api.test_ice_invites import _headers
 from tests.api.test_public_arenas import _insert_arena, _insert_city
 
-START = datetime(2026, 12, 2, 16, 30, tzinfo=timezone.utc)  # ср, 2 декабря, 19:30 по Минску
+START = future_puck_drop()
 SHARE = "/api/public/hockey/matches/{}/share"
 _SHARE_KEYS = {
     "share_url",

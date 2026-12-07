@@ -1694,11 +1694,11 @@
   var KK_ASSET_VERSIONS = [
     ['kto-kogo.css', '202611231'],
     ['kto-kogo-model.js', '202611231'],
-    ['kto-kogo-screens-model.js', '202611231'],
+    ['kto-kogo-screens-model.js', '20261204'],
     ['kto-kogo.js', '202611231'],
     ['kto-kogo-kit.js', '202611231'],
     ['kto-kogo-views.js', '202611231'],
-    ['kto-kogo-hub-cards.js', '202611231'],
+    ['kto-kogo-hub-cards.js', '20261204'],
     ['kto-kogo-board.js', '202611231'],
     ['kto-kogo-stand.js', '202611231'],
     ['kto-kogo-leagues.js', '202611231'],

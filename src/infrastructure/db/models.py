@@ -493,7 +493,7 @@ class IceSession(Base):
 
 
 class IceSessionGoing(Base):
-    """Клиент отметил «Я иду» на публичный сеанс."""
+    """Клиент отметил «Я иду» на публичный сеанс (TASK-453)."""
 
     __tablename__ = "ice_session_goings"
     __table_args__ = (

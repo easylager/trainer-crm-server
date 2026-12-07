@@ -50,14 +50,23 @@ class ClientMenuSyncMiddleware(BaseMiddleware):
         if chat_id is None or bot is None:
             return await handler(event, data)
 
+        # Кнопки в сообщении: сначала обработчик (answer callback), меню — после.
+        # Иначе setChatMenuButton на 5–7 с съедает лимит Telegram, и «Получилось» крутится вхолостую.
+        if isinstance(event, CallbackQuery):
+            result = await handler(event, data)
+            await self._sync_if_due(bot, chat_id)
+            return result
+
+        await self._sync_if_due(bot, chat_id)
+        return await handler(event, data)
+
+    async def _sync_if_due(self, bot, chat_id: int) -> None:
         now = time.monotonic()
         if (now - self._last_time.get(chat_id, 0.0)) < self.THROTTLE_SEC:
-            return await handler(event, data)
-
+            return
         try:
             await sync_client_hub_menu_button(bot, chat_id)
         except Exception:
             logger.exception("client_menu_sync: Telegram menu API failed chat_id=%s", chat_id)
-            return await handler(event, data)
+            return
         self._last_time[chat_id] = now
-        return await handler(event, data)

@@ -367,6 +367,18 @@ describe('хаб игры: ждём итог', () => {
     assert.deepEqual(S.pendingMatches(list, NOW).map((m) => m.id), [1, 2]);
   });
 
+  it('хаб показывает все идущие матчи, клуб — первым, даже без хода', () => {
+    const many = [
+      mk({ id: 11, home_team: 'Химик', away_team: 'Витебск', home: { name: 'Химик' }, away: { name: 'Витебск' }, starts_at: at(-H), phase: 'live', open: false, my_pick: PICK }),
+      mk({ id: 12, home_team: 'Лида', away_team: 'Брест', home: { name: 'Лида' }, away: { name: 'Брест' }, starts_at: at(-H + 60), phase: 'live', open: false, my_pick: PICK }),
+      mk({ id: 13, home_team: 'Металлург Жлобин', away_team: 'Неман', home: { name: 'Металлург' }, away: { name: 'Неман' }, starts_at: at(-H + 120), phase: 'live', open: false, my_pick: PICK }),
+      mk({ id: 14, home_team: 'Юность', away_team: 'Гомель', home: { name: 'Юность' }, away: { name: 'Гомель' }, starts_at: at(-H + 180), phase: 'live', open: false }),
+      mk({ id: 15, home_team: 'Шахтер', away_team: 'Могилев', home: { name: 'Шахтер' }, away: { name: 'Могилев' }, starts_at: at(-H + 240), phase: 'live', open: false, my_pick: PICK }),
+    ];
+    assert.deepEqual(S.hubPendingMatches(many, 'Юность', NOW).map((m) => m.id), [14, 11, 12, 13, 15]);
+    assert.equal(S.pendingHead(S.hubPendingMatches(many, 'Юность', NOW), 'Юность', NOW), 'ТВОЯ КОМАНДА · ИДЁТ');
+  });
+
   it('заголовок блока по составу', () => {
     assert.equal(S.pendingHead([list[1]], 'Юность', NOW), 'ТВОЯ КОМАНДА · ЖДЁМ ИТОГ');
     assert.equal(S.pendingHead([list[1]], null, NOW), 'ЖДЁМ ИТОГ');

@@ -27,6 +27,7 @@
     trainersError: false,
     iceWatchKinds: {},
     iceWatchIds: {},
+    going: {},
   };
 
   function esc(s) {
@@ -140,6 +141,118 @@
   function initData() {
     var tg = global.Telegram && global.Telegram.WebApp;
     return (tg && tg.initData) || '';
+  }
+
+  var goingBusy = false;
+
+  function syncIceGoing() {
+    if (!state.card || state.card.id == null) return Promise.resolve();
+    var id = initData();
+    var opts = { cache: 'no-store', headers: {} };
+    if (id) opts.headers['X-Telegram-Init-Data'] = id;
+    return fetch('/api/public/arenas/' + encodeURIComponent(String(state.card.id)) + '/going', opts)
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (data) {
+        state.going = (data && data.sessions) || {};
+      })
+      .catch(function () {});
+  }
+
+  function goingHtml(sessionId) {
+    if (!skatingCard()) return '';
+    var sid = String(sessionId);
+    var row = (state.going && state.going[sid]) || { count: 0, me: false };
+    var n = Number(row.count) || 0;
+    var me = !!row.me;
+    var who;
+    if (me) who = n <= 1 ? 'Ты идёшь' : ('Ты идёшь · ' + n + ' из Glide');
+    else if (!n) who = 'Пока никто из Glide';
+    else who = 'Уже ' + n + ' из Glide';
+    var sub = me ? 'Отметка стоит' : (n ? 'Отметься, если идёшь' : 'Будь первым на этом сеансе');
+    return (
+      '<div class="arena-go">' +
+      '<div class="arena-go__who"><b>' + esc(who) + '</b><span>' + esc(sub) + '</span></div>' +
+      '<button type="button" class="arena-go__btn' + (me ? ' is-on' : '') +
+      '" data-action="going-toggle" data-session-id="' + esc(sid) + '">' +
+      (me ? 'Не иду' : 'Я иду') + '</button></div>'
+    );
+  }
+
+  function showGoingThanks(thenFn) {
+    var reduce = global.matchMedia && global.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    var old = document.getElementById('arenaGoingThanks');
+    if (old) old.remove();
+    var el = document.createElement('div');
+    el.id = 'arenaGoingThanks';
+    el.className = 'arena-thanks';
+    el.innerHTML =
+      '<div class="arena-thanks__card">' +
+      (reduce ? '' :
+        '<span class="arena-thanks__snow" aria-hidden="true">' +
+        '<i style="left:12%"></i><i style="left:28%"></i><i style="left:46%"></i>' +
+        '<i style="left:62%"></i><i style="left:78%"></i><i style="left:90%"></i></span>') +
+      '<div class="arena-thanks__emoji">⛸️</div>' +
+      '<b>Спасибо, что отметились</b>' +
+      '<p>Так видно, где лёд живой. Можно сразу позвать своих.</p></div>';
+    document.body.appendChild(el);
+    global.requestAnimationFrame(function () { el.classList.add('is-on'); });
+    var wait = reduce ? 400 : 1100;
+    global.setTimeout(function () {
+      el.classList.remove('is-on');
+      global.setTimeout(function () {
+        if (el.parentNode) el.parentNode.removeChild(el);
+      }, 220);
+      if (typeof thenFn === 'function') thenFn();
+    }, wait);
+  }
+
+  function applyGoingPayload(body) {
+    if (!body) return;
+    if (body.sessions) state.going = body.sessions;
+    else if (body.session_id != null) {
+      var sid = String(body.session_id);
+      if (!state.going) state.going = {};
+      state.going[sid] = { count: body.count || 0, me: !!body.me };
+    }
+  }
+
+  function toggleGoing(sessionId) {
+    var sid = String(sessionId || '');
+    if (!sid || goingBusy) return;
+    var id = initData();
+    if (!id) {
+      var tg0 = global.Telegram && global.Telegram.WebApp;
+      if (tg0 && tg0.showAlert) tg0.showAlert('Отметиться можно в Telegram.');
+      return;
+    }
+    goingBusy = true;
+    var me = !!(state.going && state.going[sid] && state.going[sid].me);
+    var url = '/api/webapp/client/ice-going' + (me ? '/' + encodeURIComponent(sid) : '');
+    fetch(url, {
+      method: me ? 'DELETE' : 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Telegram-Init-Data': id },
+      body: me ? undefined : JSON.stringify({ session_id: Number(sid) }),
+    })
+      .then(function (r) { return r.ok ? r.json() : Promise.reject(r.status); })
+      .then(function (body) {
+        goingBusy = false;
+        applyGoingPayload(body);
+        paintRowsOnly();
+        if (me) return;
+        state.sharePickSessionId = sid;
+        showGoingThanks(function () {
+          openShare('invite');
+        });
+        var tg = global.Telegram && global.Telegram.WebApp;
+        try {
+          if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('success');
+        } catch (eH) { /* без вибрации */ }
+      })
+      .catch(function () {
+        goingBusy = false;
+        var tg = global.Telegram && global.Telegram.WebApp;
+        if (tg && tg.showAlert) tg.showAlert('Не удалось отметить. Попробуйте ещё раз.');
+      });
   }
 
   function syncIceWatches() {
@@ -2651,115 +2764,6 @@
       });
   }
 
-  var goingBusy = false;
-
-  function syncIceGoing() {
-    if (!state.card || state.card.id == null) return Promise.resolve();
-    var id = initData();
-    var opts = { cache: 'no-store', headers: {} };
-    if (id) opts.headers['X-Telegram-Init-Data'] = id;
-    return fetch('/api/public/arenas/' + encodeURIComponent(String(state.card.id)) + '/going', opts)
-      .then(function (r) { return r.ok ? r.json() : null; })
-      .then(function (data) {
-        state.going = (data && data.sessions) || {};
-      })
-      .catch(function () {});
-  }
-
-  function goingHtml(sessionId) {
-    if (!skatingCard()) return '';
-    var sid = String(sessionId);
-    var row = (state.going && state.going[sid]) || { count: 0, me: false };
-    var n = Number(row.count) || 0;
-    var me = !!row.me;
-    var who;
-    if (me) who = n <= 1 ? 'Ты идёшь' : ('Ты идёшь · ' + n + ' из Glide');
-    else if (!n) who = 'Пока никто из Glide';
-    else who = 'Уже ' + n + ' из Glide';
-    var sub = me ? 'Отметка стоит' : (n ? 'Отметься, если идёшь' : 'Будь первым на этом сеансе');
-    return (
-      '<div class="arena-go">' +
-      '<div class="arena-go__who"><b>' + esc(who) + '</b><span>' + esc(sub) + '</span></div>' +
-      '<button type="button" class="arena-go__btn' + (me ? ' is-on' : '') +
-      '" data-action="going-toggle" data-session-id="' + esc(sid) + '">' +
-      (me ? 'Не иду' : 'Я иду') + '</button></div>'
-    );
-  }
-
-  function showGoingThanks(thenFn) {
-    var reduce = global.matchMedia && global.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    var old = document.getElementById('arenaGoingThanks');
-    if (old) old.remove();
-    var el = document.createElement('div');
-    el.id = 'arenaGoingThanks';
-    el.className = 'arena-thanks';
-    el.innerHTML =
-      '<div class="arena-thanks__card">' +
-      (reduce ? '' :
-        '<span class="arena-thanks__snow" aria-hidden="true">' +
-        '<i style="left:12%"></i><i style="left:28%"></i><i style="left:46%"></i>' +
-        '<i style="left:62%"></i><i style="left:78%"></i><i style="left:90%"></i></span>') +
-      '<div class="arena-thanks__emoji">⛸️</div>' +
-      '<b>Спасибо, что отметились</b>' +
-      '<p>Так видно, где лёд живой. Можно сразу позвать своих.</p></div>';
-    document.body.appendChild(el);
-    global.requestAnimationFrame(function () { el.classList.add('is-on'); });
-    var wait = reduce ? 400 : 1100;
-    global.setTimeout(function () {
-      el.classList.remove('is-on');
-      global.setTimeout(function () {
-        if (el.parentNode) el.parentNode.removeChild(el);
-      }, 220);
-      if (typeof thenFn === 'function') thenFn();
-    }, wait);
-  }
-
-  function applyGoingPayload(body) {
-    if (!body) return;
-    if (body.sessions) state.going = body.sessions;
-    else if (body.session_id != null) {
-      var sid = String(body.session_id);
-      if (!state.going) state.going = {};
-      state.going[sid] = { count: body.count || 0, me: !!body.me };
-    }
-  }
-
-  function toggleGoing(sessionId) {
-    var sid = String(sessionId || '');
-    if (!sid || goingBusy) return;
-    var id = initData();
-    if (!id) {
-      var tg0 = global.Telegram && global.Telegram.WebApp;
-      if (tg0 && tg0.showAlert) tg0.showAlert('Отметиться можно в Telegram.');
-      return;
-    }
-    goingBusy = true;
-    var me = !!(state.going && state.going[sid] && state.going[sid].me);
-    var url = '/api/webapp/client/ice-going' + (me ? '/' + encodeURIComponent(sid) : '');
-    fetch(url, {
-      method: me ? 'DELETE' : 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Telegram-Init-Data': id },
-      body: me ? undefined : JSON.stringify({ session_id: Number(sid) }),
-    })
-      .then(function (r) { return r.ok ? r.json() : Promise.reject(r.status); })
-      .then(function (body) {
-        goingBusy = false;
-        applyGoingPayload(body);
-        paintRowsOnly();
-        if (me) return;
-        state.sharePickSessionId = sid;
-        showGoingThanks(function () { openShare('invite'); });
-        var tg = global.Telegram && global.Telegram.WebApp;
-        try {
-          if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('success');
-        } catch (eH) { /* без вибрации */ }
-      })
-      .catch(function () {
-        goingBusy = false;
-        var tg = global.Telegram && global.Telegram.WebApp;
-        if (tg && tg.showAlert) tg.showAlert('Не удалось отметить. Попробуйте ещё раз.');
-      });
-  }
 
   function renderIceRatingChip() {
     var rating = state.card && state.card.ice_rating;

@@ -3,8 +3,8 @@
 Таблица уже может быть на проде без колонки оценки — тогда только добавляем колонки
 и расширяем допустимые статусы. Если таблицы нет, создаём её целиком.
 
-Revision ID: 0337_ice_arena_rating
-Revises: 0336_ice_session_going
+Revision ID: 0338_ice_arena_rating
+Revises: 0337_ice_going_asks
 """
 
 from __future__ import annotations
@@ -12,8 +12,8 @@ from __future__ import annotations
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0337_ice_arena_rating"
-down_revision = "0336_ice_session_going"
+revision = "0338_ice_arena_rating"
+down_revision = "0337_ice_going_asks"
 branch_labels = None
 depends_on = None
 
