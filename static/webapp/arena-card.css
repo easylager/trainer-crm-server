@@ -117,6 +117,104 @@ body.ar-pilot--arena .client-app-header {
   color: var(--glide-hint);
 }
 
+.arena-rate {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 5px 10px 5px 8px;
+  border: 0;
+  border-radius: var(--app-radius-pill);
+  background: var(--g-accent-wash);
+  color: var(--g-accent-ink);
+  font-size: var(--app-text-body);
+  font-weight: var(--app-weight-semibold);
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.arena-rate b { font-size: var(--app-text-lead); letter-spacing: -0.02em; }
+.arena-rate__chev { font-size: var(--app-text-lead); line-height: 1; }
+
+.arena-hero--photo .arena-rate {
+  background: rgba(255, 255, 255, 0.16);
+  color: var(--g-on-photo);
+}
+
+.arena-rate-lead {
+  margin: 0 0 12px;
+  color: var(--glide-hint);
+  font-size: var(--app-text-caption);
+}
+
+.arena-rate-bars { display: grid; gap: 6px; margin-bottom: 14px; }
+
+.arena-rate-bar {
+  display: grid;
+  grid-template-columns: 14px 1fr 24px;
+  gap: 8px;
+  align-items: center;
+  font-size: var(--app-text-caption);
+  color: var(--glide-hint);
+}
+
+.arena-rate-bar i {
+  display: block;
+  height: 6px;
+  border-radius: var(--app-radius-pill);
+  background: var(--glide-line);
+  overflow: hidden;
+}
+
+.arena-rate-bar b {
+  display: block;
+  height: 100%;
+  border-radius: var(--app-radius-pill);
+  background: var(--g-accent-ink);
+}
+
+.arena-rate-quotes { display: grid; gap: 8px; }
+
+.arena-rate-q {
+  background: var(--g-bg);
+  border-radius: var(--app-radius-md);
+  padding: 12px;
+}
+
+.arena-rate-q header {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+  font-size: var(--app-text-body);
+}
+
+.arena-rate-q i { font-style: normal; color: var(--g-accent-ink); letter-spacing: 0.04em; }
+.arena-rate-q p { margin: 0; font-size: var(--app-text-body); }
+.arena-rate-q time, .arena-rate-empty { display: block; margin-top: 6px; font-size: var(--app-text-caption); color: var(--glide-hint); }
+.arena-rate-empty { margin-top: 0; }
+
+.arena-rate-grab {
+  display: block;
+  width: 36px;
+  height: 4px;
+  margin: 0 auto 10px;
+  border-radius: var(--app-radius-pill);
+  background: var(--glide-line-strong);
+  position: relative;
+  touch-action: none;
+}
+
+.arena-rate-grab::before {
+  content: "";
+  position: absolute;
+  left: -80px;
+  right: -80px;
+  top: -16px;
+  bottom: -16px;
+}
+
 .arena-hero__gallery {
   position: absolute;
   right: 11px;

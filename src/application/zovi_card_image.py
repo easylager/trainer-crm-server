@@ -16,6 +16,7 @@ from typing import Any, Mapping
 from PIL import Image, ImageChops, ImageDraw, ImageFont
 
 from src.application.ice_city_day_og import _font
+from src.application.og_snow import draw_glide_mark, overlay_snowflakes
 from src.application.zovi_card_page import (
     activity,
     day_short,
@@ -151,6 +152,9 @@ def render_zovi_og(invite: Mapping[str, Any]) -> bytes:
     draw.rectangle([(0, 0), (9, h)], fill=_ACCENT)
     draw.polygon([(w - cut, 0), (w, 0), (w, cut)], fill=_ACCENT)
 
+    overlay_snowflakes(img, seed=41, count=40, exclude=((pad, 110, w - pad, 380),))
+    draw = ImageDraw.Draw(img)
+    draw_glide_mark(draw, right=w - pad, y=44, size=32)
     _brand(
         draw,
         (pad, 58),
@@ -323,6 +327,9 @@ def render_zovi_ticket(
         draw.text((sx, y), label, font=f_label, fill=_MUTED)
         draw.text((sx, y + 40), value, font=f_value, fill=_INK)
 
+    overlay_snowflakes(img, seed=43, count=28, exclude=((left + 40, top + 40, right - 40, cut_y - 20),))
+    draw = ImageDraw.Draw(img)
+    draw_glide_mark(draw, right=right - 28, y=bottom - 92, size=30)
     _brand(
         draw,
         (x, bottom - 86),

@@ -2391,6 +2391,11 @@ async def get_public_arena_card(
     from src.application.schedule_waves import schedule_card_fields
 
     card.update(await schedule_card_fields(session, int(row["id"]), tz_name=card["timezone"]))
+    from src.application.arena_rating import public_ice_rating
+
+    rating = await public_ice_rating(session, int(row["id"]))
+    if rating:
+        card["ice_rating"] = rating
     return card
 
 

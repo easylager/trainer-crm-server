@@ -283,6 +283,19 @@ body.arena-hub .arena-go__btn.is-on {
   font: 800 22px/1.15 var(--g-font-display, Unbounded, sans-serif);
 }
 .arena-thanks__card p { margin: 8px 0 0; font: 600 13px/1.4 var(--g-font); color: #c3d2dc; }
+.arena-thanks__btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  margin-top: 16px;
+  min-height: 44px;
+  border: 0;
+  border-radius: 12px;
+  background: #3dd6c6;
+  color: #042028;
+  font: 800 15px/1 var(--g-font);
+}
 .arena-thanks__snow { position: absolute; inset: 0; pointer-events: none; }
 .arena-thanks__snow i {
   position: absolute;

@@ -1521,6 +1521,106 @@ def _b_hero_chips(card: Mapping[str, Any], links: Mapping[str, Any]) -> str:
     return f'<div class="b-hero__chips">{"".join(chips)}</div>' if chips else ""
 
 
+_RATE_SHEET_SCRIPT = """<script>
+(function () {
+  var sheet = document.getElementById('bRateSheet');
+  var opener = document.querySelector('a.b-rate');
+  if (!sheet) return;
+  var panel = sheet.querySelector('.b-rate-sheet__panel');
+  function show(e) {
+    if (e) e.preventDefault();
+    sheet.classList.remove('is-closed');
+    sheet.classList.add('is-open');
+    document.documentElement.classList.add('b-rate-open');
+  }
+  function hide(e) {
+    if (e) e.preventDefault();
+    sheet.classList.remove('is-open');
+    sheet.classList.add('is-closed');
+    document.documentElement.classList.remove('b-rate-open');
+    if (location.hash === '#bRateSheet' || location.hash === '#') {
+      history.replaceState(null, '', location.pathname + location.search);
+    }
+  }
+  if (opener) opener.addEventListener('click', show);
+  if (location.hash === '#bRateSheet') show();
+  sheet.querySelectorAll('[data-rate-close]').forEach(function (el) {
+    el.addEventListener('click', hide);
+  });
+  var startY = null;
+  if (panel) {
+    panel.addEventListener('touchstart', function (e) {
+      if (!e.touches || !e.touches.length) return;
+      var onGrab = e.target.closest && e.target.closest('.b-rate-sheet__grab');
+      if (panel.scrollTop > 8 && !onGrab) { startY = null; return; }
+      startY = e.touches[0].clientY;
+    }, {passive: true});
+    panel.addEventListener('touchend', function (e) {
+      if (startY == null || !e.changedTouches || !e.changedTouches.length) return;
+      var dy = e.changedTouches[0].clientY - startY;
+      startY = null;
+      if (dy > 72) hide();
+    }, {passive: true});
+  }
+})();
+</script>"""
+
+
+def _b_rating_button(card: Mapping[str, Any]) -> str:
+    rating = card.get("ice_rating")
+    if not isinstance(rating, Mapping) or not rating.get("count"):
+        return ""
+    score = str(rating.get("score") or "")
+    label = str(rating.get("count_label") or "")
+    if not score or not label:
+        return ""
+    return (
+        f'<a class="b-rate" href="#bRateSheet" aria-label="{_esc(score)}, {_esc(label)}">'
+        f'<b>{_esc(score)}</b><span class="b-rate__star" aria-hidden="true">★</span>'
+        f'<span>{_esc(label)}</span><span class="b-rate__chev" aria-hidden="true">›</span></a>'
+    )
+
+
+def _b_rating_sheet(card: Mapping[str, Any]) -> str:
+    rating = card.get("ice_rating")
+    if not isinstance(rating, Mapping) or not rating.get("count"):
+        return ""
+    bars: list[str] = []
+    for bar in rating.get("bars") or []:
+        if not isinstance(bar, Mapping):
+            continue
+        try:
+            width = max(0, min(100, int(bar.get("width") or 0)))
+            count = int(bar.get("n") or 0)
+            score = int(bar.get("score"))
+        except (TypeError, ValueError):
+            continue
+        bars.append(
+            f'<div class="b-rate-bar"><span>{score}</span><i><b style="width:{width}%"></b></i><span>{count}</span></div>'
+        )
+    quotes: list[str] = []
+    for note in rating.get("notes") or []:
+        if not isinstance(note, Mapping) or not str(note.get("text") or "").strip():
+            continue
+        quotes.append(
+            '<article class="b-rate-q">'
+            f'<header><b>{_esc(note.get("name"))}</b><i>{_esc(note.get("stars"))}</i></header>'
+            f'<p>{_esc(note.get("text"))}</p><time>{_esc(note.get("when"))}</time></article>'
+        )
+    empty = "" if quotes else '<p class="b-rate-empty">Пока без комментариев.</p>'
+    name = format_public_name(str(card.get("name") or "Каток"))
+    return (
+        '<div class="b-rate-sheet" id="bRateSheet" role="dialog" aria-label="Оценки" data-nosnippet>'
+        '<a class="b-rate-sheet__bg" href="#" data-rate-close aria-label="Закрыть"></a>'
+        '<div class="b-rate-sheet__panel"><span class="b-rate-sheet__grab" aria-hidden="true"></span>'
+        '<a class="b-rate-sheet__x" href="#" data-rate-close aria-label="Закрыть">×</a>'
+        f'<h2>{_esc(name)}</h2>'
+        f'<p class="b-rate-sheet__score"><b>{_esc(rating.get("score"))}</b> {_esc(rating.get("count_label"))}</p>'
+        f'<div class="b-rate-bars">{"".join(bars)}</div>'
+        f'<div class="b-rate-quotes">{"".join(quotes)}{empty}</div></div>'
+        f"{_RATE_SHEET_SCRIPT}</div>"
+    )
+
 def _b_hero(card: Mapping[str, Any], *, status_html: str = "", chips_html: str = "") -> str:
     from src.application.style_b import back_pill, brand_link, hero_html, media_url
 
@@ -1547,7 +1647,7 @@ def _b_hero(card: Mapping[str, Any], *, status_html: str = "", chips_html: str =
         toned=toned,
         bar_html=bar,
         variant="place",
-        extra_html=status_html + chips_html,
+        extra_html=_b_rating_button(card) + status_html + chips_html,
         photo_variants=photo_variants,
         vt_name=place_vt_name(str(card.get("slug") or "")),
     )
@@ -2693,8 +2793,7 @@ def _b_plan(view: Mapping[str, Any], *, invite: bool) -> str:
     )
     status_on = bool(soon or load_on)
     status = f'<p class="b-plan__status"{"" if status_on else " hidden"}>{span("soon", soon)}{load}</p>'
-    company = _company_link(view)
-    foot_bits = (f'<span class="b-plan__where">{_esc(where)}</span>' if where else "") + company
+    foot_bits = _plan_going(view) + (f'<span class="b-plan__where">{_esc(where)}</span>' if where else "")
     foot = f'<footer class="b-plan__foot">{foot_bits}</footer>' if foot_bits else ""
     section_hidden = " hidden" if focus is None else ""
     return (
@@ -2713,34 +2812,56 @@ def _b_plan(view: Mapping[str, Any], *, invite: bool) -> str:
     )
 
 
-def _company_link(view: Mapping[str, Any]) -> str:
-    """Кнопка сбора компании только если ICE_COMPANY_ENABLED. Иначе разметки нет."""
-    from src.application.ice_company.flag import feature_enabled
-    from src.application.place_links import public_telegram_cta_url
+def _plan_session_id(view: Mapping[str, Any]) -> int | None:
+    focus = view.get("focus")
+    if isinstance(focus, Mapping) and focus.get("id"):
+        return int(focus["id"])
+    nxt = view.get("next_slot")
+    if isinstance(nxt, Mapping) and nxt.get("id"):
+        return int(nxt["id"])
+    for day in view.get("days") or []:
+        if not isinstance(day, Mapping):
+            continue
+        for slot in day.get("sessions") or []:
+            if isinstance(slot, Mapping) and slot.get("id"):
+                return int(slot["id"])
+    return None
+
+
+def _plan_going(view: Mapping[str, Any]) -> str:
+    """Строка «Я иду» в билете сеанса. Та же связка, что в приложении: кто идёт и кнопка.
+
+    На сайте человек ещё не в боте, поэтому кнопка — вход ``/start go_<сеанс>``, как колокольчик.
+    Счётчик подставляет place-share.js из публичного списка отметок.
+    """
+    from src.application.empty_state_telemetry import GOAL_TELEGRAM_CTA, SURFACE_PLACE, track_attrs
+    from src.application.place_links import going_start_param, public_telegram_cta_url
     from src.shared.config import Settings
 
     card = view.get("card")
-    focus = view.get("focus")
-    if not isinstance(card, Mapping) or not isinstance(focus, Mapping) or focus.get("id") is None:
+    if not isinstance(card, Mapping) or not card.get("id") or not _skating(card):
         return ""
-    if not feature_enabled():
+    session_id = _plan_session_id(view)
+    if session_id is None:
         return ""
-    city_id = int(card.get("city_id") or 0)
-    session_id = int(focus["id"])
     url = public_telegram_cta_url(
         Settings().webapp_base_url or "",
-        start_param=f"company_{session_id}",
+        start_param=going_start_param(session_id),
         surface="place_page",
-        city_id=city_id or None,
-        arena_id=int(card.get("id") or 0) or None,
+        city_id=int(card.get("city_id") or 0) or None,
+        arena_id=int(card["id"]),
         session_id=session_id,
     )
     if not url:
         return ""
-    from src.application.empty_state_telemetry import GOAL_TELEGRAM_CTA, SURFACE_PLACE, track_attrs
-
-    track = track_attrs(GOAL_TELEGRAM_CTA, surface=SURFACE_PLACE, action="company", arena_id=int(card.get("id") or 0) or None)
-    return f'<a class="b-plan__company" href="{_esc(url)}" {track}>Собрать компанию</a>'
+    track = track_attrs(
+        GOAL_TELEGRAM_CTA, surface=SURFACE_PLACE, action="going", arena_id=int(card["id"])
+    )
+    return (
+        f'<div class="b-plan__go"><div><b>Пока никто из Glide</b>'
+        f"<small>Будь первым на этом сеансе</small></div>"
+        f'<a class="b-buypill" href="{_esc(url)}" rel="nofollow" {track}>Я иду</a></div>'
+    )
 
 
 def _b_matches_here(view: Mapping[str, Any]) -> str:
@@ -2800,7 +2921,7 @@ def render_place_body_b(
             _b_onsite(card, cta_url=cta_url),
             _b_partners(card),
         ]
-        body = "".join(parts)
+        body = "".join(parts) + _b_rating_sheet(card)
         return body + phone_beacon_script(body)
     from src.application.place_links import public_telegram_cta_url, watch_start_param
     offer_html = ""
@@ -2873,5 +2994,5 @@ def render_place_body_b(
         _b_contacts(card, links),
         "" if nearby_early else nearby,
     ]
-    body = "".join(parts)
+    body = "".join(parts) + _b_rating_sheet(card)
     return body + phone_beacon_script(body) + offer_html

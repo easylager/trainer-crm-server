@@ -197,6 +197,22 @@ def is_offer_watch_start(value: str | None) -> bool:
     return bool(match and match.group(2) and int(match.group(1)) > 0)
 
 
+# «Я иду» с сайта: ``/start go_<ice_session_id>``. Бот создаёт клиента и ставит отметку.
+GOING_START_PREFIX = "go_"
+_GOING_START_RE = re.compile(r"^go_(\d{1,9})$")
+
+
+def going_start_param(session_id: int) -> str:
+    return f"{GOING_START_PREFIX}{int(session_id)}"
+
+
+def parse_going_start_param(value: str | None) -> int | None:
+    match = _GOING_START_RE.match((value or "").strip())
+    if not match or int(match.group(1)) <= 0:
+        return None
+    return int(match.group(1))
+
+
 # Колокольчик сайта: ``follow_arena_<id>`` открывает мини-апп, оформляет подписку на каток и просит
 # разрешение писать. Отдельный от ``arena_<id>`` токен: у шеринга и прочих ссылок поведения нет.
 FOLLOW_START_PREFIX = "follow_arena_"

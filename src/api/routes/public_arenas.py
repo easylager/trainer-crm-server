@@ -543,6 +543,30 @@ async def get_public_selection_share(
     }
 
 
+def _share_photo_token(card: dict) -> str:
+    """Кусок ключа обложки в URL картинки, чтобы смена фото не оставляла старый PNG в Telegram."""
+    hero = card.get("hero") if isinstance(card.get("hero"), dict) else None
+    if not hero:
+        return ""
+    variants = hero.get("variants") if isinstance(hero.get("variants"), dict) else {}
+    raw = str(variants.get("card") or variants.get("hero") or hero.get("storage_key") or "")
+    name = raw.rstrip("/").rsplit("/", 1)[-1]
+    return "".join(ch for ch in name if ch.isalnum())[:16]
+
+
+def _with_photo_token(url: str, token: str) -> str:
+    if not token:
+        return url
+    return url + ("&" if "?" in url else "?") + "ph=" + token
+
+
+def _with_invite_draw(url: str, invite: bool) -> str:
+    """Метка рисунка в адресе: Telegram иначе держит прошлую карточку без бренда."""
+    if not invite:
+        return url
+    return url + ("&" if "?" in url else "?") + "d=2"
+
+
 @router.get("/arenas/{arena_ref}/share")
 async def get_public_place_share(
     arena_ref: str,
@@ -610,6 +634,7 @@ async def get_public_place_share(
                 "variant": v if (v := (variant or "").strip().lower()) in _SHARE_VARIANTS else None,
             },
         )
+    photo = _share_photo_token(card)
     return {
         **chosen,
         "invite_share_url": invited["share_url"],
@@ -618,8 +643,12 @@ async def get_public_place_share(
         "place_share_url": plain["share_url"],
         "place_share_body": plain["share_body"],
         "place_share_text": plain["share_text"],
-        "og_image_url": place_image_url(**url_kwargs, invite=invite),
-        "story_image_url": place_image_url(**url_kwargs, invite=invite, story=True),
+        "og_image_url": _with_invite_draw(
+            _with_photo_token(place_image_url(**url_kwargs, invite=invite), photo), invite
+        ),
+        "story_image_url": _with_invite_draw(
+            _with_photo_token(place_image_url(**url_kwargs, invite=invite, story=True), photo), invite
+        ),
         "venue_type": card.get("venue_type"),
         "session_id": focus_id,
         "share_context": ctx,

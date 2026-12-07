@@ -32,6 +32,8 @@ from src.application.ice_city_day import (
 )
 from src.application.indexnow import CATALOG_PLACE_WHERE_SQL
 from src.application.place_card_image import render_place_card, share_display_path
+from src.application.arena_media import MEDIA_OWNER_ARENA, load_media_for_owners, pick_hero_media
+from src.infrastructure import s3
 from src.application.arena_public_use_cases import resolve_merged_arena_id
 from src.application.png_render_cache import render_png_cached
 from src.application.place_links import (
@@ -400,6 +402,29 @@ async def place_page(
     return response
 
 
+async def _arena_hero_bytes(session: AsyncSession | None, arena_id: int) -> tuple[bytes | None, str]:
+    """Байты обложки из хранилища, без HTTP. Нет фото — карточка остаётся на градиенте."""
+    if session is None:
+        return None, ""
+    by_owner = await load_media_for_owners(session, MEDIA_OWNER_ARENA, [arena_id])
+    hero = pick_hero_media(by_owner.get(arena_id, []))
+    if not hero:
+        return None, ""
+    variants = hero.get("variants") if isinstance(hero.get("variants"), Mapping) else {}
+    seen: set[str] = set()
+    for raw in ((variants or {}).get("card"), (variants or {}).get("hero"), hero.get("storage_key")):
+        key = str(raw or "").strip()
+        if not key or ".." in key or key in seen:
+            continue
+        if key.startswith(("http://", "https://", "/")):
+            continue
+        seen.add(key)
+        found = s3.get_photo(key)
+        if found:
+            return found[0], key
+    return None, ""
+
+
 async def _image(
     session: AsyncSession, city_ref: str, slug: str, s: str | None, i: str | None, *, story: bool
 ) -> Response:
@@ -423,9 +448,18 @@ async def _image(
     if story:
         kwargs["share_url"] = page
         kwargs["display_path"] = share_display_path(page)
+    cover_bytes, photo_key = await _arena_hero_bytes(session, int(arena_id))
+    if cover_bytes:
+        kwargs["cover_bytes"] = cover_bytes
     png = await render_png_cached(
         "place_story" if story else "place_og",
-        {"arena_id": arena_id, "session": focus_id, "invite": invite, "page": page},
+        {
+            "arena_id": arena_id,
+            "session": focus_id,
+            "invite": invite,
+            "page": page,
+            "photo": photo_key,
+        },
         view,
         render_place_card,
         view,

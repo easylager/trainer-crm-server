@@ -1,4 +1,4 @@
-"""После сеанса спросить тех, кто жал «Я иду»: дошёл ли, сколько народу."""
+"""После сеанса: дошёл ли, сколько народу, какой лёд. Слово — если напишет сам."""
 
 from __future__ import annotations
 
@@ -6,25 +6,28 @@ import html
 import logging
 from datetime import date, datetime, time, timedelta, timezone
 from typing import Any
-from zoneinfo import ZoneInfo
 
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.application.arena_rating import clean_note, rating_column_ready
 from src.shared.notification_hours import NOTIFICATION_TZ, is_within_notification_hours
 from src.shared.public_display import format_clock, format_public_name, short_day_word
 
 logger = logging.getLogger(__name__)
 
-MINSK = ZoneInfo(NOTIFICATION_TZ)
+MINSK_TZ = NOTIFICATION_TZ
 SEND_AFTER = timedelta(hours=1)
 SEND_WINDOW = timedelta(hours=18)
+NOTE_WINDOW = timedelta(hours=12)
 BATCH = 20
 CB_PREFIX = "ig"
 
 STATUS_SENT = "sent"
 STATUS_LOAD = "load"
+STATUS_ICE = "ice"
+STATUS_NOTE = "note"
 STATUS_DONE = "done"
 STATUS_MISSED = "missed"
 STATUS_BLOCKED = "blocked"
@@ -33,11 +36,16 @@ LOAD_CALM = 1
 LOAD_OK = 2
 LOAD_PACKED = 3
 
+_SCORE_WORD = {1: "единица", 2: "двойка", 3: "тройка", 4: "четвёрка", 5: "пятёрка"}
+
 
 def due_at_utc(ends_at_utc: datetime) -> datetime:
     """Час после конца сеанса; если это позже 21:30 Минска — на утро в 9:00."""
+    from zoneinfo import ZoneInfo
+
+    minsk = ZoneInfo(MINSK_TZ)
     end = ends_at_utc if ends_at_utc.tzinfo else ends_at_utc.replace(tzinfo=timezone.utc)
-    due = end.astimezone(MINSK) + SEND_AFTER
+    due = end.astimezone(minsk) + SEND_AFTER
     if due.hour > 21 or (due.hour == 21 and due.minute >= 30):
         due = (due + timedelta(days=1)).replace(hour=9, minute=0, second=0, microsecond=0)
     elif due.hour < 8:
@@ -65,38 +73,51 @@ def when_line(
         day = "вчера"
     else:
         day = short_day_word(local_date, today=today)
-    return f"{day} {clock}"
+    return f"{day}, {clock}"
+
+
+def _place(place: str) -> str:
+    return html.escape(format_public_name(place) or "каток")
 
 
 def went_text(*, place: str, when: str) -> str:
-    name = html.escape(format_public_name(place) or "каток")
-    when_h = html.escape(when)
     return (
-        f"На {name} стояла отметка «иду» — {when_h}.\n\n"
+        f"На {_place(place)} стояла отметка «иду» — {html.escape(when)}.\n\n"
         "Сеанс уже прошёл. Получилось выйти на лёд?"
     )
 
 
 def load_text(*, place: str, when: str) -> str:
-    name = html.escape(format_public_name(place) or "каток")
     return (
-        f"Хорошо, что получилось. {name}, {html.escape(when)}.\n\n"
-        "Как народу было? Чтобы другим было проще выбрать час."
+        f"Сеанс на катке «{_place(place)}» {html.escape(when)}. "
+        "Сколько было народу?\n"
+        "По твоему ответу кто-то выберет, во сколько ехать."
     )
 
 
-def missed_text(*, place: str, when: str) -> str:
-    del place, when
+def ice_text() -> str:
+    return (
+        "А как лёд?\n"
+        "Оценку увидят на карточке катка, когда будут выбирать, куда ехать.\n\n"
+        "1 · ямы ··· 5 · как стекло"
+    )
+
+
+def missed_text() -> str:
     return "Бывает. Лёд никуда не денется — заглянем в другой раз."
 
 
-def thanks_text(*, place: str, when: str, load_level: int) -> str:
-    del place, when
-    if load_level == LOAD_CALM:
-        return "Спасибо. Свободно — хороший час, если хочется воздуха, а не очереди."
-    if load_level == LOAD_PACKED:
-        return "Спасибо. Яблоку негде упасть. В этот час лучше не ждать пустого катка."
-    return "Спасибо. Народу в меру — как обычно на этом льду."
+def score_thanks_text(*, place: str, score: int) -> str:
+    word = _SCORE_WORD.get(int(score), "оценка")
+    return (
+        f"Спасибо, твоя {word} уже на карточке «{_place(place)}».\n"
+        "Есть что сказать про лёд или прокат? Напиши, другим пригодится.\n\n"
+        "Можно и не писать, ответ уже учтён."
+    )
+
+
+def note_saved_text(place: str) -> str:
+    return f"Записали. Это увидят на карточке «{_place(place)}»."
 
 
 def went_keyboard(ask_id: int) -> InlineKeyboardMarkup:
@@ -118,10 +139,19 @@ def load_keyboard(ask_id: int) -> InlineKeyboardMarkup:
                 InlineKeyboardButton(text="Нормально", callback_data=f"{CB_PREFIX}:{ask_id}:2"),
             ],
             [
-                InlineKeyboardButton(
-                    text="Яблоку негде упасть", callback_data=f"{CB_PREFIX}:{ask_id}:3"
-                ),
+                InlineKeyboardButton(text="Яблоку негде упасть", callback_data=f"{CB_PREFIX}:{ask_id}:3"),
             ],
+        ]
+    )
+
+
+def ice_keyboard(ask_id: int) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(text=str(n), callback_data=f"{CB_PREFIX}:{ask_id}:r{n}")
+                for n in range(1, 6)
+            ]
         ]
     )
 
@@ -135,9 +165,26 @@ def parse_callback(data: str) -> tuple[int, str] | None:
     except ValueError:
         return None
     action = parts[2]
-    if action not in ("y", "n", "1", "2", "3"):
+    if action not in ("y", "n", "1", "2", "3", "r1", "r2", "r3", "r4", "r5"):
         return None
     return ask_id, action
+
+
+async def close_stale_notes(session: AsyncSession, *, now: datetime) -> None:
+    moment = now if now.tzinfo else now.replace(tzinfo=timezone.utc)
+    await session.execute(
+        text(
+            """
+            UPDATE ice_going_asks
+            SET status = 'done'
+            WHERE status = 'note'
+              AND answered_at IS NOT NULL
+              AND answered_at < :cutoff
+            """
+        ),
+        {"cutoff": moment - NOTE_WINDOW},
+    )
+    await session.commit()
 
 
 async def due_rows(session: AsyncSession, *, now: datetime, limit: int = BATCH) -> list[dict[str, Any]]:
@@ -178,8 +225,7 @@ async def due_rows(session: AsyncSession, *, now: datetime, limit: int = BATCH) 
     ).mappings()
     out: list[dict[str, Any]] = []
     for row in rows:
-        due = due_at_utc(row["ends_at_utc"])
-        if due > now_utc:
+        if due_at_utc(row["ends_at_utc"]) > now_utc:
             continue
         out.append(dict(row))
     return out
@@ -203,9 +249,7 @@ async def claim_ask(session: AsyncSession, *, client_id: int, ice_session_id: in
     return int(row[0]) if row else None
 
 
-async def mark_sent(
-    session: AsyncSession, ask_id: int, *, message_id: int | None, now: datetime
-) -> None:
+async def mark_sent(session: AsyncSession, ask_id: int, *, message_id: int | None, now: datetime) -> None:
     await session.execute(
         text(
             """
@@ -232,14 +276,12 @@ async def drop_ask(session: AsyncSession, ask_id: int) -> None:
     await session.commit()
 
 
-async def load_ask_for_telegram(
-    session: AsyncSession, ask_id: int, telegram_id: int
-) -> dict[str, Any] | None:
+async def load_ask_for_telegram(session: AsyncSession, ask_id: int, telegram_id: int) -> dict[str, Any] | None:
     row = (
         await session.execute(
             text(
                 """
-                SELECT k.id, k.status, k.went, k.load_level,
+                SELECT k.id, k.status, k.went, k.load_level, k.ice_score,
                        a.name AS arena_name,
                        s.local_date, s.starts_at_local, s.ends_at_local
                 FROM ice_going_asks k
@@ -261,30 +303,19 @@ async def answer_went(
     row = await load_ask_for_telegram(session, ask_id, telegram_id)
     if row is None or row["status"] != STATUS_SENT:
         return row
-    if went:
-        await session.execute(
-            text(
-                """
-                UPDATE ice_going_asks
-                SET status = 'load', went = true, answered_at = :now
-                WHERE id = :id
-                """
-            ),
-            {"id": int(ask_id), "now": now},
-        )
-    else:
-        await session.execute(
-            text(
-                """
-                UPDATE ice_going_asks
-                SET status = 'missed', went = false, answered_at = :now
-                WHERE id = :id
-                """
-            ),
-            {"id": int(ask_id), "now": now},
-        )
+    status = STATUS_LOAD if went else STATUS_MISSED
+    await session.execute(
+        text(
+            """
+            UPDATE ice_going_asks
+            SET status = :status, went = :went, answered_at = :now
+            WHERE id = :id AND status = 'sent'
+            """
+        ),
+        {"id": int(ask_id), "status": status, "went": went, "now": now},
+    )
     await session.commit()
-    row["status"] = STATUS_LOAD if went else STATUS_MISSED
+    row["status"] = status
     row["went"] = went
     return row
 
@@ -301,35 +332,113 @@ async def answer_load(
         text(
             """
             UPDATE ice_going_asks
-            SET status = 'done', load_level = :lv, answered_at = :now
-            WHERE id = :id
+            SET status = 'ice', load_level = :lv, answered_at = :now
+            WHERE id = :id AND status = 'load'
             """
         ),
         {"id": int(ask_id), "lv": int(level), "now": now},
     )
     await session.commit()
-    row["status"] = STATUS_DONE
+    row["status"] = STATUS_ICE
     row["load_level"] = int(level)
     return row
 
 
+async def answer_score(
+    session: AsyncSession, ask_id: int, telegram_id: int, *, score: int, now: datetime
+) -> dict[str, Any] | None:
+    if score not in (1, 2, 3, 4, 5):
+        return None
+    row = await load_ask_for_telegram(session, ask_id, telegram_id)
+    if row is None or row["status"] != STATUS_ICE:
+        return row
+    await session.execute(
+        text(
+            """
+            UPDATE ice_going_asks
+            SET status = 'note', ice_score = :score, answered_at = :now
+            WHERE id = :id AND status = 'ice'
+            """
+        ),
+        {"id": int(ask_id), "score": int(score), "now": now},
+    )
+    await session.commit()
+    row["status"] = STATUS_NOTE
+    row["ice_score"] = int(score)
+    return row
+
+
+async def save_note(session: AsyncSession, telegram_id: int, raw: str, *, now: datetime) -> str | None:
+    """Сохраняет слово к открытой оценке. None — это не ответ на вопрос, сообщение не наше."""
+    if not await rating_column_ready(session):
+        return None
+    note = clean_note(raw)
+    if note is None:
+        return None
+    row = (
+        await session.execute(
+            text(
+                """
+                SELECT k.id, a.name AS arena_name
+                FROM ice_going_asks k
+                JOIN clients c ON c.id = k.client_id
+                JOIN ice_sessions s ON s.id = k.ice_session_id
+                JOIN arenas a ON a.id = s.arena_id
+                WHERE c.telegram_id = :tid
+                  AND k.status = 'note'
+                  AND k.ice_note IS NULL
+                ORDER BY k.answered_at DESC NULLS LAST, k.id DESC
+                LIMIT 1
+                """
+            ),
+            {"tid": int(telegram_id)},
+        )
+    ).mappings().first()
+    if row is None:
+        return None
+    saved = (
+        await session.execute(
+            text(
+                """
+                UPDATE ice_going_asks
+                SET ice_note = :note, status = 'done', answered_at = :now
+                WHERE id = :id AND status = 'note' AND ice_note IS NULL
+                RETURNING id
+                """
+            ),
+            {"id": int(row["id"]), "note": note, "now": now},
+        )
+    ).first()
+    if saved is None:
+        await session.rollback()
+        return None
+    await session.commit()
+    return str(row["arena_name"] or "")
+
+
 async def send_due(session: AsyncSession, bot: Any, *, now: datetime | None = None) -> int:
-    """Отправить первый вопрос. Возвращает число ушедших сообщений."""
-    if not is_within_notification_hours():
+    """Отправить первый вопрос. Пока нет колонки оценки — молчим, остальной бот не трогаем."""
+    if not await rating_column_ready(session):
         return 0
     moment = now or datetime.now(timezone.utc)
-    today = moment.astimezone(MINSK).date()
+    await close_stale_notes(session, now=moment)
+    if not is_within_notification_hours():
+        return 0
+    from zoneinfo import ZoneInfo
+
+    today = moment.astimezone(ZoneInfo(MINSK_TZ)).date()
     sent = 0
     for row in await due_rows(session, now=moment):
-        ask_id = await claim_ask(session, client_id=int(row["client_id"]), ice_session_id=int(row["ice_session_id"]))
+        ask_id = await claim_ask(
+            session, client_id=int(row["client_id"]), ice_session_id=int(row["ice_session_id"])
+        )
         if ask_id is None:
             continue
         when = when_line(row["local_date"], row["starts_at_local"], row["ends_at_local"], today=today)
-        text_body = went_text(place=str(row["arena_name"] or ""), when=when)
         try:
             msg = await bot.send_message(
                 chat_id=int(row["telegram_id"]),
-                text=text_body,
+                text=went_text(place=str(row["arena_name"] or ""), when=when),
                 reply_markup=went_keyboard(ask_id),
                 disable_web_page_preview=True,
             )

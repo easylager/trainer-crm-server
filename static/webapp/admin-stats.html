@@ -610,6 +610,69 @@
       }
 
       /** «Кто кого»: рекламные метки (kks_<метка>, ?src=) — заходы, новые игроки, ходы, возвраты. */
+      function renderIceGoingPulse(pulse) {
+        if (!pulse) return '';
+        var s = pulse.summary || {};
+        var sessions = pulse.top_sessions || [];
+        var arenas = pulse.top_arenas || [];
+        var recent = pulse.recent_markings || [];
+        var empty = !s.markings && !s.markings_7d && !recent.length;
+        var html = '<div class="adm-section" style="margin-top:14px"><div class="adm-section-title">Я иду · лёд</div>';
+        if (empty) {
+          return html + '<div class="adm-card"><div class="adm-empty">Пока нет отметок на сеансах</div></div></div>';
+        }
+        html += '<div class="adm-kpi-grid" style="margin-bottom:10px">';
+        html += '<div class="adm-kpi"><div class="adm-kpi-label">Людей · ближ. ' + (pulse.horizon_days || 14) + ' дн</div>';
+        html += '<div class="adm-kpi-value">' + A.formatNum(s.distinct_clients || 0) + '</div>';
+        html += '<div class="adm-kpi-sub">отметок: ' + A.formatNum(s.markings || 0) +
+          ' · сеансов: ' + A.formatNum(s.sessions_with_going || 0) + '</div></div>';
+        html += '<div class="adm-kpi"><div class="adm-kpi-label">Новые за 7 дн</div>';
+        html += '<div class="adm-kpi-value">' + A.formatNum(s.distinct_clients_7d || 0) + '</div>';
+        html += '<div class="adm-kpi-sub">отметок: ' + A.formatNum(s.markings_7d || 0) +
+          ' · пред. нед.: ' + A.formatNum(s.distinct_clients_prev_7d || 0) + '</div></div>';
+        html += '</div>';
+        if (sessions.length) {
+          html += '<div class="adm-card" style="padding:0;margin-bottom:10px"><div class="adm-scroll"><table class="adm-table"><thead><tr>';
+          html += '<th>Каток</th><th>Сеанс</th><th class="num">Отметок</th></tr></thead><tbody>';
+          sessions.forEach(function (r) {
+            var when = A.escapeHtml(r.local_date || '') + ' ' + A.escapeHtml(r.starts_at_local || '');
+            var place = A.escapeHtml(r.arena_name || '') +
+              (r.city_name ? ' <span class="adm-list-meta">· ' + A.escapeHtml(r.city_name) + '</span>' : '');
+            html += '<tr><td>' + place + '</td><td>' + when + '</td>';
+            html += '<td class="num">' + A.formatNum(r.going_count || 0) + '</td></tr>';
+          });
+          html += '</tbody></table></div></div>';
+        }
+        if (arenas.length > 1) {
+          html += '<div class="adm-card" style="padding:0;margin-bottom:10px"><div class="adm-scroll"><table class="adm-table"><thead><tr>';
+          html += '<th>Каток</th><th class="num">Отметок</th><th class="num">Сеансов</th></tr></thead><tbody>';
+          arenas.forEach(function (r) {
+            html += '<tr><td>' + A.escapeHtml(r.arena_name || '') +
+              (r.city_name ? ' <span class="adm-list-meta">· ' + A.escapeHtml(r.city_name) + '</span>' : '') +
+              '</td><td class="num">' + A.formatNum(r.going_count || 0) + '</td>';
+            html += '<td class="num">' + A.formatNum(r.sessions_with_going || 0) + '</td></tr>';
+          });
+          html += '</tbody></table></div></div>';
+        }
+        if (recent.length) {
+          html += '<details class="adm-platform-fold" style="margin-top:4px"><summary>Последние отметки · ' +
+            recent.length + '</summary><div class="adm-platform-fold__body">';
+          html += '<div class="adm-card" style="padding:0"><div class="adm-scroll"><table class="adm-table"><thead><tr>';
+          html += '<th>Кто</th><th>Где</th><th>Когда отметился</th></tr></thead><tbody>';
+          recent.forEach(function (r) {
+            var who = A.escapeHtml(r.client_label || ('#' + r.client_id));
+            if (r.client_id) who += ' <span style="opacity:.45">#' + r.client_id + '</span>';
+            var where = A.escapeHtml(r.arena_name || '') + ' · ' +
+              A.escapeHtml(r.local_date || '') + ' ' + A.escapeHtml(r.starts_at_local || '');
+            html += '<tr><td>' + who + '</td><td>' + where + '</td>';
+            html += '<td>' + A.formatDate(r.created_at) + '</td></tr>';
+          });
+          html += '</tbody></table></div></div></div></details>';
+        }
+        html += '<div class="adm-hint">' + A.escapeHtml(pulse.disclaimer || '') + '</div></div>';
+        return html;
+      }
+
       function renderKkPromo(rows) {
         rows = rows || [];
         if (!rows.length) return '';
@@ -709,6 +772,7 @@
         html += renderRetention(d.visitor_retention);
         html += renderBookingSources(d.booking_sources);
         html += renderKkPromo(d.kk_promo);
+        html += renderIceGoingPulse(d.ice_going_pulse);
         html += renderActions(d);
         html += '<details class="adm-platform-fold">';
         html += '<summary>Платформа · занятия, деньги, тренеры</summary>';

@@ -509,7 +509,7 @@ class IceSessionGoing(Base):
 
 
 class IceGoingAsk(Base):
-    """После сеанса спрашиваем тех, кто жал «Я иду»."""
+    """После сеанса спрашиваем тех, кто жал «Я иду»: народ, лёд, по желанию слово."""
 
     __tablename__ = "ice_going_asks"
     __table_args__ = (
@@ -522,6 +522,8 @@ class IceGoingAsk(Base):
     status: Mapped[str] = mapped_column(String(16), nullable=False, server_default="sent")
     went: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
     load_level: Mapped[Optional[int]] = mapped_column(SmallInteger, nullable=True)
+    ice_score: Mapped[Optional[int]] = mapped_column(SmallInteger, nullable=True)
+    ice_note: Mapped[Optional[str]] = mapped_column(String(400), nullable=True)
     telegram_message_id: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
     sent_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     answered_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)

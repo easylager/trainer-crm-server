@@ -12,15 +12,17 @@ from sqlalchemy import text
 
 from src.application.ice_going_ask import (
     LOAD_PACKED,
-    STATUS_DONE,
+    STATUS_ICE,
     STATUS_LOAD,
     STATUS_MISSED,
     answer_load,
     answer_went,
     due_at_utc,
+    ice_text,
+    load_text,
     parse_callback,
+    score_thanks_text,
     send_due,
-    thanks_text,
     went_text,
     when_line,
 )
@@ -45,11 +47,15 @@ def test_copy_and_callback() -> None:
     went = went_text(place="ТЦ Замок", when="сегодня 19:15–20:00")
     assert "отметка «иду»" in went and "Получилось выйти на лёд" in went
     assert "отмечался" not in went and "Дошёл" not in went
-    packed = thanks_text(place="Замок", when="вчера 19:15–20:00", load_level=LOAD_PACKED)
-    assert "Яблоку негде упасть" in packed
+    crowd = load_text(place="Замок", when="вчера, 19:15–20:00")
+    assert "Сеанс на катке «Замок»" in crowd
+    assert "Ты был" not in crowd
+    assert "Сколько было народу?" in crowd
+    assert "ямы" in ice_text() and "как стекло" in ice_text()
+    assert "четвёрка" in score_thanks_text(place="Замок", score=4)
     assert parse_callback("ig:12:y") == (12, "y")
     assert parse_callback("ig:12:x") is None
-    assert "вчера 19:15–20:00" == when_line(
+    assert "вчера, 19:15–20:00" == when_line(
         datetime(2026, 12, 3, tzinfo=MINSK).date(),
         "19:15",
         "20:00",
@@ -68,6 +74,8 @@ async def _ensure_asks(db_session) -> None:
               status VARCHAR(16) NOT NULL DEFAULT 'sent',
               went BOOLEAN,
               load_level SMALLINT,
+              ice_score SMALLINT,
+              ice_note VARCHAR(400),
               telegram_message_id BIGINT,
               sent_at TIMESTAMPTZ,
               answered_at TIMESTAMPTZ,
@@ -77,6 +85,8 @@ async def _ensure_asks(db_session) -> None:
             """
         )
     )
+    await db_session.execute(text("ALTER TABLE ice_going_asks ADD COLUMN IF NOT EXISTS ice_score SMALLINT"))
+    await db_session.execute(text("ALTER TABLE ice_going_asks ADD COLUMN IF NOT EXISTS ice_note VARCHAR(400)"))
     await db_session.commit()
 
 
@@ -126,7 +136,7 @@ async def test_send_then_went_and_load(app_use_test_db, db_session, monkeypatch)
     went = await answer_went(db_session, ask_id, tid, went=True, now=now)
     assert went and went["status"] == STATUS_LOAD
     load = await answer_load(db_session, ask_id, tid, level=LOAD_PACKED, now=now)
-    assert load and load["status"] == STATUS_DONE and load["load_level"] == 3
+    assert load and load["status"] == STATUS_ICE and load["load_level"] == LOAD_PACKED
 
     again = await send_due(db_session, bot, now=now)
     assert again == 0

@@ -53,6 +53,43 @@ def test_story_stub_uses_brand_block_not_url_path() -> None:
     assert len(png) > 5000
 
 
+def _cover_bytes(color: tuple[int, int, int] = (210, 40, 40)) -> bytes:
+    buf = io.BytesIO()
+    Image.new("RGB", (80, 80), color).save(buf, format="JPEG")
+    return buf.getvalue()
+
+
+def test_invite_og_puts_arena_photo_on_the_left() -> None:
+    view = {
+        "card": {
+            "venue_type": "ice",
+            "name": "Каток на Немиге (у Дворца спорта)",
+            "city_name": "Минск",
+            "district": "Центральный",
+        },
+        "today": date(2026, 12, 6),
+        "now": datetime(2026, 12, 6, 12, 0, tzinfo=timezone.utc),
+        "focus": {
+            "id": 1,
+            "local_date": "2026-12-06",
+            "starts_at_local": "12:00:00",
+            "price_adult_minor": 1200,
+            "currency_code": "BYN",
+        },
+        "session_count": 1,
+    }
+    png = render_place_card(view, invite=True, cover_bytes=_cover_bytes())
+    img = Image.open(io.BytesIO(png))
+    assert img.size == (1200, 630)
+    left = img.getpixel((80, 300))
+    right = img.getpixel((900, 300))
+    assert left[0] > 150 and left[1] < 90
+    assert right[2] > right[0]
+    # Угол-лента — на тёмной панели, не на фото.
+    corner = img.getpixel((1188, 8))
+    assert corner[1] > 180 and corner[0] < 120
+
+
 def test_story_png_renders_with_qr_region() -> None:
     view = {
         "card": {

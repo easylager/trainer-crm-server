@@ -151,3 +151,52 @@ async def test_going_missing_session_404(app_use_test_db, db_session) -> None:
                 json={"session_id": 9_999_999},
             )
             assert post.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_site_going_link_opens_bot_chat_and_marks_the_session(app_use_test_db, db_session, monkeypatch) -> None:
+    """Кнопка «Я иду» на сайте — тот же вход, что колокольчик: /start в чат, не мини-апп."""
+    from src.application.ice_going_bot_start import mark_going_from_bot_start
+    from src.application.place_links import going_start_param
+
+    monkeypatch.setenv("CLIENT_BOT_USERNAME", "glide_test_bot")
+    monkeypatch.setenv("CLIENT_BOT_MAIN_MINI_APP", "true")
+    arena_id, sid = await _rink_and_session(db_session)
+    param = going_start_param(sid)
+    tid = _tid()
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        opened = await client.get(
+            "/api/public/catalog/open-telegram",
+            params={"startapp": param, "surface": "place_page", "arena_id": arena_id},
+            follow_redirects=False,
+        )
+    assert opened.status_code == 302
+    assert opened.headers["location"] == f"https://t.me/glide_test_bot?start={param}"
+
+    reply = await mark_going_from_bot_start(
+        db_session,
+        telegram_id=tid,
+        ice_session_id=sid,
+        webapp_base_url="https://glide.by",
+        telegram_username="skater",
+    )
+    assert reply is not None
+    assert reply["text"] == (
+        "Отметка есть, спасибо!\n\nТак видно, где лёд живой. Можно сразу позвать своих."
+    )
+    assert reply["button_text"] == "Позвать своих"
+    assert reply["url"] == f"https://glide.by/webapp/arena?arena_id={arena_id}&s={sid}&share=invite"
+    marked = (
+        await db_session.execute(
+            text(
+                """
+                SELECT 1 FROM ice_session_goings g
+                JOIN clients c ON c.id = g.client_id
+                WHERE g.ice_session_id = :sid AND c.telegram_id = :tid
+                """
+            ),
+            {"sid": sid, "tid": tid},
+        )
+    ).first()
+    assert marked is not None
