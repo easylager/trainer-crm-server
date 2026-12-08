@@ -7,6 +7,7 @@ import pytest
 
 from src.application.arena_rating import (
     clean_note,
+    public_ice_note_text,
     public_name,
     ratings_view,
     ru_count,
@@ -34,6 +35,20 @@ def test_labels_and_silence() -> None:
     assert clean_note("  лёд   ровный ") == "лёд ровный"
     assert clean_note("/start") is None
     assert clean_note("   ") is None
+    assert public_ice_note_text("t.me/spam") is None
+    assert public_ice_note_text("лед тебе понравился") == "лед тебе понравился"
+    for blocked in (
+        "ебаный персонал",
+        "охуенно скользко",
+        "заебись каток",
+        "нахуй сюда",
+        "похуй на очередь",
+        "пиздецовый сервис",
+        "полный пиздец на входе",
+    ):
+        assert public_ice_note_text(blocked) is None
+    for safe in ("тебе", "себе", "ребёнок", "лебедь"):
+        assert public_ice_note_text(f"лед {safe} понравился") == f"лед {safe} понравился"
     assert public_name("Саша Иванов") == "Саша"
     assert public_name("") == "Катающийся"
     assert when_phrase(datetime(2026, 12, 6, 18, tzinfo=timezone.utc), now=NOW) == "вчера"
@@ -125,13 +140,18 @@ async def test_visit_score_shows_before_the_optional_word(db_session) -> None:
             CREATE TABLE IF NOT EXISTS ice_going_asks (
               id BIGSERIAL PRIMARY KEY,
               client_id INTEGER NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
-              ice_session_id INTEGER NOT NULL REFERENCES ice_sessions(id) ON DELETE CASCADE,
+              ice_session_id INTEGER REFERENCES ice_sessions(id) ON DELETE SET NULL,
+              arena_id INTEGER REFERENCES arenas(id) ON DELETE CASCADE,
+              session_weekday SMALLINT,
+              session_starts_hhmm VARCHAR(5),
               status VARCHAR(16) NOT NULL DEFAULT 'sent',
               went BOOLEAN,
               load_level SMALLINT,
               ice_score SMALLINT,
               ice_note VARCHAR(400),
               telegram_message_id BIGINT,
+              note_prompt_message_id BIGINT,
+              note_prompt_at TIMESTAMPTZ,
               sent_at TIMESTAMPTZ,
               answered_at TIMESTAMPTZ,
               created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -140,8 +160,16 @@ async def test_visit_score_shows_before_the_optional_word(db_session) -> None:
             """
         )
     )
-    await db_session.execute(text("ALTER TABLE ice_going_asks ADD COLUMN IF NOT EXISTS ice_score SMALLINT"))
-    await db_session.execute(text("ALTER TABLE ice_going_asks ADD COLUMN IF NOT EXISTS ice_note VARCHAR(400)"))
+    for stmt in (
+        "ALTER TABLE ice_going_asks ADD COLUMN IF NOT EXISTS arena_id INTEGER",
+        "ALTER TABLE ice_going_asks ADD COLUMN IF NOT EXISTS ice_score SMALLINT",
+        "ALTER TABLE ice_going_asks ADD COLUMN IF NOT EXISTS ice_note VARCHAR(400)",
+        "ALTER TABLE ice_going_asks ADD COLUMN IF NOT EXISTS session_weekday SMALLINT",
+        "ALTER TABLE ice_going_asks ADD COLUMN IF NOT EXISTS session_starts_hhmm VARCHAR(5)",
+        "ALTER TABLE ice_going_asks ADD COLUMN IF NOT EXISTS note_prompt_message_id BIGINT",
+        "ALTER TABLE ice_going_asks ADD COLUMN IF NOT EXISTS note_prompt_at TIMESTAMPTZ",
+    ):
+        await db_session.execute(text(stmt))
     await db_session.commit()
 
     tid = _tid()
@@ -152,8 +180,14 @@ async def test_visit_score_shows_before_the_optional_word(db_session) -> None:
             await db_session.execute(
                 text(
                     """
-                    INSERT INTO ice_going_asks (client_id, ice_session_id, status)
-                    VALUES (:c, :s, 'sent')
+                    INSERT INTO ice_going_asks (
+                        client_id, ice_session_id, arena_id, session_weekday, session_starts_hhmm, status
+                    )
+                    SELECT :c, s.id, s.arena_id,
+                           EXTRACT(ISODOW FROM s.local_date)::int - 1,
+                           to_char(s.starts_at_local, 'HH24:MI'),
+                           'sent'
+                    FROM ice_sessions s WHERE s.id = :s
                     RETURNING id
                     """
                 ),
@@ -171,9 +205,15 @@ async def test_visit_score_shows_before_the_optional_word(db_session) -> None:
     assert scored is not None and scored["status"] == STATUS_NOTE
     early = await public_ice_rating(db_session, arena_id, now=now)
     assert early is not None and early["score"] == "4,0" and early["notes"] == []
-    assert await save_note(db_session, tid, "лёд ровный", now=now)
+    await db_session.execute(
+        text("UPDATE ice_going_asks SET note_prompt_message_id = 9001 WHERE id = :id"),
+        {"id": ask_id},
+    )
+    await db_session.commit()
+    saved = await save_note(db_session, tid, "лёд ровный", now=now, reply_to_message_id=9001)
+    assert saved.kind == "ok"
     late = await public_ice_rating(db_session, arena_id, now=now)
     assert late is not None
     assert late["notes"][0]["text"] == "лёд ровный"
     assert late["notes"][0]["name"] == "Саша"
-    assert await save_note(db_session, tid, "ещё слово", now=now) is None
+    assert (await save_note(db_session, tid, "ещё слово", now=now)).kind == "skip"

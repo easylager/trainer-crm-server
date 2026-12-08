@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import html
 import logging
+from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone
 from typing import Any
 
@@ -11,7 +12,12 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.application.arena_rating import clean_note, rating_column_ready
+from src.application.arena_rating import (
+    clean_note,
+    going_ask_arena_column_ready,
+    public_ice_note_text,
+    rating_column_ready,
+)
 from src.shared.notification_hours import NOTIFICATION_TZ, is_within_notification_hours
 from src.shared.public_display import format_clock, format_public_name, short_day_word
 
@@ -20,7 +26,7 @@ logger = logging.getLogger(__name__)
 MINSK_TZ = NOTIFICATION_TZ
 SEND_AFTER = timedelta(hours=1)
 SEND_WINDOW = timedelta(hours=18)
-NOTE_WINDOW = timedelta(hours=12)
+NOTE_WINDOW = timedelta(minutes=15)
 BATCH = 20
 CB_PREFIX = "ig"
 
@@ -111,7 +117,7 @@ def score_thanks_text(*, place: str, score: int) -> str:
     word = _SCORE_WORD.get(int(score), "оценка")
     return (
         f"Спасибо, твоя {word} уже на карточке «{_place(place)}».\n"
-        "Есть что сказать про лёд или прокат? Напиши, другим пригодится.\n\n"
+        "Есть что добавить про лёд или прокат? Нажми «Написать отзыв».\n\n"
         "Можно и не писать, ответ уже учтён."
     )
 
@@ -156,6 +162,53 @@ def ice_keyboard(ask_id: int) -> InlineKeyboardMarkup:
     )
 
 
+def note_keyboard(ask_id: int) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="Написать отзыв",
+                    callback_data=f"{CB_PREFIX}:{ask_id}:w",
+                ),
+            ]
+        ]
+    )
+
+
+def note_prompt_text() -> str:
+    return (
+        "Пиши отзыв прямо сюда, ответом на это сообщение. "
+        "Без ссылок и телефонов, до 400 символов."
+    )
+
+
+def note_rejected_text() -> str:
+    return (
+        "Такой отзыв не опубликуем: в нём ссылка, телефон или грубые слова. "
+        "Перепиши, пожалуйста."
+    )
+
+
+@dataclass(frozen=True)
+class NoteSaveOutcome:
+    """skip — в обычные хендлеры; reject — сценарий отзыва, текст не принят; ok — на карточке."""
+
+    kind: str
+    place: str = ""
+
+    @staticmethod
+    def skip() -> NoteSaveOutcome:
+        return NoteSaveOutcome("skip")
+
+    @staticmethod
+    def reject() -> NoteSaveOutcome:
+        return NoteSaveOutcome("reject")
+
+    @staticmethod
+    def ok(place: str) -> NoteSaveOutcome:
+        return NoteSaveOutcome("ok", place=place)
+
+
 def parse_callback(data: str) -> tuple[int, str] | None:
     parts = (data or "").split(":")
     if len(parts) != 3 or parts[0] != CB_PREFIX:
@@ -165,18 +218,59 @@ def parse_callback(data: str) -> tuple[int, str] | None:
     except ValueError:
         return None
     action = parts[2]
-    if action not in ("y", "n", "1", "2", "3", "r1", "r2", "r3", "r4", "r5"):
+    if action not in ("y", "n", "1", "2", "3", "r1", "r2", "r3", "r4", "r5", "w"):
         return None
     return ask_id, action
 
 
-async def close_stale_notes(session: AsyncSession, *, now: datetime) -> None:
-    moment = now if now.tzinfo else now.replace(tzinfo=timezone.utc)
-    await session.execute(
+_DUE_AT_SQL = """
+    (
+        WITH end_local AS (
+            SELECT (s.ends_at_utc AT TIME ZONE 'Europe/Minsk') AS ts
+        ),
+        due_raw AS (
+            SELECT ts + interval '1 hour' AS due_local FROM end_local
+        ),
+        due_adj AS (
+            SELECT CASE
+                WHEN EXTRACT(HOUR FROM due_local) > 21
+                     OR (EXTRACT(HOUR FROM due_local) = 21 AND EXTRACT(MINUTE FROM due_local) >= 30)
+                THEN date_trunc('day', due_local) + interval '1 day' + interval '9 hours'
+                WHEN EXTRACT(HOUR FROM due_local) < 8
+                THEN date_trunc('day', due_local) + interval '9 hours'
+                ELSE due_local
+            END AS due_local
+            FROM due_raw
+        )
+        SELECT (due_local AT TIME ZONE 'Europe/Minsk')
+        FROM due_adj
+    )
+"""
+
+
+async def _note_prompt_ready(session: AsyncSession) -> bool:
+    found = await session.scalar(
         text(
             """
+            SELECT 1
+            FROM information_schema.columns
+            WHERE table_schema = 'public'
+              AND table_name = 'ice_going_asks'
+              AND column_name = 'note_prompt_at'
+            """
+        )
+    )
+    return bool(found)
+
+
+async def close_stale_notes(session: AsyncSession, *, now: datetime) -> None:
+    moment = now if now.tzinfo else now.replace(tzinfo=timezone.utc)
+    clear_prompt = ", note_prompt_at = NULL" if await _note_prompt_ready(session) else ""
+    await session.execute(
+        text(
+            f"""
             UPDATE ice_going_asks
-            SET status = 'done'
+            SET status = 'done'{clear_prompt}
             WHERE status = 'note'
               AND answered_at IS NOT NULL
               AND answered_at < :cutoff
@@ -192,7 +286,7 @@ async def due_rows(session: AsyncSession, *, now: datetime, limit: int = BATCH) 
     rows = (
         await session.execute(
             text(
-                """
+                f"""
                 SELECT g.client_id,
                        g.ice_session_id,
                        c.telegram_id,
@@ -210,38 +304,52 @@ async def due_rows(session: AsyncSession, *, now: datetime, limit: int = BATCH) 
                 WHERE k.id IS NULL
                   AND c.telegram_id IS NOT NULL
                   AND COALESCE(c.is_sandbox, false) = false
-                  AND s.ends_at_utc <= :cutoff
+                  AND s.starts_at_utc <= :now_utc
+                  AND s.ends_at_utc <= :now_utc
+                  AND s.ends_at_utc + interval '1 hour' <= :now_utc
                   AND s.ends_at_utc > :oldest
-                ORDER BY s.ends_at_utc
+                  AND {_DUE_AT_SQL} <= :now_utc
+                ORDER BY {_DUE_AT_SQL}, s.ends_at_utc
                 LIMIT :lim
                 """
             ),
             {
-                "cutoff": now_utc - SEND_AFTER,
                 "oldest": now_utc - SEND_WINDOW,
+                "now_utc": now_utc,
                 "lim": int(limit),
             },
         )
     ).mappings()
-    out: list[dict[str, Any]] = []
-    for row in rows:
-        if due_at_utc(row["ends_at_utc"]) > now_utc:
-            continue
-        out.append(dict(row))
-    return out
+    return [dict(row) for row in rows]
 
 
 async def claim_ask(session: AsyncSession, *, client_id: int, ice_session_id: int) -> int | None:
+    if await going_ask_arena_column_ready(session):
+        insert_sql = """
+            INSERT INTO ice_going_asks (
+                client_id, ice_session_id, arena_id, session_weekday, session_starts_hhmm, status
+            )
+            SELECT :cid,
+                   s.id,
+                   s.arena_id,
+                   EXTRACT(ISODOW FROM s.local_date)::int - 1,
+                   to_char(s.starts_at_local, 'HH24:MI'),
+                   'sent'
+            FROM ice_sessions s
+            WHERE s.id = :sid
+            ON CONFLICT (client_id, ice_session_id) DO NOTHING
+            RETURNING id
+        """
+    else:
+        insert_sql = """
+            INSERT INTO ice_going_asks (client_id, ice_session_id, status)
+            VALUES (:cid, :sid, 'sent')
+            ON CONFLICT (client_id, ice_session_id) DO NOTHING
+            RETURNING id
+        """
     row = (
         await session.execute(
-            text(
-                """
-                INSERT INTO ice_going_asks (client_id, ice_session_id, status)
-                VALUES (:cid, :sid, 'sent')
-                ON CONFLICT (client_id, ice_session_id) DO NOTHING
-                RETURNING id
-                """
-            ),
+            text(insert_sql),
             {"cid": int(client_id), "sid": int(ice_session_id)},
         )
     ).first()
@@ -277,20 +385,31 @@ async def drop_ask(session: AsyncSession, ask_id: int) -> None:
 
 
 async def load_ask_for_telegram(session: AsyncSession, ask_id: int, telegram_id: int) -> dict[str, Any] | None:
+    if await going_ask_arena_column_ready(session):
+        load_sql = """
+            SELECT k.id, k.status, k.went, k.load_level, k.ice_score,
+                   a.name AS arena_name,
+                   s.local_date, s.starts_at_local, s.ends_at_local
+            FROM ice_going_asks k
+            JOIN clients c ON c.id = k.client_id
+            JOIN arenas a ON a.id = k.arena_id
+            LEFT JOIN ice_sessions s ON s.id = k.ice_session_id
+            WHERE k.id = :id AND c.telegram_id = :tid
+        """
+    else:
+        load_sql = """
+            SELECT k.id, k.status, k.went, k.load_level, k.ice_score,
+                   a.name AS arena_name,
+                   s.local_date, s.starts_at_local, s.ends_at_local
+            FROM ice_going_asks k
+            JOIN clients c ON c.id = k.client_id
+            JOIN ice_sessions s ON s.id = k.ice_session_id
+            JOIN arenas a ON a.id = s.arena_id
+            WHERE k.id = :id AND c.telegram_id = :tid
+        """
     row = (
         await session.execute(
-            text(
-                """
-                SELECT k.id, k.status, k.went, k.load_level, k.ice_score,
-                       a.name AS arena_name,
-                       s.local_date, s.starts_at_local, s.ends_at_local
-                FROM ice_going_asks k
-                JOIN clients c ON c.id = k.client_id
-                JOIN ice_sessions s ON s.id = k.ice_session_id
-                JOIN arenas a ON a.id = s.arena_id
-                WHERE k.id = :id AND c.telegram_id = :tid
-                """
-            ),
+            text(load_sql),
             {"id": int(ask_id), "tid": int(telegram_id)},
         )
     ).mappings().first()
@@ -368,52 +487,124 @@ async def answer_score(
     return row
 
 
-async def save_note(session: AsyncSession, telegram_id: int, raw: str, *, now: datetime) -> str | None:
-    """Сохраняет слово к открытой оценке. None — это не ответ на вопрос, сообщение не наше."""
+async def mark_note_prompt(
+    session: AsyncSession, ask_id: int, telegram_id: int, *, message_id: int | None
+) -> None:
+    if message_id is None or not await _note_prompt_ready(session):
+        return
+    await session.execute(
+        text(
+            """
+            UPDATE ice_going_asks k
+            SET note_prompt_message_id = :mid
+            FROM clients c
+            WHERE k.id = :id
+              AND c.id = k.client_id
+              AND c.telegram_id = :tid
+              AND k.status = 'note'
+            """
+        ),
+        {"id": int(ask_id), "mid": int(message_id), "tid": int(telegram_id)},
+    )
+    await session.commit()
+
+
+async def save_note(
+    session: AsyncSession,
+    telegram_id: int,
+    raw: str,
+    *,
+    now: datetime,
+    reply_to_message_id: int | None = None,
+) -> NoteSaveOutcome:
+    """Отзыв только ответом на сообщение бота с подсказкой (ForceReply), в окне 15 минут."""
     if not await rating_column_ready(session):
-        return None
-    note = clean_note(raw)
-    if note is None:
-        return None
+        return NoteSaveOutcome.skip()
+    if not await _note_prompt_ready(session):
+        return NoteSaveOutcome.skip()
+    moment = now if now.tzinfo else now.replace(tzinfo=timezone.utc)
+    if await going_ask_arena_column_ready(session):
+        pending_sql = """
+            SELECT k.id,
+                   k.answered_at,
+                   k.note_prompt_at,
+                   k.note_prompt_message_id,
+                   a.name AS arena_name
+            FROM ice_going_asks k
+            JOIN clients c ON c.id = k.client_id
+            JOIN arenas a ON a.id = k.arena_id
+            WHERE c.telegram_id = :tid
+              AND k.status = 'note'
+              AND k.ice_note IS NULL
+            ORDER BY k.answered_at DESC NULLS LAST, k.id DESC
+            LIMIT 1
+        """
+    else:
+        pending_sql = """
+            SELECT k.id,
+                   k.answered_at,
+                   k.note_prompt_at,
+                   k.note_prompt_message_id,
+                   a.name AS arena_name
+            FROM ice_going_asks k
+            JOIN clients c ON c.id = k.client_id
+            JOIN ice_sessions s ON s.id = k.ice_session_id
+            JOIN arenas a ON a.id = s.arena_id
+            WHERE c.telegram_id = :tid
+              AND k.status = 'note'
+              AND k.ice_note IS NULL
+            ORDER BY k.answered_at DESC NULLS LAST, k.id DESC
+            LIMIT 1
+        """
     row = (
         await session.execute(
-            text(
-                """
-                SELECT k.id, a.name AS arena_name
-                FROM ice_going_asks k
-                JOIN clients c ON c.id = k.client_id
-                JOIN ice_sessions s ON s.id = k.ice_session_id
-                JOIN arenas a ON a.id = s.arena_id
-                WHERE c.telegram_id = :tid
-                  AND k.status = 'note'
-                  AND k.ice_note IS NULL
-                ORDER BY k.answered_at DESC NULLS LAST, k.id DESC
-                LIMIT 1
-                """
-            ),
+            text(pending_sql),
             {"tid": int(telegram_id)},
         )
     ).mappings().first()
     if row is None:
-        return None
+        return NoteSaveOutcome.skip()
+    answered = row.get("answered_at")
+    if not isinstance(answered, datetime):
+        return NoteSaveOutcome.skip()
+    if moment - answered > NOTE_WINDOW:
+        return NoteSaveOutcome.skip()
+
+    prompt_mid = row.get("note_prompt_message_id")
+    if (
+        reply_to_message_id is None
+        or prompt_mid is None
+        or int(reply_to_message_id) != int(prompt_mid)
+    ):
+        return NoteSaveOutcome.skip()
+
+    note = public_ice_note_text(raw)
+    if note is None:
+        if clean_note(raw) is None:
+            return NoteSaveOutcome.skip()
+        return NoteSaveOutcome.reject()
+
     saved = (
         await session.execute(
             text(
                 """
                 UPDATE ice_going_asks
-                SET ice_note = :note, status = 'done', answered_at = :now
+                SET ice_note = :note,
+                    status = 'done',
+                    answered_at = :now,
+                    note_prompt_at = NULL
                 WHERE id = :id AND status = 'note' AND ice_note IS NULL
                 RETURNING id
                 """
             ),
-            {"id": int(row["id"]), "note": note, "now": now},
+            {"id": int(row["id"]), "note": note, "now": moment},
         )
     ).first()
     if saved is None:
         await session.rollback()
-        return None
+        return NoteSaveOutcome.skip()
     await session.commit()
-    return str(row["arena_name"] or "")
+    return NoteSaveOutcome.ok(str(row["arena_name"] or ""))
 
 
 async def send_due(session: AsyncSession, bot: Any, *, now: datetime | None = None) -> int:

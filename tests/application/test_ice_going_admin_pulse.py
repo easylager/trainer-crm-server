@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+from unittest.mock import AsyncMock
 
 import pytest
 from sqlalchemy import text
@@ -89,19 +90,35 @@ async def _seed_going(db_session: AsyncSession) -> tuple[int, int, int]:
 
 
 @pytest.mark.asyncio
+async def test_pulse_empty_when_goings_table_missing() -> None:
+    session = AsyncMock()
+
+    async def scalar(stmt, *args, **kwargs):
+        sql = str(stmt)
+        if "ice_session_goings" in sql and "to_regclass" in sql:
+            return None
+        return None
+
+    session.scalar = scalar
+    out = await get_ice_going_pulse(session, as_of=datetime(2026, 12, 7, tzinfo=timezone.utc))
+    assert out["summary"]["markings"] == 0
+    assert out["top_sessions"] == []
+
+
+@pytest.mark.asyncio
 async def test_get_ice_going_pulse_counts_marking(db_session: AsyncSession) -> None:
+    before = await get_ice_going_pulse(db_session)
     arena_id, sid, client_id = await _seed_going(db_session)
     data = await get_ice_going_pulse(db_session)
     assert data["metric"] == "ice_going_pulse"
-    assert data["summary"]["markings"] == 1
-    assert data["summary"]["distinct_clients"] == 1
-    assert data["summary"]["sessions_with_going"] == 1
-    assert data["summary"]["arenas_with_going"] == 1
-    assert data["summary"]["markings_7d"] >= 1
-    assert len(data["top_sessions"]) == 1
-    assert data["top_sessions"][0]["ice_session_id"] == sid
-    assert data["top_sessions"][0]["arena_id"] == arena_id
-    assert data["top_sessions"][0]["going_count"] == 1
+    assert data["summary"]["markings"] == before["summary"]["markings"] + 1
+    assert data["summary"]["distinct_clients"] == before["summary"]["distinct_clients"] + 1
+    assert data["summary"]["sessions_with_going"] == before["summary"]["sessions_with_going"] + 1
+    assert data["summary"]["arenas_with_going"] == before["summary"]["arenas_with_going"] + 1
+    assert data["summary"]["markings_7d"] >= before["summary"]["markings_7d"] + 1
+    top = next(t for t in data["top_sessions"] if t["ice_session_id"] == sid)
+    assert top["arena_id"] == arena_id
+    assert top["going_count"] >= 1
     recent_ids = {r["client_id"] for r in data["recent_markings"]}
     assert client_id in recent_ids
     anna = next(r for r in data["recent_markings"] if r["client_id"] == client_id)

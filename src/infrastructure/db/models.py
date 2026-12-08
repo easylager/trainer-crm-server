@@ -518,13 +518,20 @@ class IceGoingAsk(Base):
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     client_id: Mapped[int] = mapped_column(ForeignKey("clients.id", ondelete="CASCADE"), nullable=False)
-    ice_session_id: Mapped[int] = mapped_column(ForeignKey("ice_sessions.id", ondelete="CASCADE"), nullable=False)
+    ice_session_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("ice_sessions.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    arena_id: Mapped[int] = mapped_column(ForeignKey("arenas.id", ondelete="CASCADE"), nullable=False, index=True)
+    session_weekday: Mapped[Optional[int]] = mapped_column(SmallInteger, nullable=True)
+    session_starts_hhmm: Mapped[Optional[str]] = mapped_column(String(5), nullable=True)
     status: Mapped[str] = mapped_column(String(16), nullable=False, server_default="sent")
     went: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
     load_level: Mapped[Optional[int]] = mapped_column(SmallInteger, nullable=True)
     ice_score: Mapped[Optional[int]] = mapped_column(SmallInteger, nullable=True)
     ice_note: Mapped[Optional[str]] = mapped_column(String(400), nullable=True)
     telegram_message_id: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
+    note_prompt_message_id: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
+    note_prompt_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     sent_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     answered_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

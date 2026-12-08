@@ -70,13 +70,18 @@ async def _ensure_asks(db_session) -> None:
             CREATE TABLE IF NOT EXISTS ice_going_asks (
               id BIGSERIAL PRIMARY KEY,
               client_id INTEGER NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
-              ice_session_id INTEGER NOT NULL REFERENCES ice_sessions(id) ON DELETE CASCADE,
+              ice_session_id INTEGER REFERENCES ice_sessions(id) ON DELETE SET NULL,
+              arena_id INTEGER REFERENCES arenas(id) ON DELETE CASCADE,
+              session_weekday SMALLINT,
+              session_starts_hhmm VARCHAR(5),
               status VARCHAR(16) NOT NULL DEFAULT 'sent',
               went BOOLEAN,
               load_level SMALLINT,
               ice_score SMALLINT,
               ice_note VARCHAR(400),
               telegram_message_id BIGINT,
+              note_prompt_message_id BIGINT,
+              note_prompt_at TIMESTAMPTZ,
               sent_at TIMESTAMPTZ,
               answered_at TIMESTAMPTZ,
               created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -85,8 +90,16 @@ async def _ensure_asks(db_session) -> None:
             """
         )
     )
-    await db_session.execute(text("ALTER TABLE ice_going_asks ADD COLUMN IF NOT EXISTS ice_score SMALLINT"))
-    await db_session.execute(text("ALTER TABLE ice_going_asks ADD COLUMN IF NOT EXISTS ice_note VARCHAR(400)"))
+    for stmt in (
+        "ALTER TABLE ice_going_asks ADD COLUMN IF NOT EXISTS arena_id INTEGER",
+        "ALTER TABLE ice_going_asks ADD COLUMN IF NOT EXISTS session_weekday SMALLINT",
+        "ALTER TABLE ice_going_asks ADD COLUMN IF NOT EXISTS session_starts_hhmm VARCHAR(5)",
+        "ALTER TABLE ice_going_asks ADD COLUMN IF NOT EXISTS ice_score SMALLINT",
+        "ALTER TABLE ice_going_asks ADD COLUMN IF NOT EXISTS ice_note VARCHAR(400)",
+        "ALTER TABLE ice_going_asks ADD COLUMN IF NOT EXISTS note_prompt_message_id BIGINT",
+        "ALTER TABLE ice_going_asks ADD COLUMN IF NOT EXISTS note_prompt_at TIMESTAMPTZ",
+    ):
+        await db_session.execute(text(stmt))
     await db_session.commit()
 
 

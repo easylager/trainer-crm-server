@@ -3,15 +3,18 @@
 from __future__ import annotations
 
 import logging
+import re
 from datetime import datetime, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Any, Mapping, Sequence
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.shared.notification_hours import NOTIFICATION_TZ
+from src.shared.phone_guard import is_valid_public_phone
 
 logger = logging.getLogger(__name__)
 
@@ -36,6 +39,35 @@ def score_label(avg: Decimal) -> str:
     return f"{rounded:.1f}".replace(".", ",")
 
 
+_URL_MARKERS = re.compile(
+    r"(?i)(?:https?://|www\.|t\.me/|telegram\.me/|vk\.com/|viber://|wa\.me/)"
+)
+_MENTION = re.compile(r"(?<![\w@])@[a-zA-Z0-9_]{3,}")
+_BARE_DOMAIN = re.compile(
+    r"(?i)(?<![@\w/])(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+"
+    r"(?:ru|by|com|org|net|io|me|info|biz)(?:/[^\s]*)?"
+)
+_CYR_WORD_EDGE = r"(?<![а-яёА-ЯЁa-zA-Z])"
+_PROFANITY = re.compile(
+    _CYR_WORD_EDGE
+    + r"(?:"
+    r"(?:на|по)хуй|"
+    r"ху(?:й|я|е|ю|ём)\w*|"
+    r"охуенн\w+|"
+    r"заеб\w+|"
+    r"пиздец\w+|"
+    r"пизд(?:а|е|у|ой)\w*|"
+    r"бля(?:ть|дь|д)\w*|"
+    r"еб(?:ан\w+|ат\w+|ёт\w*)|"
+    r"ёб\w+|"
+    r"сука|"
+    r"мудил\w*"
+    r")"
+    + r"(?![а-яёА-ЯЁa-zA-Z])",
+    re.IGNORECASE,
+)
+
+
 def clean_note(raw: str) -> str | None:
     text_value = " ".join(str(raw or "").replace("\x00", "").split())
     if not text_value or text_value.startswith("/"):
@@ -43,6 +75,23 @@ def clean_note(raw: str) -> str | None:
     if len(text_value) > NOTE_LIMIT:
         text_value = text_value[:NOTE_LIMIT].rstrip()
     return text_value or None
+
+
+def public_ice_note_text(raw: str) -> str | None:
+    """Текст для карточки катка: без ссылок, телефонов и мата."""
+    text_value = clean_note(raw)
+    if text_value is None:
+        return None
+    if (
+        _URL_MARKERS.search(text_value)
+        or _MENTION.search(text_value)
+        or _BARE_DOMAIN.search(text_value)
+        or is_valid_public_phone(text_value)
+    ):
+        return None
+    if _PROFANITY.search(text_value):
+        return None
+    return text_value
 
 
 def public_name(first_name: str | None) -> str:
@@ -129,32 +178,86 @@ async def rating_column_ready(session: AsyncSession) -> bool:
     return bool(found)
 
 
-async def public_ice_rating(session: AsyncSession, arena_id: int, *, now: datetime | None = None) -> dict[str, Any] | None:
-    """Оценки этого катка. Отдельной проверки колонки нет: это лишний запрос на каждый просмотр."""
+async def going_ask_arena_column_ready(session: AsyncSession) -> bool:
+    found = await session.scalar(
+        text(
+            """
+            SELECT 1
+            FROM information_schema.columns
+            WHERE table_schema = 'public'
+              AND table_name = 'ice_going_asks'
+              AND column_name = 'arena_id'
+            """
+        )
+    )
+    return bool(found)
+
+
+_RATING_BY_ARENA_SQL = """
+    SELECT k.ice_score, k.ice_note, k.answered_at, c.first_name
+    FROM ice_going_asks k
+    JOIN clients c ON c.id = k.client_id
+    WHERE k.arena_id = :aid
+      AND k.went IS TRUE
+      AND k.ice_score BETWEEN 1 AND 5
+      AND COALESCE(c.is_sandbox, false) = false
+    ORDER BY k.answered_at DESC NULLS LAST, k.id DESC
+"""
+
+_rating_by_arena_ok: bool | None = None
+
+
+def invalidate_public_ice_rating_cache() -> None:
+    global _rating_by_arena_ok
+    _rating_by_arena_ok = None
+
+
+def _missing_ice_going_arena_id_column(exc: BaseException) -> bool:
+    parts = [str(exc)]
+    if isinstance(exc, DBAPIError) and exc.orig is not None:
+        parts.append(str(exc.orig))
+    msg = " ".join(parts).lower()
+    return "ice_going_asks" in msg and "arena_id" in msg and (
+        "does not exist" in msg or "undefinedcolumn" in msg
+    )
+
+
+_RATING_BY_SESSION_SQL = """
+    SELECT k.ice_score, k.ice_note, k.answered_at, c.first_name
+    FROM ice_going_asks k
+    JOIN ice_sessions s ON s.id = k.ice_session_id
+    JOIN clients c ON c.id = k.client_id
+    WHERE s.arena_id = :aid
+      AND k.went IS TRUE
+      AND k.ice_score BETWEEN 1 AND 5
+      AND COALESCE(c.is_sandbox, false) = false
+    ORDER BY k.answered_at DESC NULLS LAST, k.id DESC
+"""
+
+
+async def _fetch_ice_ratings(session: AsyncSession, params: dict[str, int]) -> list[Any] | None:
+    global _rating_by_arena_ok
+    if _rating_by_arena_ok is True:
+        return (await session.execute(text(_RATING_BY_ARENA_SQL), params)).mappings().all()
     try:
-        rows = (
-            await session.execute(
-                text(
-                    """
-                    SELECT k.ice_score, k.ice_note, k.answered_at, c.first_name
-                    FROM ice_going_asks k
-                    JOIN ice_sessions s ON s.id = k.ice_session_id
-                    JOIN clients c ON c.id = k.client_id
-                    WHERE s.arena_id = :aid
-                      AND k.went IS TRUE
-                      AND k.ice_score BETWEEN 1 AND 5
-                      AND COALESCE(c.is_sandbox, false) = false
-                    ORDER BY k.answered_at DESC NULLS LAST, k.id DESC
-                    """
-                ),
-                {"aid": int(arena_id)},
-            )
-        ).mappings().all()
+        async with session.begin_nested():
+            rows = (await session.execute(text(_RATING_BY_ARENA_SQL), params)).mappings().all()
+        _rating_by_arena_ok = True
+        return rows
+    except Exception as exc:
+        if not _missing_ice_going_arena_id_column(exc):
+            logger.exception("ice rating read failed arena_id=%s", params.get("aid"))
+            return None
+    try:
+        return (await session.execute(text(_RATING_BY_SESSION_SQL), params)).mappings().all()
     except Exception:
-        logger.exception("ice rating read failed arena_id=%s", arena_id)
-        try:
-            await session.rollback()
-        except Exception:
-            logger.exception("ice rating rollback failed arena_id=%s", arena_id)
+        logger.exception("ice rating read failed arena_id=%s", params.get("aid"))
+        return None
+
+
+async def public_ice_rating(session: AsyncSession, arena_id: int, *, now: datetime | None = None) -> dict[str, Any] | None:
+    """Оценки этого катка. Без information_schema: denorm arena_id после 0339, иначе join по сеансу."""
+    rows = await _fetch_ice_ratings(session, {"aid": int(arena_id)})
+    if rows is None:
         return None
     return ratings_view(rows, now=now or datetime.now(timezone.utc))

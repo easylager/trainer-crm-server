@@ -235,6 +235,16 @@ BOOK_AVAILABLE_SLOT_PREFIX = "book_available_slot:"
 _feedback_state: dict[int, dict] = {}
 
 
+def blocks_ice_rink_review_capture(telegram_id: int) -> bool:
+    """Свободный текст сейчас ждёт бронь, заявку или отзыв о тренере — не перехватываем."""
+    return (
+        telegram_id in _booking_state
+        or telegram_id in _feedback_state
+        or telegram_id in _request_state
+        or telegram_id in _request_edit_state
+    )
+
+
 def _parse_client_start(payload: str) -> tuple[int, int | None, int] | None:
     """Parse client_<city_id>_<service_id_or_0>_<trainer_id>. Returns (city_id, service_id|None, trainer_id) or None."""
     if not payload or not payload.startswith(CLIENT_START_PREFIX):

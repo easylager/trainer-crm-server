@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from aiogram import F, Router
 from aiogram.dispatcher.event.bases import SkipHandler
 from aiogram.exceptions import TelegramBadRequest
-from aiogram.types import CallbackQuery, Message
+from aiogram.types import CallbackQuery, ForceReply, Message
 
 from src.application.ice_going_ask import (
     LOAD_CALM,
@@ -27,12 +27,18 @@ from src.application.ice_going_ask import (
     load_keyboard,
     load_text,
     missed_text,
+    note_keyboard,
+    note_prompt_text,
+    note_rejected_text,
     note_saved_text,
+    load_ask_for_telegram,
     parse_callback,
+    mark_note_prompt,
     save_note,
     score_thanks_text,
     when_line,
 )
+from src.bot.handlers.client_handlers import blocks_ice_rink_review_capture
 from src.infrastructure.db import async_session_factory
 
 logger = logging.getLogger(__name__)
@@ -87,6 +93,24 @@ async def on_going_ask(query: CallbackQuery) -> None:
     now = datetime.now(timezone.utc)
     await _ack(query)
     try:
+        if action == "w":
+            async with async_session_factory() as session:
+                row = await load_ask_for_telegram(session, ask_id, tid)
+                if row is None or row["status"] != STATUS_NOTE:
+                    return
+            msg = query.message
+            chat_id = getattr(getattr(msg, "chat", None), "id", None) or tid
+            sent = await query.bot.send_message(
+                chat_id=int(chat_id),
+                text=note_prompt_text(),
+                reply_markup=ForceReply(force_reply=True, selective=True),
+                disable_web_page_preview=True,
+            )
+            mid = getattr(sent, "message_id", None)
+            async with async_session_factory() as session:
+                await mark_note_prompt(session, ask_id, tid, message_id=int(mid) if mid else None)
+            return
+
         async with async_session_factory() as session:
             if action in ("y", "n"):
                 row = await answer_went(session, ask_id, tid, went=action == "y", now=now)
@@ -114,10 +138,12 @@ async def on_going_ask(query: CallbackQuery) -> None:
             await _edit(query, ice_text(), ice_keyboard(ask_id))
             return
         if row["status"] == STATUS_NOTE:
-            await _edit(
-                query,
-                score_thanks_text(place=place, score=int(row.get("ice_score") or 0)),
-            )
+            thanks = score_thanks_text(place=place, score=int(row.get("ice_score") or 0))
+            await _edit(query, thanks, note_keyboard(ask_id))
+            msg = query.message
+            mid = getattr(msg, "message_id", None)
+            async with async_session_factory() as session:
+                await mark_note_prompt(session, ask_id, tid, message_id=int(mid) if mid else None)
     except Exception:
         logger.exception("ice_going_ask callback failed ask_id=%s action=%s", ask_id, action)
 
@@ -127,20 +153,28 @@ async def on_ice_note(message: Message) -> None:
     body = message.text or ""
     if body.startswith("/") or message.from_user is None:
         raise SkipHandler()
+    tid = int(message.from_user.id)
+    if blocks_ice_rink_review_capture(tid):
+        raise SkipHandler()
+    reply_id = getattr(getattr(message, "reply_to_message", None), "message_id", None)
     try:
         async with async_session_factory() as session:
-            place = await save_note(
+            outcome = await save_note(
                 session,
                 int(message.from_user.id),
                 body,
                 now=datetime.now(timezone.utc),
+                reply_to_message_id=int(reply_id) if reply_id is not None else None,
             )
     except Exception:
         logger.exception("ice_going_ask note failed")
         raise SkipHandler() from None
-    if not place:
+    if outcome.kind == "skip":
         raise SkipHandler()
     try:
-        await message.answer(note_saved_text(place))
+        if outcome.kind == "ok":
+            await message.answer(note_saved_text(outcome.place))
+        elif outcome.kind == "reject":
+            await message.answer(note_rejected_text())
     except TelegramBadRequest:
         pass
