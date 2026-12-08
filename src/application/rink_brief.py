@@ -8,7 +8,7 @@
 - каждое число — из сеансов; нет данных — нет фразы;
 - дни недели называем, только если сеансы опубликованы на всю неделю вперёд и про
   сегодняшний день недели что-то известно (уже начавшиеся сеансы в окно не попадают);
-  иначе строку не показываем — длительность и «с 11:00 до 21:15» дублируют сетку;
+  иначе — только длительность и время начала;
 - штамп ставим только на свежие данные: с сайта катка — не старше 48 ч и не «stale»,
   ручное расписание — правка не старше 3 дней.
 """
@@ -216,13 +216,14 @@ def _partial_line(slots: Sequence[_Slot], *, today: date) -> str:
 
 
 def schedule_line(rows: Sequence[Mapping[str, Any]], *, today: date) -> str | None:
-    """Сводка сетки для SEO. ``None``, если неделя неполная или фраза неинформативна."""
+    """«Каждый день 13 сеансов по 45 минут — каждый час с 10:15 до 22:15.» или ``None``."""
     slots = _slots(rows, today=today)
     if not slots:
         return None
-    line = _weekly_line(slots, today=today)
-    if line and len(line) <= BRIEF_MAX:
-        return line
+    for build in (_weekly_line, _partial_line):
+        line = build(slots, today=today)
+        if line and len(line) <= BRIEF_MAX:
+            return line
     return None
 
 

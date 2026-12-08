@@ -1162,7 +1162,11 @@ def _share_asset_version() -> str:
     import hashlib
 
     digest = hashlib.sha256()
-    for rel in ("static/share/place-share.css", "static/share/place-share.js"):
+    for rel in (
+        "static/share/place-share.css",
+        "static/share/place-share.js",
+        "static/share/place-going-model.js",
+    ):
         path = _REPO_ROOT / rel
         digest.update(rel.encode())
         try:
@@ -1287,6 +1291,7 @@ def _place_share_scripts_html(
         f'<script defer src="/webapp/public-display-model.js?v={_esc(wv)}"></script>\n'
         f'<script defer src="/webapp/arena-card-model.js?v={_esc(wv)}"></script>\n'
         f'<script defer src="/webapp/mini-app-share-sheet.js?v={_esc(wv)}"></script>\n'
+        f'<script defer src="/static/share/place-going-model.js?v={_esc(pv)}"></script>\n'
         f'<script defer src="/static/share/place-share.js?v={_esc(pv)}"></script>'
     )
 
@@ -2853,15 +2858,19 @@ def _going_check_svg() -> str:
     )
 
 
+def _going_ticket_href(session_id: int, action: str) -> str:
+    """Клик выпускает токен и уводит в чат бота. Сама ссылка ещё без токена — его нельзя кэшировать в HTML."""
+    return f"/api/public/going-tickets/open?session_id={int(session_id)}&action={action}"
+
+
 def _plan_going(view: Mapping[str, Any]) -> str:
     """Строка «Я иду» в билете сеанса. Три состояния рисует ``place-share.js``.
 
-    На сайте нет initData, поэтому «Я иду» и «Передумал» — вход в бота
-    ``/start go_<сеанс>`` и ``/start ungo_<сеанс>``.
+    На сайте нет initData. «Я иду» и «Передумал» открывают чат бота
+    ``/start go_<сеанс>_<токен>`` и ``/start ungo_<сеанс>_<токен>``.
+    «Ты идёшь» — только после того, как бот подтвердил токен.
     """
     from src.application.empty_state_telemetry import GOAL_TELEGRAM_CTA, SURFACE_PLACE, track_attrs
-    from src.application.place_links import going_start_param, public_telegram_cta_url, ungoing_start_param
-    from src.shared.config import Settings
 
     card = view.get("card")
     if not isinstance(card, Mapping) or not card.get("id") or not _skating(card):
@@ -2869,17 +2878,8 @@ def _plan_going(view: Mapping[str, Any]) -> str:
     session_id = _plan_session_id(view)
     if session_id is None:
         return ""
-    base = Settings().webapp_base_url or ""
-    cta_kwargs = {
-        "surface": "place_page",
-        "city_id": int(card.get("city_id") or 0) or None,
-        "arena_id": int(card["id"]),
-        "session_id": session_id,
-    }
-    url = public_telegram_cta_url(base, start_param=going_start_param(session_id), **cta_kwargs)
-    if not url:
-        return ""
-    undo = public_telegram_cta_url(base, start_param=ungoing_start_param(session_id), **cta_kwargs) or ""
+    url = _going_ticket_href(session_id, "go")
+    undo = _going_ticket_href(session_id, "ungo")
     track = track_attrs(
         GOAL_TELEGRAM_CTA, surface=SURFACE_PLACE, action="going", arena_id=int(card["id"])
     )
@@ -2894,12 +2894,12 @@ def _plan_going(view: Mapping[str, Any]) -> str:
         f"</div>"
         f'<div class="b-plan__go-wait">'
         f"<b>Нажми «Старт» в боте, чтобы отметка засчиталась</b>"
-        f'<small>Не открылся? <a class="b-plan__go-retry" href="{_esc(url)}">Открыть ещё раз</a></small>'
+        f'<small>Не открылся? <a class="b-plan__go-retry" href="{_esc(url)}" rel="nofollow">Открыть ещё раз</a></small>'
         f"</div>"
         f'<div class="b-plan__go-done">'
         f'<b class="b-plan__go-you">{_going_check_svg()}Ты идёшь</b>'
         f'<small><span class="b-plan__go-others"></span>'
-        f'<button type="button" class="b-plan__go-undo" data-href="{_esc(undo)}">Передумал</button>'
+        f'<a class="b-plan__go-undo" href="{_esc(undo)}" rel="nofollow">Передумал</a>'
         f"</small></div>"
         f"</div></div>"
         f'<div class="b-plan__go-actions">'

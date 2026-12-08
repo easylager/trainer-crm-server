@@ -1040,10 +1040,13 @@ async def test_partial_week_offers_schedule_watch_under_the_days(app_use_test_db
     assert "b-watch__arrow" in schedule and "b-watch__tg" in schedule
     assert f"start=watch_{place['arena_id']}" in schedule
     plan = resp.text.split('id="plan"', 1)[1].split("</section>", 1)[0]
-    assert "Я иду" in plan and "b-plan__go" in plan and "start=go_" in plan
+    assert "Я иду" in plan and "b-plan__go" in plan
     assert "Отметка через бота Glide в Telegram" in plan
     assert "Ждём Telegram" in plan and "Позвать своих" in plan and "Передумал" in plan
-    assert "start=ungo_" in plan
+    assert "going-tickets/open" in plan and "action=go" in plan and "action=ungo" in plan
+    assert plan.count('rel="nofollow"') >= 3
+    hrefs = re.findall(r'href="([^"]*going-tickets/open[^"]*)"', plan)
+    assert hrefs and all("k=" not in href for href in hrefs)
     assert schedule.index('class="b-sched"') < schedule.index('class="b-tickets"') < schedule.index('class="b-watch"')
     assert "Позвать" in resp.text
 
@@ -1182,7 +1185,9 @@ async def test_minsk_rink_answer_line_and_manual_stamp_from_db(app_use_test_db, 
     )
     sched = html.split('id="schedule"', 1)[1].split("</section>", 1)[0]
     assert not sched.startswith(" data-nosnippet")
-    assert "b-brief" not in sched
+    line = re.search(r'<p class="b-brief">([^<]+)</p>', sched)
+    assert line and "19:00" in line.group(1)
+    assert not re.search(r"сегодня|завтра|\d{1,2}\.\d{2}", line.group(1))
     # Ручное расписание (без парсера), правка только что — штамп без ссылки на сайт.
     assert re.search(r'<div class="b-proof" data-nosnippet>.*?Проверено \d{2}\.\d{2}</span></div>', sched)
     assert "<div data-glide-session-list-root data-nosnippet>" in sched

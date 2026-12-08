@@ -686,6 +686,7 @@ a.b-watch .b-watch__tg {
   color: var(--g-on-dark-accent) !important; font-weight: 700;
   text-decoration: underline; text-underline-offset: 2px;
 }
+a.b-plan__go-undo,
 button.b-plan__go-undo {
   appearance: none; -webkit-appearance: none; margin: 0; padding: 0; border: 0; background: none;
   font: inherit; font-weight: 700; color: var(--g-on-dark-accent); cursor: pointer;

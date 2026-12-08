@@ -34,6 +34,7 @@ from src.api.routes import (
 )
 from src.api.routes.org_webapp import router as org_webapp_router
 from src.api.routes.public_arenas import router as public_arenas_router
+from src.api.routes.public_going_tickets import router as public_going_tickets_router
 from src.api.routes.public_place_suggestions import router as public_place_suggestions_router
 from src.api.routes.winter import public_router as winter_public_router
 from src.api.routes.winter_pages import router as winter_pages_router
@@ -2830,6 +2831,19 @@ def share_place_share_js(request: Request):
     )
 
 
+@app.get("/static/share/place-going-model.js")
+def share_place_going_model_js(request: Request):
+    """Состояния «Я иду»: ожидание и подтверждение отметки."""
+    path = Path(__file__).resolve().parent.parent.parent / "static" / "share" / "place-going-model.js"
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="JS file not found")
+    return FileResponse(
+        path,
+        media_type="application/javascript",
+        headers=_webapp_versioned_asset_cache_headers(request),
+    )
+
+
 @app.get("/static/share/catalog-list-share.css")
 def share_catalog_list_share_css(request: Request):
     """TASK-253: «Позвать» на плитках списка и хаба."""
@@ -3206,6 +3220,7 @@ async def health():
 
 app.include_router(public_router)
 app.include_router(public_arenas_router)
+app.include_router(public_going_tickets_router)
 app.include_router(public_place_suggestions_router)
 app.include_router(winter_public_router)
 app.include_router(winter_pages_router)
