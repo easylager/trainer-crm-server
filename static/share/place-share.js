@@ -210,32 +210,140 @@
   }
 
   var goingCounts = null;
+  var GOING_STORE_KEY = 'glide_place_going_v1';
 
-  function goingCopy(n) {
+  function readGoingStore() {
+    try {
+      var raw = sessionStorage.getItem(GOING_STORE_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function writeGoingStore(obj) {
+    try {
+      if (!obj) sessionStorage.removeItem(GOING_STORE_KEY);
+      else sessionStorage.setItem(GOING_STORE_KEY, JSON.stringify(obj));
+    } catch (e) {
+      /* */
+    }
+  }
+
+  function patchGoingHref(el, sessionId) {
+    if (!el) return;
+    var href = el.getAttribute('href') || '';
+    if (!href) return;
+    el.setAttribute(
+      'href',
+      href.replace(/go_\d+/, 'go_' + sessionId).replace(/([?&]s=)\d+/, '$1' + sessionId)
+    );
+  }
+
+  var GOING_INVITE_LABEL = 'Позови своих, вместе веселее';
+
+  function goingCopy(n, state) {
+    if (state === 'done') {
+      var total = Math.max(0, Number(n) || 0);
+      var others = Math.max(0, total - 1);
+      var head = others > 0 ? 'Ты идёшь · ещё ' + others + ' из Glide' : 'Ты идёшь';
+      return [head, GOING_INVITE_LABEL];
+    }
     if (!n) return ['Пока никто из Glide', 'Будь первым на этом сеансе'];
     return ['Уже ' + n + ' из Glide', 'Отметься, если идёшь'];
+  }
+
+  function goingStateFor(sessionId) {
+    var stored = readGoingStore();
+    if (!stored || String(stored.sid) !== String(sessionId)) return 'idle';
+    if (stored.phase === 'done' || stored.phase === 'pending') return 'done';
+    return 'idle';
+  }
+
+  function syncGoingHidden(row, state) {
+    if (!row) return;
+    state = state || row.getAttribute('data-state') || 'idle';
+    var link = row.querySelector('.b-plan__go-link');
+    var hint = row.querySelector('.b-plan__go-hint');
+    var pending = row.querySelector('.b-plan__go-pending');
+    var fallback = row.querySelector('.b-plan__go-fallback');
+    var sub = row.querySelector('.b-plan__go-sub');
+    var inviteLeft = row.querySelector('.b-plan__go-invite-left');
+    var actions = row.querySelector('.b-plan__go-actions');
+    if (link) link.hidden = state !== 'idle';
+    if (hint) hint.hidden = state !== 'idle';
+    if (pending) pending.hidden = state !== 'pending';
+    if (fallback) fallback.hidden = state !== 'pending';
+    if (sub) sub.hidden = state === 'done';
+    if (inviteLeft) inviteLeft.hidden = state !== 'done';
+    if (actions) actions.hidden = state === 'done';
+  }
+
+  function setGoingRowState(row, state) {
+    if (!row) return;
+    state = state || 'idle';
+    row.setAttribute('data-state', state);
+    syncGoingHidden(row, state);
   }
 
   function applyGoing(plan, sessionId) {
     var row = plan.querySelector('.b-plan__go');
     if (!row) return;
-    var link = row.querySelector('a');
-    if (link) {
-      var href = link.getAttribute('href') || '';
-      link.setAttribute(
-        'href',
-        href.replace(/go_\d+/, 'go_' + sessionId).replace(/([?&]s=)\d+/, '$1' + sessionId)
-      );
+    var sid = String(sessionId);
+    row.setAttribute('data-session-id', sid);
+    var link = row.querySelector('.b-plan__go-link');
+    var fallback = row.querySelector('.b-plan__go-fallback a');
+    patchGoingHref(link, sid);
+    patchGoingHref(fallback, sid);
+    var state = goingStateFor(sid);
+    setGoingRowState(row, state);
+    var n = goingCounts ? Number((goingCounts[sid] || {}).count) || 0 : 0;
+    var stored = readGoingStore();
+    if (state === 'pending' && stored && stored.countAt != null && n > Number(stored.countAt)) {
+      state = 'done';
+      writeGoingStore({ sid: sid, phase: 'done', countAt: n });
+      setGoingRowState(row, 'done');
     }
-    var n = goingCounts ? Number((goingCounts[String(sessionId)] || {}).count) || 0 : 0;
-    var pair = goingCopy(n);
-    var who = row.querySelector('b');
-    var sub = row.querySelector('small');
+    var pair = goingCopy(n, state === 'done' ? 'done' : 'idle');
+    var who = row.querySelector('.b-plan__go-copy b');
+    var sub = row.querySelector('.b-plan__go-sub');
+    var inviteLeft = row.querySelector('.b-plan__go-invite-left');
     if (who) who.textContent = pair[0];
-    if (sub) sub.textContent = pair[1];
+    if (sub && state !== 'done') sub.textContent = pair[1];
+    if (inviteLeft) inviteLeft.textContent = GOING_INVITE_LABEL;
+  }
+
+  function bindGoing(plan) {
+    var row = plan.querySelector('.b-plan__go');
+    if (!row || row.getAttribute('data-going-bound') === '1') return;
+    row.setAttribute('data-going-bound', '1');
+    var link = row.querySelector('.b-plan__go-link');
+    if (link) {
+      link.addEventListener('click', function (event) {
+        var sid = row.getAttribute('data-session-id');
+        if (!sid) return;
+        var n = goingCounts ? Number((goingCounts[String(sid)] || {}).count) || 0 : 0;
+        writeGoingStore({ sid: String(sid), phase: 'pending', countAt: n });
+        var href = link.getAttribute('href');
+        event.preventDefault();
+        try {
+          window.location.assign(href);
+        } catch (e) {
+          window.open(href, '_blank', 'noopener');
+        }
+      });
+    }
+    var inviteLeft = row.querySelector('.b-plan__go-invite-left');
+    if (inviteLeft) {
+      inviteLeft.addEventListener('click', function (event) {
+        event.preventDefault();
+        openShare();
+      });
+    }
   }
 
   function paintGoing(plan, sessionId) {
+    bindGoing(plan);
     applyGoing(plan, sessionId);
     if (goingCounts || !boot.ref) return;
     fetch('/api/public/arenas/' + encodeURIComponent(String(boot.ref)) + '/going', { cache: 'no-store' })
@@ -246,6 +354,15 @@
       })
       .catch(function () { goingCounts = {}; });
   }
+
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState !== 'visible') return;
+    var stored = readGoingStore();
+    if (!stored || stored.phase !== 'pending') return;
+    writeGoingStore({ sid: String(stored.sid), phase: 'done', countAt: stored.countAt });
+    var plan = document.querySelector('#plan .b-plan');
+    if (plan) applyGoing(plan, stored.sid);
+  });
 
   /* Слово к черточкам на квадрате: здесь человек и узнаёт, что они значат. Тексты — как в
      src/application/session_load.py LOAD_PLAN_LINES. */

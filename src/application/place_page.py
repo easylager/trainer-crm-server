@@ -2774,9 +2774,6 @@ def _b_plan(view: Mapping[str, Any], *, invite: bool) -> str:
         kind_text = " · ".join(x for x in (session_kind_label(focus), session_hall(focus)) if x)
         price_parts, note = slot_plan_prices(focus)
         time_text = f"{start}–{end}" if end else start
-    place_name = format_public_name(str(card.get("name") or ""))
-    address = format_place_address(str(card.get("address") or ""), city=_city(card))
-    where = " · ".join(x for x in (place_name, address) if x)
 
     def span(cls: str, text: str) -> str:
         hidden = "" if text else " hidden"
@@ -2793,8 +2790,8 @@ def _b_plan(view: Mapping[str, Any], *, invite: bool) -> str:
     )
     status_on = bool(soon or load_on)
     status = f'<p class="b-plan__status"{"" if status_on else " hidden"}>{span("soon", soon)}{load}</p>'
-    foot_bits = _plan_going(view) + (f'<span class="b-plan__where">{_esc(where)}</span>' if where else "")
-    foot = f'<footer class="b-plan__foot">{foot_bits}</footer>' if foot_bits else ""
+    foot_going = _plan_going(view)
+    foot = f'<footer class="b-plan__foot">{foot_going}</footer>' if foot_going else ""
     section_hidden = " hidden" if focus is None else ""
     return (
         f'<section class="b-sec" id="plan"{section_hidden}><div class="b-plan">'
@@ -2828,11 +2825,21 @@ def _plan_session_id(view: Mapping[str, Any]) -> int | None:
     return None
 
 
+def _telegram_go_icon_svg() -> str:
+    return (
+        '<svg class="b-icon b-icon--fill" width="16" height="16" viewBox="0 0 24 24" '
+        'aria-hidden="true" focusable="false">'
+        '<path fill="currentColor" d="M21.5 4.3 2.7 11.5c-1.3.5-1.3 1.2-.2 1.5l4.8 1.5 1.9 5.7c.2.7.1.9.8.9.5 0 '
+        ".7-.2 1-.5l2.3-2.2 4.8 3.5c.9.5 1.5.2 1.7-.8l3.1-14.6c.3-1.2-.5-1.8-1.4-1.4zM8.8 14.6l9.4-5.9c.5-.3.9-.1.5.2"
+        'l-7.8 7-.3 3.2-1.8-4.5z"/></svg>'
+    )
+
+
 def _plan_going(view: Mapping[str, Any]) -> str:
     """Строка «Я иду» в билете сеанса. Та же связка, что в приложении: кто идёт и кнопка.
 
     На сайте человек ещё не в боте, поэтому кнопка — вход ``/start go_<сеанс>``, как колокольчик.
-    Счётчик подставляет place-share.js из публичного списка отметок.
+    Счётчик и состояние «уже отметился» — ``place-share.js``.
     """
     from src.application.empty_state_telemetry import GOAL_TELEGRAM_CTA, SURFACE_PLACE, track_attrs
     from src.application.place_links import going_start_param, public_telegram_cta_url
@@ -2857,10 +2864,18 @@ def _plan_going(view: Mapping[str, Any]) -> str:
     track = track_attrs(
         GOAL_TELEGRAM_CTA, surface=SURFACE_PLACE, action="going", arena_id=int(card["id"])
     )
+    tg = _telegram_go_icon_svg()
     return (
-        f'<div class="b-plan__go"><div><b>Пока никто из Glide</b>'
-        f"<small>Будь первым на этом сеансе</small></div>"
-        f'<a class="b-buypill" href="{_esc(url)}" rel="nofollow" {track}>Я иду</a></div>'
+        f'<div class="b-plan__go" data-state="idle" data-session-id="{int(session_id)}">'
+        f'<div class="b-plan__go-copy"><b>Пока никто из Glide</b>'
+        f'<small class="b-plan__go-sub">Будь первым на этом сеансе</small>'
+        f'<a href="#plan" class="b-plan__go-invite-left" hidden>'
+        f"Позови своих, вместе веселее</a></div>"
+        f'<div class="b-plan__go-actions">'
+        f'<a class="b-buypill b-plan__go-link" href="{_esc(url)}" rel="nofollow" {track}>'
+        f"{tg}<span>Я иду</span></a>"
+        f'<small class="b-plan__go-hint">Отметим в Telegram</small>'
+        f"</div></div>"
     )
 
 

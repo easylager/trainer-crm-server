@@ -432,11 +432,9 @@ async def test_place_page_style_b_about_focus_and_day_fragments(app_use_test_db,
     assert resp.status_code == 200, resp.text
     html = resp.text
     assert blurb in html
-    where = re.search(r'<span class="b-plan__where">([^<]+)</span>', html)
-    assert where, "b-plan__where missing"
-    where_text = where.group(1)
-    assert place["name"] in where_text
-    assert "пр. Независимости, 25" in where_text
+    plan = html.split('id="plan"', 1)[1].split("</section>", 1)[0]
+    assert "b-plan__where" not in plan
+    assert "пр. Независимости, 25" in html
     assert re.search(
         r'<a class="b-day[^"]*" id="d-\d{4}-\d{2}-\d{2}" href="#d-\d{4}-\d{2}-\d{2}"[^>]*>'
         r".*?</a>\s*<div class=\"b-daypane\">",
@@ -1043,6 +1041,7 @@ async def test_partial_week_offers_schedule_watch_under_the_days(app_use_test_db
     assert f"start=watch_{place['arena_id']}" in schedule
     plan = resp.text.split('id="plan"', 1)[1].split("</section>", 1)[0]
     assert "Я иду" in plan and "b-plan__go" in plan and "start=go_" in plan
+    assert "Отметим в Telegram" in plan
     assert schedule.index('class="b-sched"') < schedule.index('class="b-tickets"') < schedule.index('class="b-watch"')
     assert "Позвать" in resp.text
 

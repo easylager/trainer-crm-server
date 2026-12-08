@@ -113,3 +113,27 @@ html.js .b-ticket--picked:focus-visible {
   .place-share-dock__row.has-invite .b-tgbtn { width: 52px; padding: 0; }
   .place-share-dock__row.has-invite .b-tgbtn__short { display: none; }
 }
+
+/* «Я иду» в билете: одна кнопка на состояние. Грузится после style-b, чтобы перебить .b-buypill. */
+.b-plan__go-actions [hidden] { display: none !important; }
+.b-plan__go .b-plan__go-link,
+.b-plan__go .b-plan__go-hint,
+.b-plan__go .b-plan__go-pending,
+.b-plan__go .b-plan__go-fallback { display: none !important; }
+.b-plan__go[data-state="done"] .b-plan__go-actions { display: none !important; }
+.b-plan__go[data-state="done"] .b-plan__go-invite-left {
+  display: block !important;
+  appearance: none !important;
+  -webkit-appearance: none !important;
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  color: var(--g-on-dark-muted) !important;
+  padding: 0 !important;
+  min-height: 0 !important;
+  border-radius: 0 !important;
+}
+.b-plan__go[data-state="idle"] .b-plan__go-link { display: inline-flex !important; }
+.b-plan__go[data-state="idle"] .b-plan__go-hint { display: block !important; }
+.b-plan__go[data-state="pending"] .b-plan__go-pending { display: inline-flex !important; }
+.b-plan__go[data-state="pending"] .b-plan__go-fallback { display: block !important; }
