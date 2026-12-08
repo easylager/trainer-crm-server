@@ -200,3 +200,29 @@ async def test_site_going_link_opens_bot_chat_and_marks_the_session(app_use_test
         )
     ).first()
     assert marked is not None
+
+    from src.application.ice_going_bot_start import unmark_going_from_bot_start
+
+    cleared = await unmark_going_from_bot_start(
+        db_session,
+        telegram_id=tid,
+        ice_session_id=sid,
+        webapp_base_url="https://glide.by",
+        telegram_username="skater",
+    )
+    assert cleared is not None
+    assert cleared["text"] == "Снял отметку."
+    assert cleared["url"] is None
+    still = (
+        await db_session.execute(
+            text(
+                """
+                SELECT 1 FROM ice_session_goings g
+                JOIN clients c ON c.id = g.client_id
+                WHERE g.ice_session_id = :sid AND c.telegram_id = :tid
+                """
+            ),
+            {"sid": sid, "tid": tid},
+        )
+    ).first()
+    assert still is None

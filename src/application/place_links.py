@@ -213,6 +213,22 @@ def parse_going_start_param(value: str | None) -> int | None:
     return int(match.group(1))
 
 
+# «Передумал» с сайта: ``/start ungo_<ice_session_id>``. Бот снимает ту же отметку.
+UNGOING_START_PREFIX = "ungo_"
+_UNGOING_START_RE = re.compile(r"^ungo_(\d{1,9})$")
+
+
+def ungoing_start_param(session_id: int) -> str:
+    return f"{UNGOING_START_PREFIX}{int(session_id)}"
+
+
+def parse_ungoing_start_param(value: str | None) -> int | None:
+    match = _UNGOING_START_RE.match((value or "").strip())
+    if not match or int(match.group(1)) <= 0:
+        return None
+    return int(match.group(1))
+
+
 # Колокольчик сайта: ``follow_arena_<id>`` открывает мини-апп, оформляет подписку на каток и просит
 # разрешение писать. Отдельный от ``arena_<id>`` токен: у шеринга и прочих ссылок поведения нет.
 FOLLOW_START_PREFIX = "follow_arena_"

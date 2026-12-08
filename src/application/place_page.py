@@ -2835,14 +2835,32 @@ def _telegram_go_icon_svg() -> str:
     )
 
 
-def _plan_going(view: Mapping[str, Any]) -> str:
-    """Строка «Я иду» в билете сеанса. Та же связка, что в приложении: кто идёт и кнопка.
+def _share_go_icon_svg() -> str:
+    return (
+        '<svg class="b-icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false">'
+        '<path fill="currentColor" d="M13 5.2V15h-2V5.2L7.8 8.4 6.4 7 12 1.4 17.6 7 16.2 8.4 13 5.2z'
+        'M5 11v8h14v-8h2v10H3V11h2z"/></svg>'
+    )
 
-    На сайте человек ещё не в боте, поэтому кнопка — вход ``/start go_<сеанс>``, как колокольчик.
-    Счётчик и состояние «уже отметился» — ``place-share.js``.
+
+def _going_check_svg() -> str:
+    return (
+        '<svg class="b-plan__go-check" width="22" height="22" viewBox="0 0 22 22" '
+        'aria-hidden="true" focusable="false">'
+        '<circle cx="11" cy="11" r="11" fill="#3dbe7a"/>'
+        '<path fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" '
+        'd="M6.2 11.3 9.3 14.4 15.8 7.8"/></svg>'
+    )
+
+
+def _plan_going(view: Mapping[str, Any]) -> str:
+    """Строка «Я иду» в билете сеанса. Три состояния рисует ``place-share.js``.
+
+    На сайте нет initData, поэтому «Я иду» и «Передумал» — вход в бота
+    ``/start go_<сеанс>`` и ``/start ungo_<сеанс>``.
     """
     from src.application.empty_state_telemetry import GOAL_TELEGRAM_CTA, SURFACE_PLACE, track_attrs
-    from src.application.place_links import going_start_param, public_telegram_cta_url
+    from src.application.place_links import going_start_param, public_telegram_cta_url, ungoing_start_param
     from src.shared.config import Settings
 
     card = view.get("card")
@@ -2851,30 +2869,46 @@ def _plan_going(view: Mapping[str, Any]) -> str:
     session_id = _plan_session_id(view)
     if session_id is None:
         return ""
-    url = public_telegram_cta_url(
-        Settings().webapp_base_url or "",
-        start_param=going_start_param(session_id),
-        surface="place_page",
-        city_id=int(card.get("city_id") or 0) or None,
-        arena_id=int(card["id"]),
-        session_id=session_id,
-    )
+    base = Settings().webapp_base_url or ""
+    cta_kwargs = {
+        "surface": "place_page",
+        "city_id": int(card.get("city_id") or 0) or None,
+        "arena_id": int(card["id"]),
+        "session_id": session_id,
+    }
+    url = public_telegram_cta_url(base, start_param=going_start_param(session_id), **cta_kwargs)
     if not url:
         return ""
+    undo = public_telegram_cta_url(base, start_param=ungoing_start_param(session_id), **cta_kwargs) or ""
     track = track_attrs(
         GOAL_TELEGRAM_CTA, surface=SURFACE_PLACE, action="going", arena_id=int(card["id"])
     )
-    tg = _telegram_go_icon_svg()
     return (
         f'<div class="b-plan__go" data-state="idle" data-session-id="{int(session_id)}">'
-        f'<div class="b-plan__go-copy"><b>Пока никто из Glide</b>'
-        f'<small class="b-plan__go-sub">Будь первым на этом сеансе</small>'
-        f'<a href="#plan" class="b-plan__go-invite-left" hidden>'
-        f"Позови своих, вместе веселее</a></div>"
+        f'<div class="b-plan__go-main">'
+        f'<span class="b-plan__go-faces" data-faces="0" aria-hidden="true"><i></i><i></i><i></i></span>'
+        f'<div class="b-plan__go-copy">'
+        f'<div class="b-plan__go-idle">'
+        f'<b class="b-plan__go-title">Пока никто не идёт</b>'
+        f"<small>Отметка через бота Glide в Telegram, займёт пару секунд</small>"
+        f"</div>"
+        f'<div class="b-plan__go-wait">'
+        f"<b>Нажми «Старт» в боте, чтобы отметка засчиталась</b>"
+        f'<small>Не открылся? <a class="b-plan__go-retry" href="{_esc(url)}">Открыть ещё раз</a></small>'
+        f"</div>"
+        f'<div class="b-plan__go-done">'
+        f'<b class="b-plan__go-you">{_going_check_svg()}Ты идёшь</b>'
+        f'<small><span class="b-plan__go-others"></span>'
+        f'<button type="button" class="b-plan__go-undo" data-href="{_esc(undo)}">Передумал</button>'
+        f"</small></div>"
+        f"</div></div>"
         f'<div class="b-plan__go-actions">'
         f'<a class="b-buypill b-plan__go-link" href="{_esc(url)}" rel="nofollow" {track}>'
-        f"{tg}<span>Я иду</span></a>"
-        f'<small class="b-plan__go-hint">Отметим в Telegram</small>'
+        f"{_telegram_go_icon_svg()}<span>Я иду</span></a>"
+        f'<span class="b-buypill b-buypill--outline b-plan__go-pending" role="status">'
+        f'<i class="b-plan__go-spin" aria-hidden="true"></i><span>Ждём Telegram</span></span>'
+        f'<button type="button" class="b-buypill b-plan__go-invite">'
+        f"{_share_go_icon_svg()}<span>Позвать своих</span></button>"
         f"</div></div>"
     )
 

@@ -1041,7 +1041,9 @@ async def test_partial_week_offers_schedule_watch_under_the_days(app_use_test_db
     assert f"start=watch_{place['arena_id']}" in schedule
     plan = resp.text.split('id="plan"', 1)[1].split("</section>", 1)[0]
     assert "Я иду" in plan and "b-plan__go" in plan and "start=go_" in plan
-    assert "Отметим в Telegram" in plan
+    assert "Отметка через бота Glide в Telegram" in plan
+    assert "Ждём Telegram" in plan and "Позвать своих" in plan and "Передумал" in plan
+    assert "start=ungo_" in plan
     assert schedule.index('class="b-sched"') < schedule.index('class="b-tickets"') < schedule.index('class="b-watch"')
     assert "Позвать" in resp.text
 

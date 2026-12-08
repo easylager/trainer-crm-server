@@ -232,58 +232,46 @@
 
   function patchGoingHref(el, sessionId) {
     if (!el) return;
-    var href = el.getAttribute('href') || '';
+    var attr = el.hasAttribute('href') ? 'href' : 'data-href';
+    var href = el.getAttribute(attr) || '';
     if (!href) return;
     el.setAttribute(
-      'href',
+      attr,
       href.replace(/go_\d+/, 'go_' + sessionId).replace(/([?&]s=)\d+/, '$1' + sessionId)
     );
   }
 
-  var GOING_INVITE_LABEL = 'Позови своих, вместе веселее';
+  function peopleWord(n) {
+    var n10 = n % 10;
+    var n100 = n % 100;
+    if (n10 === 1 && n100 !== 11) return 'человек';
+    if (n10 >= 2 && n10 <= 4 && (n100 < 12 || n100 > 14)) return 'человека';
+    return 'человек';
+  }
 
-  function goingCopy(n, state) {
-    if (state === 'done') {
-      var total = Math.max(0, Number(n) || 0);
-      var others = Math.max(0, total - 1);
-      var head = others > 0 ? 'Ты идёшь · ещё ' + others + ' из Glide' : 'Ты идёшь';
-      return [head, GOING_INVITE_LABEL];
-    }
-    if (!n) return ['Пока никто из Glide', 'Будь первым на этом сеансе'];
-    return ['Уже ' + n + ' из Glide', 'Отметься, если идёшь'];
+  function idleGoingTitle(n) {
+    n = Math.max(0, Number(n) || 0);
+    if (!n) return 'Пока никто не идёт';
+    var verb = (n % 10 === 1 && n % 100 !== 11) ? 'Идёт' : 'Идут';
+    return verb + ' ' + n + ' ' + peopleWord(n);
+  }
+
+  function othersBesideYou(n, stored) {
+    n = Math.max(0, Number(n) || 0);
+    if (stored && stored.countAt != null && n <= Number(stored.countAt)) return n;
+    return Math.max(0, n - 1);
   }
 
   function goingStateFor(sessionId) {
     var stored = readGoingStore();
     if (!stored || String(stored.sid) !== String(sessionId)) return 'idle';
-    if (stored.phase === 'done' || stored.phase === 'pending') return 'done';
+    if (stored.phase === 'pending' || stored.phase === 'done') return stored.phase;
     return 'idle';
-  }
-
-  function syncGoingHidden(row, state) {
-    if (!row) return;
-    state = state || row.getAttribute('data-state') || 'idle';
-    var link = row.querySelector('.b-plan__go-link');
-    var hint = row.querySelector('.b-plan__go-hint');
-    var pending = row.querySelector('.b-plan__go-pending');
-    var fallback = row.querySelector('.b-plan__go-fallback');
-    var sub = row.querySelector('.b-plan__go-sub');
-    var inviteLeft = row.querySelector('.b-plan__go-invite-left');
-    var actions = row.querySelector('.b-plan__go-actions');
-    if (link) link.hidden = state !== 'idle';
-    if (hint) hint.hidden = state !== 'idle';
-    if (pending) pending.hidden = state !== 'pending';
-    if (fallback) fallback.hidden = state !== 'pending';
-    if (sub) sub.hidden = state === 'done';
-    if (inviteLeft) inviteLeft.hidden = state !== 'done';
-    if (actions) actions.hidden = state === 'done';
   }
 
   function setGoingRowState(row, state) {
     if (!row) return;
-    state = state || 'idle';
-    row.setAttribute('data-state', state);
-    syncGoingHidden(row, state);
+    row.setAttribute('data-state', state || 'idle');
   }
 
   function applyGoing(plan, sessionId) {
@@ -291,26 +279,36 @@
     if (!row) return;
     var sid = String(sessionId);
     row.setAttribute('data-session-id', sid);
-    var link = row.querySelector('.b-plan__go-link');
-    var fallback = row.querySelector('.b-plan__go-fallback a');
-    patchGoingHref(link, sid);
-    patchGoingHref(fallback, sid);
+    patchGoingHref(row.querySelector('.b-plan__go-link'), sid);
+    patchGoingHref(row.querySelector('.b-plan__go-retry'), sid);
+    patchGoingHref(row.querySelector('.b-plan__go-undo'), sid);
     var state = goingStateFor(sid);
-    setGoingRowState(row, state);
     var n = goingCounts ? Number((goingCounts[sid] || {}).count) || 0 : 0;
     var stored = readGoingStore();
     if (state === 'pending' && stored && stored.countAt != null && n > Number(stored.countAt)) {
       state = 'done';
-      writeGoingStore({ sid: sid, phase: 'done', countAt: n });
-      setGoingRowState(row, 'done');
+      writeGoingStore({ sid: sid, phase: 'done', countAt: stored.countAt });
+      stored = readGoingStore();
     }
-    var pair = goingCopy(n, state === 'done' ? 'done' : 'idle');
-    var who = row.querySelector('.b-plan__go-copy b');
-    var sub = row.querySelector('.b-plan__go-sub');
-    var inviteLeft = row.querySelector('.b-plan__go-invite-left');
-    if (who) who.textContent = pair[0];
-    if (sub && state !== 'done') sub.textContent = pair[1];
-    if (inviteLeft) inviteLeft.textContent = GOING_INVITE_LABEL;
+    setGoingRowState(row, state);
+    var title = row.querySelector('.b-plan__go-title');
+    if (title) title.textContent = idleGoingTitle(n);
+    var faces = row.querySelector('.b-plan__go-faces');
+    if (faces) faces.setAttribute('data-faces', String(Math.min(3, n)));
+    var others = row.querySelector('.b-plan__go-others');
+    if (others) {
+      var beside = othersBesideYou(n, stored);
+      others.textContent = beside > 0 ? ('С тобой ещё ' + beside + ' ' + peopleWord(beside) + ' · ') : '';
+    }
+  }
+
+  function openGoingHref(href) {
+    if (!href) return;
+    try {
+      window.location.assign(href);
+    } catch (e) {
+      window.open(href, '_blank', 'noopener');
+    }
   }
 
   function bindGoing(plan) {
@@ -324,28 +322,34 @@
         if (!sid) return;
         var n = goingCounts ? Number((goingCounts[String(sid)] || {}).count) || 0 : 0;
         writeGoingStore({ sid: String(sid), phase: 'pending', countAt: n });
-        var href = link.getAttribute('href');
+        setGoingRowState(row, 'pending');
         event.preventDefault();
-        try {
-          window.location.assign(href);
-        } catch (e) {
-          window.open(href, '_blank', 'noopener');
-        }
+        openGoingHref(link.getAttribute('href'));
       });
     }
-    var inviteLeft = row.querySelector('.b-plan__go-invite-left');
-    if (inviteLeft) {
-      inviteLeft.addEventListener('click', function (event) {
+    var invite = row.querySelector('.b-plan__go-invite');
+    if (invite) {
+      invite.addEventListener('click', function (event) {
         event.preventDefault();
         openShare();
       });
     }
+    var undo = row.querySelector('.b-plan__go-undo');
+    if (undo) {
+      undo.addEventListener('click', function (event) {
+        event.preventDefault();
+        writeGoingStore(null);
+        setGoingRowState(row, 'idle');
+        applyGoing(plan, row.getAttribute('data-session-id'));
+        openGoingHref(undo.getAttribute('data-href'));
+      });
+    }
   }
 
-  function paintGoing(plan, sessionId) {
+  function paintGoing(plan, sessionId, refresh) {
     bindGoing(plan);
     applyGoing(plan, sessionId);
-    if (goingCounts || !boot.ref) return;
+    if (!boot.ref || (goingCounts && !refresh)) return;
     fetch('/api/public/arenas/' + encodeURIComponent(String(boot.ref)) + '/going', { cache: 'no-store' })
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (data) {
@@ -355,14 +359,21 @@
       .catch(function () { goingCounts = {}; });
   }
 
-  document.addEventListener('visibilitychange', function () {
-    if (document.visibilityState !== 'visible') return;
+  function confirmGoingBack() {
     var stored = readGoingStore();
     if (!stored || stored.phase !== 'pending') return;
     writeGoingStore({ sid: String(stored.sid), phase: 'done', countAt: stored.countAt });
     var plan = document.querySelector('#plan .b-plan');
-    if (plan) applyGoing(plan, stored.sid);
+    if (plan) paintGoing(plan, stored.sid, true);
+  }
+
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState !== 'visible') return;
+    confirmGoingBack();
   });
+  window.addEventListener('focus', confirmGoingBack);
+  /* Страница открылась заново после ухода в бота: «ждём» уже позади. */
+  if ((readGoingStore() || {}).phase === 'pending') confirmGoingBack();
 
   /* Слово к черточкам на квадрате: здесь человек и узнаёт, что они значат. Тексты — как в
      src/application/session_load.py LOAD_PLAN_LINES. */

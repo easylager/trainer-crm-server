@@ -998,8 +998,40 @@ async def cmd_start(message: Message) -> None:
         await message.answer(watch_reply["text"], parse_mode=ParseMode.HTML, reply_markup=watch_markup)
         return
 
-    # «Я иду» со страницы катка: go_<сеанс>. Отметку ставит бот — у сайта нет initData.
-    from src.application.ice_going_bot_start import mark_going_from_bot_start, parse_going_start
+    # «Я иду» / «Передумал» со страницы катка. Отметку ставит и снимает бот — у сайта нет initData.
+    from src.application.ice_going_bot_start import (
+        mark_going_from_bot_start,
+        parse_going_start,
+        parse_ungoing_start,
+        unmark_going_from_bot_start,
+    )
+
+    ungoing_session_id = parse_ungoing_start(payload)
+    if ungoing_session_id is not None:
+        async with async_session_factory() as db_session:
+            ungoing_reply = await unmark_going_from_bot_start(
+                db_session,
+                telegram_id=telegram_id,
+                ice_session_id=ungoing_session_id,
+                webapp_base_url=Settings().webapp_base_url or "",
+                telegram_username=(message.from_user.username if message.from_user else None),
+            )
+        if ungoing_reply is None:
+            await message.answer(msg.CLIENT_START_WELCOME)
+            return
+        ungoing_markup = None
+        if ungoing_reply["url"]:
+            ungoing_markup = InlineKeyboardMarkup(
+                inline_keyboard=[
+                    [
+                        InlineKeyboardButton(
+                            text=ungoing_reply["button_text"], web_app=WebAppInfo(url=ungoing_reply["url"])
+                        )
+                    ]
+                ]
+            )
+        await message.answer(ungoing_reply["text"], reply_markup=ungoing_markup)
+        return
 
     going_session_id = parse_going_start(payload)
     if going_session_id is not None:
