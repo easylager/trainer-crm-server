@@ -1097,11 +1097,17 @@ async def test_place_page_shows_nearby_cities_block_at_the_bottom(app_use_test_d
     html = resp.text
     assert "Лёд рядом" in html
     assert near_city in html
+    assert f'/p/{city_slug(near_city)}/' in html
     assert "Все города" in html
     assert 'href="/#cities"' in html
     # Блок в самом низу тела: после контактов / about.
     assert html.rfind("Лёд рядом") > html.rfind('class="b-sec')
-    assert f'/c/{city_slug(near_city)}' in html
+    near_slug = (
+        await db_session.execute(
+            text("SELECT slug FROM arena_profiles WHERE arena_id = :id"), {"id": near_arena}
+        )
+    ).scalar_one()
+    assert f'/p/{city_slug(near_city)}/{near_slug}' in html
 
 
 @pytest.mark.asyncio

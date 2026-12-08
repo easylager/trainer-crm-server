@@ -25,6 +25,10 @@ VARIANT_MANY = "many"
 VARIANT_ONE = "one"
 VARIANT_PHONE = "phone"
 
+NEARBY_RINK_MAX_KM = 40.0
+NEARBY_CITY_MAX_KM = 80.0
+NEARBY_SESSION_HORIZON_DAYS = 7
+
 _WEEK_SQL = text(
     f"""
     /* task246-week */
@@ -46,7 +50,7 @@ _WEEK_SQL = text(
 
 _NEARBY_SQL = text(
     f"""
-    /* task246-nearby */
+    /* nearby-city-fallback-80km */
     WITH points AS (
         SELECT c.id AS city_id, c.name,
                AVG(a.latitude) AS lat,
@@ -74,8 +78,8 @@ _NEARBY_SQL = text(
           AND s.starts_at_utc >= :now AND s.starts_at_utc < :win_to
           AND (s.valid_until IS NULL OR s.valid_until >= :now)
         ORDER BY a.city_id, s.starts_at_utc, s.id
-    )
-    , ph AS (
+    ),
+    ph AS (
         SELECT DISTINCT ON (a.city_id) a.city_id, m.variants AS photo_variants, m.display_tone
         FROM arenas a
         LEFT JOIN arena_profiles p ON p.arena_id = a.id
@@ -84,18 +88,75 @@ _NEARBY_SQL = text(
         WHERE {PUBLIC_ARENA_VISIBLE_SQL}
           AND COALESCE(a.venue_type, 'ice') IN ('ice', 'outdoor')
         ORDER BY a.city_id, m.sort_order, m.id
+    ),
+    ranked AS (
+        SELECT points.city_id, points.name, points.rink_count,
+               nxt.local_date, nxt.starts_at_local, ph.photo_variants, ph.display_tone,
+               (6371 * acos(LEAST(1.0, GREATEST(-1.0,
+                  cos(radians(:olat)) * cos(radians(points.lat))
+                  * cos(radians(points.lon) - radians(:olon))
+                  + sin(radians(:olat)) * sin(radians(points.lat))
+               )))) AS distance_km
+        FROM points
+        JOIN nxt ON nxt.city_id = points.city_id
+        LEFT JOIN ph ON ph.city_id = points.city_id
     )
-    SELECT points.city_id, points.name, points.rink_count,
-           nxt.local_date, nxt.starts_at_local, ph.photo_variants, ph.display_tone,
-           (6371 * acos(LEAST(1.0, GREATEST(-1.0,
-              cos(radians(:olat)) * cos(radians(points.lat))
-              * cos(radians(points.lon) - radians(:olon))
-              + sin(radians(:olat)) * sin(radians(points.lat))
-           )))) AS distance_km
-    FROM points
-    JOIN nxt ON nxt.city_id = points.city_id
-    LEFT JOIN ph ON ph.city_id = points.city_id
-    ORDER BY distance_km, points.city_id
+    SELECT * FROM ranked
+    WHERE distance_km <= :max_km
+    ORDER BY distance_km, city_id
+    LIMIT 3
+    """
+)
+
+_NEARBY_RINKS_SQL = text(
+    f"""
+    /* nearby-rinks-40km */
+    WITH peers AS (
+        SELECT a.id AS arena_id, a.name, a.latitude, a.longitude,
+               p.slug, c.id AS city_id, c.name AS city_name
+        FROM arenas a
+        LEFT JOIN arena_profiles p ON p.arena_id = a.id
+        JOIN cities c ON c.id = a.city_id
+        WHERE c.id <> :city_id
+          AND a.latitude IS NOT NULL AND a.longitude IS NOT NULL
+          AND p.slug IS NOT NULL AND BTRIM(p.slug) <> ''
+          AND COALESCE(a.venue_type, 'ice') IN ('ice', 'outdoor')
+          AND {PUBLIC_ARENA_VISIBLE_SQL}
+    ),
+    nxt AS (
+        SELECT DISTINCT ON (s.arena_id)
+               s.arena_id, s.local_date, s.starts_at_local
+        FROM ice_sessions s
+        JOIN peers pe ON pe.arena_id = s.arena_id
+        WHERE s.status = 'active'
+          AND s.kind IN ('public_skate', 'open_ice')
+          AND s.starts_at_utc >= :now AND s.starts_at_utc < :win_to
+          AND (s.valid_until IS NULL OR s.valid_until >= :now)
+        ORDER BY s.arena_id, s.starts_at_utc, s.id
+    ),
+    ph AS (
+        SELECT DISTINCT ON (m.owner_id) m.owner_id AS arena_id,
+               m.variants AS photo_variants, m.display_tone
+        FROM media m
+        JOIN peers pe ON pe.arena_id = m.owner_id
+        WHERE m.owner_type = 'arena' AND m.status = 'published'
+        ORDER BY m.owner_id, m.sort_order, m.id
+    ),
+    ranked AS (
+        SELECT pe.arena_id, pe.name, pe.slug, pe.city_name,
+               nxt.local_date, nxt.starts_at_local, ph.photo_variants, ph.display_tone,
+               (6371 * acos(LEAST(1.0, GREATEST(-1.0,
+                  cos(radians(:olat)) * cos(radians(pe.latitude))
+                  * cos(radians(pe.longitude) - radians(:olon))
+                  + sin(radians(:olat)) * sin(radians(pe.latitude))
+               )))) AS distance_km
+        FROM peers pe
+        JOIN nxt ON nxt.arena_id = pe.arena_id
+        LEFT JOIN ph ON ph.arena_id = pe.arena_id
+    )
+    SELECT * FROM ranked
+    WHERE distance_km <= :max_km
+    ORDER BY distance_km, arena_id
     LIMIT 3
     """
 )
@@ -343,12 +404,27 @@ def nearby_section_html(
     return section(title, f'<div class="b-scroll">{"".join(tiles)}</div>', aside_html=more, klass="b-sec--flush")
 
 
-def _nearby_when(day: date | None, today: date) -> str | None:
-    if day == today:
+_MONTH_SHORT = ("янв", "фев", "мар", "апр", "май", "июн", "июл", "авг", "сен", "окт", "ноя", "дек")
+
+
+def _nearby_when(day: date | None, today: date, *, horizon_days: int = 2) -> str | None:
+    if day is None:
+        return None
+    delta = (day - today).days
+    if delta < 0 or delta >= horizon_days:
+        return None
+    if delta == 0:
         return "сегодня"
-    if day == today + timedelta(days=1):
+    if delta == 1:
         return "завтра"
-    return None
+    wd = ("пн", "вт", "ср", "чт", "пт", "сб", "вс")[day.weekday()]
+    return f"{wd} {day.day} {_MONTH_SHORT[day.month - 1]}"
+
+
+def _nearby_win_to(today: date, *, horizon_days: int) -> datetime:
+    tz = ZoneInfo(DEFAULT_TIMEZONE)
+    start = datetime(today.year, today.month, today.day, tzinfo=tz)
+    return start + timedelta(days=horizon_days)
 
 
 def _photo_variants(raw: Any) -> Mapping[str, Any]:
@@ -366,29 +442,69 @@ async def load_nearby(
     today: date,
     now: datetime,
 ) -> list[dict[str, Any]]:
-    """Соседние города с сеансом сегодня/завтра — блок на /c/ и запасной на странице места."""
-    tz = ZoneInfo(DEFAULT_TIMEZONE)
-    start = datetime(today.year, today.month, today.day, tzinfo=tz)
-    rows = (
+    """Ближайшие катки (40 км) или города (80 км) с сеансом в ближайшие 7 суток."""
+    from src.application.place_links import place_path
+
+    horizon = NEARBY_SESSION_HORIZON_DAYS
+    win_to = _nearby_win_to(today, horizon_days=horizon)
+    params = {
+        "city_id": city_id,
+        "olat": origin[0],
+        "olon": origin[1],
+        "win_to": win_to,
+        "now": now,
+        **public_scope_params(),
+    }
+    rink_rows = (
         (
             await session.execute(
-                _NEARBY_SQL,
-                {
-                    "city_id": city_id,
-                    "olat": origin[0],
-                    "olon": origin[1],
-                    "win_to": start + timedelta(days=2),
-                    "now": now,
-                    **public_scope_params(),
-                },
+                _NEARBY_RINKS_SQL,
+                {**params, "max_km": NEARBY_RINK_MAX_KM},
             )
         )
         .mappings()
         .all()
     )
-    out: list[dict[str, Any]] = []
+    if rink_rows:
+        out: list[dict[str, Any]] = []
+        for row in rink_rows:
+            day = _as_date(row.get("local_date"))
+            when = _nearby_when(day, today, horizon_days=horizon)
+            if when is None:
+                continue
+            clock = _clock(row.get("starts_at_local"))
+            city_name = str(row.get("city_name") or "")
+            variants = _photo_variants(row.get("photo_variants"))
+            out.append(
+                {
+                    "kind": "arena",
+                    "name": str(row["name"]),
+                    "href": place_path(city_name=city_name, slug=str(row["slug"] or "")),
+                    "line": f"{city_name} · {when} в\u00a0{clock}",
+                    "photo_url": b_photo_url(variants.get("card")),
+                    "display_tone": bool(row.get("display_tone")),
+                    "when": when,
+                    "time": clock,
+                    "distance": _km(float(row["distance_km"] or 0)),
+                    "distance_km": float(row["distance_km"] or 0),
+                }
+            )
+        if out:
+            return out
+
+    rows = (
+        (
+            await session.execute(
+                _NEARBY_SQL,
+                {**params, "max_km": NEARBY_CITY_MAX_KM},
+            )
+        )
+        .mappings()
+        .all()
+    )
+    out = []
     for row in rows:
-        when = _nearby_when(_as_date(row.get("local_date")), today)
+        when = _nearby_when(_as_date(row.get("local_date")), today, horizon_days=horizon)
         if when is None:
             continue
         variants = _photo_variants(row.get("photo_variants"))
