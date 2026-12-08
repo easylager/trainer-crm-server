@@ -122,16 +122,19 @@ html.js .b-ticket--picked:focus-visible {
 .b-plan__go .b-plan__go-fallback { display: none !important; }
 .b-plan__go[data-state="done"] .b-plan__go-actions { display: none !important; }
 .b-plan__go[data-state="done"] .b-plan__go-invite-left {
-  display: block !important;
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
   appearance: none !important;
   -webkit-appearance: none !important;
   background: transparent !important;
   border: 0 !important;
-  box-shadow: none !important;
-  color: var(--g-on-dark-muted) !important;
-  padding: 0 !important;
-  min-height: 0 !important;
-  border-radius: 0 !important;
+  box-shadow: inset 0 0 0 1.5px var(--g-on-dark-accent) !important;
+  color: var(--g-on-dark-accent) !important;
+  padding: 8px 14px !important;
+  min-height: 40px !important;
+  border-radius: var(--g-r-pill) !important;
+  text-decoration: none !important;
 }
 .b-plan__go[data-state="idle"] .b-plan__go-link { display: inline-flex !important; }
 .b-plan__go[data-state="idle"] .b-plan__go-hint { display: block !important; }
