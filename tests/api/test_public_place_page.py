@@ -1180,9 +1180,7 @@ async def test_minsk_rink_answer_line_and_manual_stamp_from_db(app_use_test_db, 
     )
     sched = html.split('id="schedule"', 1)[1].split("</section>", 1)[0]
     assert not sched.startswith(" data-nosnippet")
-    line = re.search(r'<p class="b-brief">([^<]+)</p>', sched)
-    assert line and "19:00" in line.group(1)
-    assert not re.search(r"сегодня|завтра|\d{1,2}\.\d{2}", line.group(1))
+    assert "b-brief" not in sched
     # Ручное расписание (без парсера), правка только что — штамп без ссылки на сайт.
     assert re.search(r'<div class="b-proof" data-nosnippet>.*?Проверено \d{2}\.\d{2}</span></div>', sched)
     assert "<div data-glide-session-list-root data-nosnippet>" in sched

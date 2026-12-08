@@ -81,17 +81,16 @@ def test_irregular_week_names_days_and_range() -> None:
     )
 
 
-def test_partial_publication_names_no_weekdays() -> None:
-    line = schedule_line(CHIZHOVKA, today=TODAY)
-    assert line == "Сеансы по 60 минут — в 9:30, 13:30 и 19:00."
-    assert not re.search(r"\b(пн|вт|ср|чт|пт|сб|вс|будням|каждый день)\b", line)
-    assert schedule_line(DIAMOND, today=TODAY) == "Сеансы по 45 минут — начало с 11:00 до 21:15."
+def test_partial_publication_shows_no_brief_line() -> None:
+    """Неполная неделя — без «Сеансы по N минут…»: сетка ниже и так всё показывает."""
+    assert schedule_line(CHIZHOVKA, today=TODAY) is None
+    assert schedule_line(DIAMOND, today=TODAY) is None
 
 
-def test_unknown_today_weekday_falls_back_to_partial() -> None:
+def test_unknown_today_weekday_shows_no_brief_line() -> None:
     # Вечером сегодняшних сеансов уже нет: про понедельник ничего не известно — «каждый день» нельзя.
     rows = [r for r in _zamok() if r["local_date"] != TODAY.isoformat()]
-    assert schedule_line(rows, today=TODAY) == "Сеансы по 45 минут — каждый час с 10:15 до 22:15."
+    assert schedule_line(rows, today=TODAY) is None
 
 
 def test_ohm_line_single_session_days() -> None:
@@ -111,19 +110,24 @@ def test_lines_have_no_dates_or_relative_days() -> None:
     lines = [schedule_line(rows, today=TODAY) for rows in (_zamok(), LEDBY, CHIZHOVKA, DIAMOND)]
     lines.append(ohm_line(LEDBY_OHM, today=TODAY))
     for line in lines:
-        assert line
+        if not line:
+            continue
         assert not re.search(r"сегодня|завтра|\d{1,2}\.\d{2}|\b(ноя|дек|янв)", line, re.I), line
 
 
 def test_lines_are_unique_across_minsk_rinks() -> None:
     lines = [schedule_line(rows, today=TODAY) for rows in (_zamok(), LEDBY, CHIZHOVKA, DIAMOND)]
-    assert len(set(lines)) == len(lines)
+    shown = [line for line in lines if line]
+    assert len(set(shown)) == len(shown)
 
 
-def test_length_cap_falls_back_then_gives_up(monkeypatch: pytest.MonkeyPatch) -> None:
-    assert all(len(schedule_line(r, today=TODAY)) <= rink_brief.BRIEF_MAX for r in (_zamok(), LEDBY, DIAMOND))
+def test_length_cap_hides_line_when_too_long(monkeypatch: pytest.MonkeyPatch) -> None:
+    for rows in (_zamok(), LEDBY, DIAMOND):
+        line = schedule_line(rows, today=TODAY)
+        if line:
+            assert len(line) <= rink_brief.BRIEF_MAX
     monkeypatch.setattr(rink_brief, "BRIEF_MAX", 60)
-    assert schedule_line(_zamok(), today=TODAY) == "Сеансы по 45 минут — каждый час с 10:15 до 22:15."
+    assert schedule_line(_zamok(), today=TODAY) is None
     monkeypatch.setattr(rink_brief, "BRIEF_MAX", 10)
     assert schedule_line(_zamok(), today=TODAY) is None
 
