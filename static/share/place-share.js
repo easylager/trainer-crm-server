@@ -210,34 +210,303 @@
   }
 
   var goingCounts = null;
+  var goingTicket = null;
+  var goingPollTimer = 0;
+  var goingPollFlight = '';
+  var GOING_STORE_KEY = 'glide_place_going_v1';
+  var GOING_CLAIM_KEY = 'glide_place_going_key_v1';
 
-  function goingCopy(n) {
-    if (!n) return ['Пока никто из Glide', 'Будь первым на этом сеансе'];
-    return ['Уже ' + n + ' из Glide', 'Отметься, если идёшь'];
+  function readGoingStore() {
+    try {
+      var raw = sessionStorage.getItem(GOING_STORE_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function writeGoingStore(obj) {
+    try {
+      if (!obj) sessionStorage.removeItem(GOING_STORE_KEY);
+      else sessionStorage.setItem(GOING_STORE_KEY, JSON.stringify(obj));
+    } catch (e) {
+      /* */
+    }
+  }
+
+  function claimKey() {
+    try {
+      var key = sessionStorage.getItem(GOING_CLAIM_KEY);
+      if (key) return key;
+      key = randomGoingId();
+      sessionStorage.setItem(GOING_CLAIM_KEY, key);
+      return key;
+    } catch (e) {
+      return '';
+    }
+  }
+
+  function patchGoingHref(el, sessionId) {
+    if (!el || !el.getAttribute('href')) return;
+    var href = el.getAttribute('href');
+    href = href.replace(/session_id=\d+/, 'session_id=' + sessionId);
+    el.setAttribute('href', href);
+  }
+
+  function randomGoingId() {
+    var bytes = new Uint8Array(16);
+    if (window.crypto && window.crypto.getRandomValues) window.crypto.getRandomValues(bytes);
+    else for (var i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+    var key = '';
+    for (var j = 0; j < bytes.length; j++) key += ('0' + bytes[j].toString(16)).slice(-2);
+    return key;
+  }
+
+  function setGoingCookie(name, value) {
+    document.cookie = name + '=' + encodeURIComponent(value) + '; Path=/; SameSite=Lax; Max-Age=1800';
+  }
+
+  function peopleWord(n) {
+    var n10 = n % 10;
+    var n100 = n % 100;
+    if (n10 === 1 && n100 !== 11) return 'человек';
+    if (n10 >= 2 && n10 <= 4 && (n100 < 12 || n100 > 14)) return 'человека';
+    return 'человек';
+  }
+
+  function idleGoingTitle(n) {
+    n = Math.max(0, Number(n) || 0);
+    if (!n) return 'Пока никто не идёт';
+    var verb = (n % 10 === 1 && n % 100 !== 11) ? 'Идёт' : 'Идут';
+    return verb + ' ' + n + ' ' + peopleWord(n);
+  }
+
+  function goingModel() {
+    return window.GlidePlaceGoing || null;
+  }
+
+  function goingStateFor(sessionId) {
+    var stored = readGoingStore();
+    if (!stored || String(stored.sid) !== String(sessionId)) return 'idle';
+    var model = goingModel();
+    if (!goingTicket || !model || !model.viewForTickets) {
+      return model && model.viewBeforeStatus ? model.viewBeforeStatus(stored) : (stored.settled === 'done' ? 'done' : 'pending');
+    }
+    return model.viewForTickets(goingTicket.go, goingTicket.ungo);
+  }
+
+  function setGoingRowState(row, state) {
+    if (!row) return;
+    row.setAttribute('data-state', state || 'idle');
   }
 
   function applyGoing(plan, sessionId) {
     var row = plan.querySelector('.b-plan__go');
     if (!row) return;
-    var link = row.querySelector('a');
-    if (link) {
-      var href = link.getAttribute('href') || '';
-      link.setAttribute(
-        'href',
-        href.replace(/go_\d+/, 'go_' + sessionId).replace(/([?&]s=)\d+/, '$1' + sessionId)
-      );
+    var sid = String(sessionId);
+    row.setAttribute('data-session-id', sid);
+    patchGoingHref(row.querySelector('.b-plan__go-link'), sid);
+    patchGoingHref(row.querySelector('.b-plan__go-retry'), sid);
+    patchGoingHref(row.querySelector('.b-plan__go-undo'), sid);
+    var state = goingStateFor(sid);
+    var n = goingCounts ? Number((goingCounts[sid] || {}).count) || 0 : 0;
+    setGoingRowState(row, state);
+    var title = row.querySelector('.b-plan__go-title');
+    if (title) title.textContent = idleGoingTitle(n);
+    var faces = row.querySelector('.b-plan__go-faces');
+    if (faces) faces.setAttribute('data-faces', String(Math.min(3, n)));
+    var others = row.querySelector('.b-plan__go-others');
+    if (others) {
+      var beside = Math.max(0, n - 1);
+      others.textContent = beside > 0 ? ('С тобой ещё ' + beside + ' ' + peopleWord(beside) + ' · ') : '';
     }
-    var n = goingCounts ? Number((goingCounts[String(sessionId)] || {}).count) || 0 : 0;
-    var pair = goingCopy(n);
-    var who = row.querySelector('b');
-    var sub = row.querySelector('small');
-    if (who) who.textContent = pair[0];
-    if (sub) sub.textContent = pair[1];
   }
 
-  function paintGoing(plan, sessionId) {
+  var goingPollDelay = 2000;
+
+  function armGoing(action, sessionId) {
+    var current = readGoingStore();
+    var model = goingModel();
+    if (model && model.keepConfirmedGo(current, action, sessionId)) return current;
+    if (current && String(current.sid) === String(sessionId) && current.settled === 'done' && action === 'go') {
+      return current;
+    }
+    var same = current && String(current.sid) === String(sessionId);
+    var token = randomGoingId();
+    if (same && action === 'go' && current.goToken && current.settled !== 'done') token = current.goToken;
+    if (same && action === 'ungo' && current.ungoToken && current.action === 'ungo') token = current.ungoToken;
+    var next = {
+      sid: String(sessionId),
+      action: action,
+      claimKey: claimKey(),
+      goToken: same ? current.goToken : null,
+      ungoToken: same ? current.ungoToken : null,
+      settled: same && current.settled === 'done' ? 'done' : null,
+      since: Date.now(),
+    };
+    if (action === 'go') {
+      next.goToken = token;
+      next.settled = null;
+      if (same && current.action === 'go' && current.since) next.since = current.since;
+    } else {
+      next.ungoToken = token;
+      if (same && current.action === 'ungo' && current.since) next.since = current.since;
+    }
+    writeGoingStore(next);
+    if (next.claimKey) setGoingCookie('glide_going_key', next.claimKey);
+    setGoingCookie('glide_going_token', token);
+    goingTicket = null;
+    return next;
+  }
+
+  function scheduleGoingPoll(plan, sessionId, delay) {
+    window.clearTimeout(goingPollTimer);
+    goingPollTimer = window.setTimeout(function () { pollGoing(plan, sessionId); }, delay);
+  }
+
+  function stopGoingAsIdle(plan, sessionId) {
+    writeGoingStore(null);
+    goingTicket = { go: { status: 'absent' }, ungo: { status: 'absent' } };
     applyGoing(plan, sessionId);
-    if (goingCounts || !boot.ref) return;
+  }
+
+  function pollGoing(plan, sessionId) {
+    var stored = readGoingStore();
+    if (!stored || String(stored.sid) !== String(sessionId)) return;
+    if (!stored.goToken && !stored.ungoToken) return;
+    var model = goingModel();
+    if (model && !model.pollStillOpen(stored.since, Date.now())) {
+      if (stored.settled === 'done') return;
+      stopGoingAsIdle(plan, sessionId);
+      return;
+    }
+    if (goingPollFlight === String(sessionId)) return;
+    goingPollFlight = String(sessionId);
+    var headers = {};
+    if (stored.goToken) headers['X-Going-Go'] = stored.goToken;
+    if (stored.ungoToken) headers['X-Going-Ungo'] = stored.ungoToken;
+    fetch('/api/public/going-tickets/status', { cache: 'no-store', headers: headers })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (data) {
+        goingPollFlight = '';
+        var current = readGoingStore();
+        if (!current || String(current.sid) !== String(sessionId)) return;
+        if (!data) throw new Error('status');
+        var pair = {
+          go: data.go || { status: 'absent' },
+          ungo: data.ungo || { status: 'absent' },
+        };
+        var viewModel = goingModel();
+        var state = viewModel ? viewModel.viewForTickets(pair.go, pair.ungo) : 'idle';
+        var open = !viewModel || viewModel.pollStillOpen(current.since, Date.now());
+        /* Ссылка ещё не дошла до сервера: билета нет, это не отказ. */
+        if (open && current.action === 'go' && pair.go.status === 'absent') {
+          state = 'pending';
+        }
+        if (open && current.action === 'ungo' && pair.ungo.status === 'absent' && state === 'idle') {
+          state = current.settled === 'done' ? 'done' : 'pending';
+        }
+        var waiting = pair.go.status === 'pending' || pair.ungo.status === 'pending';
+        if (open && current.action === 'go' && pair.go.status === 'absent') waiting = true;
+        if (open && current.action === 'ungo' && pair.ungo.status === 'absent') waiting = true;
+        if (waiting && !open) {
+          waiting = false;
+          if (state === 'pending') state = 'idle';
+        }
+        var goMissing = current.action === 'go' && pair.go.status === 'absent';
+        var ungoMissing = current.action === 'ungo' && pair.ungo.status === 'absent';
+        goingTicket = open && (goMissing || ungoMissing) ? null : pair;
+        goingPollDelay = viewModel ? viewModel.nextPollDelay(goingPollDelay, false) : 2000;
+        if (state === 'done') {
+          writeGoingStore({
+            sid: current.sid,
+            action: current.action,
+            claimKey: current.claimKey,
+            goToken: current.goToken,
+            ungoToken: current.ungoToken,
+            settled: 'done',
+            since: current.since,
+          });
+        } else if (state === 'idle') writeGoingStore(null);
+        applyGoing(plan, sessionId);
+        if (waiting) scheduleGoingPoll(plan, sessionId, goingPollDelay);
+      })
+      .catch(function () {
+        goingPollFlight = '';
+        var current = readGoingStore();
+        var viewModel = goingModel();
+        if (!current || (viewModel && !viewModel.pollStillOpen(current.since, Date.now()))) {
+          if (!current || current.settled !== 'done') stopGoingAsIdle(plan, sessionId);
+          return;
+        }
+        goingPollDelay = viewModel ? viewModel.nextPollDelay(goingPollDelay, true) : 4000;
+        scheduleGoingPoll(plan, sessionId, goingPollDelay);
+      });
+  }
+
+  function followGoing(event, action) {
+    var row = event.currentTarget.closest('.b-plan__go');
+    var plan = row && row.closest('.b-plan');
+    var sid = row && row.getAttribute('data-session-id');
+    if (!sid || !plan) return;
+    armGoing(action, sid);
+    setGoingRowState(row, goingStateFor(sid));
+    pollGoing(plan, sid);
+    var model = goingModel();
+    if (!model || !model.opensInThisTab(event)) return;
+    event.preventDefault();
+    openGoingHref(event.currentTarget.getAttribute('href'));
+  }
+
+  function openGoingHref(href) {
+    if (!href) return;
+    try {
+      window.location.assign(href);
+    } catch (e) {
+      window.open(href, '_blank', 'noopener');
+    }
+  }
+
+  function bindGoing(plan) {
+    var row = plan.querySelector('.b-plan__go');
+    if (!row || row.getAttribute('data-going-bound') === '1') return;
+    row.setAttribute('data-going-bound', '1');
+    ['b-plan__go-link', 'b-plan__go-retry'].forEach(function (cls) {
+      var link = row.querySelector('.' + cls);
+      if (!link) return;
+      link.addEventListener('mousedown', function () {
+        armGoing('go', row.getAttribute('data-session-id'));
+      });
+      link.addEventListener('click', function (event) { followGoing(event, 'go'); });
+      link.addEventListener('auxclick', function (event) {
+        if (event.button === 1) followGoing(event, 'go');
+      });
+    });
+    var invite = row.querySelector('.b-plan__go-invite');
+    if (invite) {
+      invite.addEventListener('click', function (event) {
+        event.preventDefault();
+        openShare();
+      });
+    }
+    var undo = row.querySelector('.b-plan__go-undo');
+    if (undo) {
+      undo.addEventListener('mousedown', function () {
+        armGoing('ungo', row.getAttribute('data-session-id'));
+      });
+      undo.addEventListener('click', function (event) { followGoing(event, 'ungo'); });
+      undo.addEventListener('auxclick', function (event) {
+        if (event.button === 1) followGoing(event, 'ungo');
+      });
+    }
+  }
+
+  function paintGoing(plan, sessionId, refresh) {
+    bindGoing(plan);
+    applyGoing(plan, sessionId);
+    var waiting = readGoingStore();
+    if (waiting && String(waiting.sid) === String(sessionId)) pollGoing(plan, sessionId);
+    if (!boot.ref || (goingCounts && !refresh)) return;
     fetch('/api/public/arenas/' + encodeURIComponent(String(boot.ref)) + '/going', { cache: 'no-store' })
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (data) {

@@ -113,3 +113,36 @@ html.js .b-ticket--picked:focus-visible {
   .place-share-dock__row.has-invite .b-tgbtn { width: 52px; padding: 0; }
   .place-share-dock__row.has-invite .b-tgbtn__short { display: none; }
 }
+
+/* «Я иду»: одна кнопка на состояние. Файл грузится после style-b и перебивает .b-buypill. */
+.b-plan__go .b-plan__go-link,
+.b-plan__go .b-plan__go-pending,
+.b-plan__go .b-plan__go-invite,
+.b-plan__go .b-plan__go-idle,
+.b-plan__go .b-plan__go-wait,
+.b-plan__go .b-plan__go-done { display: none !important; }
+.b-plan__go[data-state="idle"] .b-plan__go-link,
+.b-plan__go[data-state="pending"] .b-plan__go-pending,
+.b-plan__go[data-state="done"] .b-plan__go-invite { display: inline-flex !important; }
+/* Состояния прозрачны для сетки: кнопка стоит в строке заголовка, подпись — на всю ширину под ней. */
+.b-plan__go { flex-wrap: wrap; align-items: center; column-gap: 10px; row-gap: 2px; }
+.b-plan__go-main,
+.b-plan__go-copy,
+.b-plan__go[data-state="idle"] .b-plan__go-idle,
+.b-plan__go[data-state="pending"] .b-plan__go-wait,
+.b-plan__go[data-state="done"] .b-plan__go-done { display: contents !important; }
+.b-plan__go-faces { order: 1; }
+.b-plan__go b { order: 2; flex: 1 1 0; min-width: 0; }
+.b-plan__go-actions { order: 3; margin-left: auto; }
+.b-plan__go small { order: 4; flex: 1 0 100%; }
+.b-plan__go[data-state="idle"] .b-plan__go-faces[data-faces="1"],
+.b-plan__go[data-state="idle"] .b-plan__go-faces[data-faces="2"],
+.b-plan__go[data-state="idle"] .b-plan__go-faces[data-faces="3"] { display: flex !important; }
+/* .b-buypill ниже по style-b красит текст в тёмный on-accent. На тёмном билете контур читается своим цветом. */
+.b-plan__go .b-buypill--outline {
+  background: transparent !important;
+  color: var(--g-on-dark-accent) !important;
+  box-shadow: inset 0 0 0 1.5px var(--g-on-dark-accent) !important;
+  white-space: nowrap;
+}
+.b-plan__go-actions { flex-shrink: 0; }

@@ -1162,7 +1162,11 @@ def _share_asset_version() -> str:
     import hashlib
 
     digest = hashlib.sha256()
-    for rel in ("static/share/place-share.css", "static/share/place-share.js"):
+    for rel in (
+        "static/share/place-share.css",
+        "static/share/place-share.js",
+        "static/share/place-going-model.js",
+    ):
         path = _REPO_ROOT / rel
         digest.update(rel.encode())
         try:
@@ -1287,6 +1291,7 @@ def _place_share_scripts_html(
         f'<script defer src="/webapp/public-display-model.js?v={_esc(wv)}"></script>\n'
         f'<script defer src="/webapp/arena-card-model.js?v={_esc(wv)}"></script>\n'
         f'<script defer src="/webapp/mini-app-share-sheet.js?v={_esc(wv)}"></script>\n'
+        f'<script defer src="/static/share/place-going-model.js?v={_esc(pv)}"></script>\n'
         f'<script defer src="/static/share/place-share.js?v={_esc(pv)}"></script>'
     )
 
@@ -2774,9 +2779,6 @@ def _b_plan(view: Mapping[str, Any], *, invite: bool) -> str:
         kind_text = " · ".join(x for x in (session_kind_label(focus), session_hall(focus)) if x)
         price_parts, note = slot_plan_prices(focus)
         time_text = f"{start}–{end}" if end else start
-    place_name = format_public_name(str(card.get("name") or ""))
-    address = format_place_address(str(card.get("address") or ""), city=_city(card))
-    where = " · ".join(x for x in (place_name, address) if x)
 
     def span(cls: str, text: str) -> str:
         hidden = "" if text else " hidden"
@@ -2793,8 +2795,8 @@ def _b_plan(view: Mapping[str, Any], *, invite: bool) -> str:
     )
     status_on = bool(soon or load_on)
     status = f'<p class="b-plan__status"{"" if status_on else " hidden"}>{span("soon", soon)}{load}</p>'
-    foot_bits = _plan_going(view) + (f'<span class="b-plan__where">{_esc(where)}</span>' if where else "")
-    foot = f'<footer class="b-plan__foot">{foot_bits}</footer>' if foot_bits else ""
+    foot_going = _plan_going(view)
+    foot = f'<footer class="b-plan__foot">{foot_going}</footer>' if foot_going else ""
     section_hidden = " hidden" if focus is None else ""
     return (
         f'<section class="b-sec" id="plan"{section_hidden}><div class="b-plan">'
@@ -2828,15 +2830,47 @@ def _plan_session_id(view: Mapping[str, Any]) -> int | None:
     return None
 
 
-def _plan_going(view: Mapping[str, Any]) -> str:
-    """Строка «Я иду» в билете сеанса. Та же связка, что в приложении: кто идёт и кнопка.
+def _telegram_go_icon_svg() -> str:
+    return (
+        '<svg class="b-icon b-icon--fill" width="16" height="16" viewBox="0 0 24 24" '
+        'aria-hidden="true" focusable="false">'
+        '<path fill="currentColor" d="M21.5 4.3 2.7 11.5c-1.3.5-1.3 1.2-.2 1.5l4.8 1.5 1.9 5.7c.2.7.1.9.8.9.5 0 '
+        ".7-.2 1-.5l2.3-2.2 4.8 3.5c.9.5 1.5.2 1.7-.8l3.1-14.6c.3-1.2-.5-1.8-1.4-1.4zM8.8 14.6l9.4-5.9c.5-.3.9-.1.5.2"
+        'l-7.8 7-.3 3.2-1.8-4.5z"/></svg>'
+    )
 
-    На сайте человек ещё не в боте, поэтому кнопка — вход ``/start go_<сеанс>``, как колокольчик.
-    Счётчик подставляет place-share.js из публичного списка отметок.
+
+def _share_go_icon_svg() -> str:
+    return (
+        '<svg class="b-icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false">'
+        '<path fill="currentColor" d="M13 5.2V15h-2V5.2L7.8 8.4 6.4 7 12 1.4 17.6 7 16.2 8.4 13 5.2z'
+        'M5 11v8h14v-8h2v10H3V11h2z"/></svg>'
+    )
+
+
+def _going_check_svg() -> str:
+    return (
+        '<svg class="b-plan__go-check" width="22" height="22" viewBox="0 0 22 22" '
+        'aria-hidden="true" focusable="false">'
+        '<circle cx="11" cy="11" r="11" fill="#3dbe7a"/>'
+        '<path fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" '
+        'd="M6.2 11.3 9.3 14.4 15.8 7.8"/></svg>'
+    )
+
+
+def _going_ticket_href(session_id: int, action: str) -> str:
+    """Клик выпускает токен и уводит в чат бота. Сама ссылка ещё без токена — его нельзя кэшировать в HTML."""
+    return f"/api/public/going-tickets/open?session_id={int(session_id)}&action={action}"
+
+
+def _plan_going(view: Mapping[str, Any]) -> str:
+    """Строка «Я иду» в билете сеанса. Три состояния рисует ``place-share.js``.
+
+    На сайте нет initData. «Я иду» и «Передумал» открывают чат бота
+    ``/start go_<сеанс>_<токен>`` и ``/start ungo_<сеанс>_<токен>``.
+    «Ты идёшь» — только после того, как бот подтвердил токен.
     """
     from src.application.empty_state_telemetry import GOAL_TELEGRAM_CTA, SURFACE_PLACE, track_attrs
-    from src.application.place_links import going_start_param, public_telegram_cta_url
-    from src.shared.config import Settings
 
     card = view.get("card")
     if not isinstance(card, Mapping) or not card.get("id") or not _skating(card):
@@ -2844,23 +2878,38 @@ def _plan_going(view: Mapping[str, Any]) -> str:
     session_id = _plan_session_id(view)
     if session_id is None:
         return ""
-    url = public_telegram_cta_url(
-        Settings().webapp_base_url or "",
-        start_param=going_start_param(session_id),
-        surface="place_page",
-        city_id=int(card.get("city_id") or 0) or None,
-        arena_id=int(card["id"]),
-        session_id=session_id,
-    )
-    if not url:
-        return ""
+    url = _going_ticket_href(session_id, "go")
+    undo = _going_ticket_href(session_id, "ungo")
     track = track_attrs(
         GOAL_TELEGRAM_CTA, surface=SURFACE_PLACE, action="going", arena_id=int(card["id"])
     )
     return (
-        f'<div class="b-plan__go"><div><b>Пока никто из Glide</b>'
-        f"<small>Будь первым на этом сеансе</small></div>"
-        f'<a class="b-buypill" href="{_esc(url)}" rel="nofollow" {track}>Я иду</a></div>'
+        f'<div class="b-plan__go" data-state="idle" data-session-id="{int(session_id)}">'
+        f'<div class="b-plan__go-main">'
+        f'<span class="b-plan__go-faces" data-faces="0" aria-hidden="true"><i></i><i></i><i></i></span>'
+        f'<div class="b-plan__go-copy">'
+        f'<div class="b-plan__go-idle">'
+        f'<b class="b-plan__go-title">Пока никто не идёт</b>'
+        f"<small>Отметка через бота Glide в Telegram, займёт пару секунд</small>"
+        f"</div>"
+        f'<div class="b-plan__go-wait">'
+        f"<b>Нажми «Старт» в боте, чтобы отметка засчиталась</b>"
+        f'<small>Не открылся? <a class="b-plan__go-retry" href="{_esc(url)}" rel="nofollow">Открыть ещё раз</a></small>'
+        f"</div>"
+        f'<div class="b-plan__go-done">'
+        f'<b class="b-plan__go-you">{_going_check_svg()}Ты идёшь</b>'
+        f'<small><span class="b-plan__go-others"></span>'
+        f'<a class="b-plan__go-undo" href="{_esc(undo)}" rel="nofollow">Передумал</a>'
+        f"</small></div>"
+        f"</div></div>"
+        f'<div class="b-plan__go-actions">'
+        f'<a class="b-buypill b-plan__go-link" href="{_esc(url)}" rel="nofollow" {track}>'
+        f"{_telegram_go_icon_svg()}<span>Я иду</span></a>"
+        f'<span class="b-buypill b-buypill--outline b-plan__go-pending" role="status">'
+        f'<i class="b-plan__go-spin" aria-hidden="true"></i><span>Ждём Telegram</span></span>'
+        f'<button type="button" class="b-buypill b-plan__go-invite">'
+        f"{_share_go_icon_svg()}<span>Позвать своих</span></button>"
+        f"</div></div>"
     )
 
 

@@ -432,11 +432,9 @@ async def test_place_page_style_b_about_focus_and_day_fragments(app_use_test_db,
     assert resp.status_code == 200, resp.text
     html = resp.text
     assert blurb in html
-    where = re.search(r'<span class="b-plan__where">([^<]+)</span>', html)
-    assert where, "b-plan__where missing"
-    where_text = where.group(1)
-    assert place["name"] in where_text
-    assert "пр. Независимости, 25" in where_text
+    plan = html.split('id="plan"', 1)[1].split("</section>", 1)[0]
+    assert "b-plan__where" not in plan
+    assert "пр. Независимости, 25" in html
     assert re.search(
         r'<a class="b-day[^"]*" id="d-\d{4}-\d{2}-\d{2}" href="#d-\d{4}-\d{2}-\d{2}"[^>]*>'
         r".*?</a>\s*<div class=\"b-daypane\">",
@@ -1042,7 +1040,13 @@ async def test_partial_week_offers_schedule_watch_under_the_days(app_use_test_db
     assert "b-watch__arrow" in schedule and "b-watch__tg" in schedule
     assert f"start=watch_{place['arena_id']}" in schedule
     plan = resp.text.split('id="plan"', 1)[1].split("</section>", 1)[0]
-    assert "Я иду" in plan and "b-plan__go" in plan and "start=go_" in plan
+    assert "Я иду" in plan and "b-plan__go" in plan
+    assert "Отметка через бота Glide в Telegram" in plan
+    assert "Ждём Telegram" in plan and "Позвать своих" in plan and "Передумал" in plan
+    assert "going-tickets/open" in plan and "action=go" in plan and "action=ungo" in plan
+    assert plan.count('rel="nofollow"') >= 3
+    hrefs = re.findall(r'href="([^"]*going-tickets/open[^"]*)"', plan)
+    assert hrefs and all("k=" not in href for href in hrefs)
     assert schedule.index('class="b-sched"') < schedule.index('class="b-tickets"') < schedule.index('class="b-watch"')
     assert "Позвать" in resp.text
 
@@ -1097,11 +1101,17 @@ async def test_place_page_shows_nearby_cities_block_at_the_bottom(app_use_test_d
     html = resp.text
     assert "Лёд рядом" in html
     assert near_city in html
+    assert f'/p/{city_slug(near_city)}/' in html
     assert "Все города" in html
     assert 'href="/#cities"' in html
     # Блок в самом низу тела: после контактов / about.
     assert html.rfind("Лёд рядом") > html.rfind('class="b-sec')
-    assert f'/c/{city_slug(near_city)}' in html
+    near_slug = (
+        await db_session.execute(
+            text("SELECT slug FROM arena_profiles WHERE arena_id = :id"), {"id": near_arena}
+        )
+    ).scalar_one()
+    assert f'/p/{city_slug(near_city)}/{near_slug}' in html
 
 
 @pytest.mark.asyncio

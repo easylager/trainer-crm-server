@@ -439,6 +439,7 @@ async def resolve_entry_scope(
                 from src.application.place_links import (
                     parse_follow_start_param,
                     parse_going_start_param,
+                    parse_ungoing_start_param,
                     parse_watch_start_param,
                 )
 
@@ -447,7 +448,7 @@ async def resolve_entry_scope(
                 winter = parse_winter_start(sp)
                 winter_arena = winter[1] if winter is not None and winter[0] == "bell" else None
                 arena_id = parse_watch_start_param(sp) or parse_follow_start_param(sp) or winter_arena
-                going_sid = parse_going_start_param(sp)
+                going_sid = parse_going_start_param(sp) or parse_ungoing_start_param(sp)
                 if arena_id is None and going_sid is not None:
                     found = (
                         await session.execute(

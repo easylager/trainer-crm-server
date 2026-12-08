@@ -998,11 +998,12 @@ async def cmd_start(message: Message) -> None:
         await message.answer(watch_reply["text"], parse_mode=ParseMode.HTML, reply_markup=watch_markup)
         return
 
-    # «Я иду» со страницы катка: go_<сеанс>. Отметку ставит бот — у сайта нет initData.
-    from src.application.ice_going_bot_start import mark_going_from_bot_start, parse_going_start
+    # «Я иду» / «Передумал» со страницы катка. Отметку ставит и снимает бот — у сайта нет initData.
+    from src.application.ice_going_bot_start import mark_going_from_bot_start, parse_going_bot_start
 
-    going_session_id = parse_going_start(payload)
-    if going_session_id is not None:
+    going_launch = parse_going_bot_start(payload)
+    if going_launch is not None:
+        going_session_id, going_token, going_undo = going_launch
         async with async_session_factory() as db_session:
             going_reply = await mark_going_from_bot_start(
                 db_session,
@@ -1010,6 +1011,8 @@ async def cmd_start(message: Message) -> None:
                 ice_session_id=going_session_id,
                 webapp_base_url=Settings().webapp_base_url or "",
                 telegram_username=(message.from_user.username if message.from_user else None),
+                going=not going_undo,
+                ticket_token=going_token,
             )
         if going_reply is None:
             await message.answer(msg.CLIENT_START_WELCOME)

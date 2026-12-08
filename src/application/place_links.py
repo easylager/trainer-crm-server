@@ -197,13 +197,18 @@ def is_offer_watch_start(value: str | None) -> bool:
     return bool(match and match.group(2) and int(match.group(1)) > 0)
 
 
-# «Я иду» с сайта: ``/start go_<ice_session_id>``. Бот создаёт клиента и ставит отметку.
+# «Я иду» с сайта: ``/start go_<ice_session_id>`` или ``go_<id>_<токен>``.
+# Токен одноразовый: бот подтверждает его, страница спрашивает статус и только тогда пишет «Ты идёшь».
 GOING_START_PREFIX = "go_"
-_GOING_START_RE = re.compile(r"^go_(\d{1,9})$")
+_GOING_TOKEN = r"[A-Za-z0-9_-]{16,43}"
+_GOING_START_RE = re.compile(rf"^go_(\d{{1,9}})(?:_({_GOING_TOKEN}))?$")
 
 
-def going_start_param(session_id: int) -> str:
-    return f"{GOING_START_PREFIX}{int(session_id)}"
+def going_start_param(session_id: int, token: str | None = None) -> str:
+    param = f"{GOING_START_PREFIX}{int(session_id)}"
+    if token:
+        param = f"{param}_{token}"
+    return param
 
 
 def parse_going_start_param(value: str | None) -> int | None:
@@ -211,6 +216,35 @@ def parse_going_start_param(value: str | None) -> int | None:
     if not match or int(match.group(1)) <= 0:
         return None
     return int(match.group(1))
+
+
+# «Передумал»: ``/start ungo_<ice_session_id>`` или ``ungo_<id>_<токен>``. Тоже чат бота, не мини-апп.
+UNGOING_START_PREFIX = "ungo_"
+_UNGOING_START_RE = re.compile(rf"^ungo_(\d{{1,9}})(?:_({_GOING_TOKEN}))?$")
+
+
+def ungoing_start_param(session_id: int, token: str | None = None) -> str:
+    param = f"{UNGOING_START_PREFIX}{int(session_id)}"
+    if token:
+        param = f"{param}_{token}"
+    return param
+
+
+def parse_ungoing_start_param(value: str | None) -> int | None:
+    match = _UNGOING_START_RE.match((value or "").strip())
+    if not match or int(match.group(1)) <= 0:
+        return None
+    return int(match.group(1))
+
+
+def parse_going_launch(value: str | None) -> tuple[int, str | None, bool] | None:
+    """``(session_id, token | None, undo)``. ``undo`` — ссылка ``ungo_``."""
+    raw = (value or "").strip()
+    undo = bool(_UNGOING_START_RE.match(raw))
+    match = (_UNGOING_START_RE if undo else _GOING_START_RE).match(raw)
+    if not match or int(match.group(1)) <= 0:
+        return None
+    return int(match.group(1)), match.group(2), undo
 
 
 # Колокольчик сайта: ``follow_arena_<id>`` открывает мини-апп, оформляет подписку на каток и просит
