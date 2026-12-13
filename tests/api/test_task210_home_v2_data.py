@@ -327,7 +327,7 @@ async def test_glide_city_cookie_set_on_city_and_place_pages(app_use_test_db, db
         assert "Path=/" in cookie
         assert "samesite=lax" in cookie.lower()
         assert "httponly" in cookie.lower()
-        assert resp.headers["cache-control"] == "private, max-age=30, stale-while-revalidate=300"
+        assert resp.headers["cache-control"] == "private, max-age=60"
         assert "glide-city-pin.js" in resp.text
         assert pin in resp.text
 

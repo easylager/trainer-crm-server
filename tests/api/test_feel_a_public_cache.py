@@ -20,6 +20,7 @@ def _client() -> AsyncClient:
 
 
 _PUBLIC_CACHE = "private, max-age=30, stale-while-revalidate=300"
+_SEATS_CACHE = "private, max-age=60"
 
 
 @pytest.mark.asyncio
@@ -40,7 +41,7 @@ async def test_city_selection_cache_control(app_use_test_db, db_session) -> None
     async with _client() as client:
         resp = await client.get(f"/c/{slug}")
     assert resp.status_code == 200
-    assert resp.headers["cache-control"] == _PUBLIC_CACHE
+    assert resp.headers["cache-control"] == _SEATS_CACHE
 
 
 @pytest.mark.asyncio
@@ -50,7 +51,7 @@ async def test_place_page_cache_control(app_use_test_db, db_session) -> None:
     async with _client() as client:
         resp = await client.get(place["path"])
     assert resp.status_code == 200
-    assert resp.headers["cache-control"] == _PUBLIC_CACHE
+    assert resp.headers["cache-control"] == _SEATS_CACHE
 
 
 @pytest.mark.asyncio

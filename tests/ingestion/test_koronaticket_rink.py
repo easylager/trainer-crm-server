@@ -40,6 +40,8 @@ def test_parse_rink_nuxt_fixture() -> None:
 def test_format_capacity_note() -> None:
     assert format_capacity_note(12) == "12 мест"
     assert format_capacity_note(0) == "нет мест"
+    assert format_capacity_note(40, is_available=False) == "продажа закрыта"
+    assert format_capacity_note(0, is_available=False) == "нет мест"
 
 
 def test_enrich_zamok_slots_sets_capacity_note() -> None:
@@ -54,7 +56,8 @@ def test_enrich_zamok_slots_sets_capacity_note() -> None:
     ]
     matched = enrich_zamok_slots(slots, html)
     assert matched == 1
-    assert slots[0].capacity_note == "70 мест"
+    # В фикстуре 13:15 касса пометила is_available=false, хотя формула даёт 70.
+    assert slots[0].capacity_note == "продажа закрыта"
 
 
 @pytest.mark.asyncio
@@ -90,4 +93,4 @@ async def test_zamok_adapter_enriches_from_korona_fixture() -> None:
     now = datetime(2026, 10, 4, 6, 0, tzinfo=timezone.utc)
     drafts = IceSessionValidator().validate(IceSessionNormalizer().normalize(ext, job, now=now))
     slot = next(d for d in drafts if d.starts_at_local.hour == 13 and d.starts_at_local.minute == 15)
-    assert slot.capacity_note == "70 мест"
+    assert slot.capacity_note == "продажа закрыта"

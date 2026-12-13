@@ -10,7 +10,7 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import event, text
 
 from src.api.app import app
-from src.api.public_list_cache import PUBLIC_JSON_LIST_CACHE
+from src.api.public_list_cache import PUBLIC_JSON_FRESH_CACHE, PUBLIC_JSON_LIST_CACHE
 from src.application.arena_public_use_cases import _ONE_ARENA_SQL
 from src.application.session_load import invalidate_session_load_cache
 from src.application.ice_city_day import city_slug, invalidate_public_city_cache, resolve_city_by_ref
@@ -91,7 +91,7 @@ async def test_place_page_sql_does_not_scan_the_catalog(app_use_test_db, db_sess
         for marker in _CATALOG_WIDE_MARKERS:
             assert marker not in sql
     assert any("a.id = " in sql and "created_by_trainer_id" in sql for sql in cold_sql)
-    assert first.headers["cache-control"] == "private, max-age=30, stale-while-revalidate=300"
+    assert first.headers["cache-control"] == "private, max-age=60"
 
 
 @pytest.mark.asyncio
@@ -110,16 +110,21 @@ async def test_public_json_lists_are_cached_and_view_pages_are_not(app_use_test_
         config = await client.get("/api/public/ice/map-config")
         selection = await client.get(f"/c/{slug}")
         today = await client.get(f"/c/{slug}?t=ice&w=today")
-    for resp in (cities, ice_cities, services, arenas, sessions):
+    for resp in (cities, ice_cities, services):
         assert resp.status_code == 200, resp.text
         assert resp.headers["cache-control"] == PUBLIC_JSON_LIST_CACHE
+    assert arenas.status_code == 200, arenas.text
+    assert arenas.headers["cache-control"] == PUBLIC_JSON_FRESH_CACHE
+    assert sessions.status_code == 200, sessions.text
+    assert sessions.headers["cache-control"] == PUBLIC_JSON_FRESH_CACHE
     assert card.status_code == 200
     assert card.headers["cache-control"] == "no-store"
     assert "no-store" in nearest.headers["cache-control"]
     assert config.headers["cache-control"] == "no-store"
     assert selection.status_code == 200
-    assert selection.headers["cache-control"] == "private, max-age=30, stale-while-revalidate=300"
+    assert selection.headers["cache-control"] == "private, max-age=60"
     assert today.status_code == 200
+    # Подборка ?t=ice не рисует остаток мест, ей можно старый кэш.
     assert today.headers["cache-control"] == "private, max-age=30, stale-while-revalidate=300"
 
 

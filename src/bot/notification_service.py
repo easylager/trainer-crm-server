@@ -52,6 +52,7 @@ from src.ingestion.loop import (
     run_ice_source_alert_loop,
     run_ice_health_weekly_digest_loop,
     run_ice_ingest_scheduler_loop,
+    run_korona_seats_loop,
     run_ice_scheduler_watchdog_loop,
     run_ice_scrape_ttl_loop,
 )
@@ -137,6 +138,7 @@ async def main() -> None:
         asyncio.create_task(run_certificate_file_generation_loop(), name="certificate_file_generation"),
         asyncio.create_task(run_recurring_materialization_loop(), name="recurring_materialization"),
         asyncio.create_task(run_ice_ingest_scheduler_loop(), name="ice_ingest_scheduler"),
+        asyncio.create_task(run_korona_seats_loop(), name="korona_seats"),
         asyncio.create_task(run_ice_scrape_ttl_loop(), name="ice_scrape_ttl"),
         asyncio.create_task(run_ice_health_alert_loop(), name="ice_health_alert"),
         asyncio.create_task(run_ice_source_alert_loop(), name="ice_source_alert"),

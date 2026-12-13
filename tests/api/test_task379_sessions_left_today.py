@@ -15,7 +15,7 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import event, text
 
 from src.api.app import app
-from src.api.public_list_cache import PUBLIC_JSON_LIST_CACHE
+from src.api.public_list_cache import PUBLIC_JSON_FRESH_CACHE
 from src.application.arena_public_use_cases import list_public_ice_arenas
 from src.application.ice_session_use_cases import create_ice_session
 from tests.api.test_public_arenas import _add_future_session, _insert_arena, _insert_city
@@ -215,7 +215,7 @@ async def test_sessions_left_today_uses_arena_timezone(app_use_test_db, db_sessi
 
 @pytest.mark.asyncio
 async def test_ice_arenas_http_keeps_cache_and_query_count(app_use_test_db, db_session) -> None:
-    """Поле едет в JSON ленты; кэш и число запросов (список + медиа) прежние."""
+    """Поле едет в JSON ленты. Кэш ленты короткий: в ней есть остаток мест."""
     cid = await _insert_city(db_session, name=f"Http-{uuid.uuid4().hex[:6]}")
     aid = await _insert_arena(db_session, cid, name="По проводу")
     await _set_tz(db_session, aid, "Europe/Minsk")
@@ -232,8 +232,9 @@ async def test_ice_arenas_http_keeps_cache_and_query_count(app_use_test_db, db_s
         event.remove(bind, "before_cursor_execute", hook)
 
     assert resp.status_code == 200, resp.text
-    assert resp.headers["cache-control"] == PUBLIC_JSON_LIST_CACHE
-    assert "max-age=120" in resp.headers["cache-control"]
+    assert resp.headers["cache-control"] == PUBLIC_JSON_FRESH_CACHE
+    assert "max-age=60" in resp.headers["cache-control"]
+    assert "stale-while-revalidate" not in resp.headers["cache-control"]
     body = resp.json()
     assert set(body) == {
         "items",

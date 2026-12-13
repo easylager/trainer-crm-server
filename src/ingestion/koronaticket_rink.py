@@ -56,9 +56,11 @@ def remaining_seats(count: int, bought: int, locked: int, ordered: int) -> int:
     return max(0, int(count) - int(bought) - int(locked) - int(ordered))
 
 
-def format_capacity_note(remaining: int) -> str:
+def format_capacity_note(remaining: int, *, is_available: bool = True) -> str:
     if remaining <= 0:
         return "нет мест"
+    if not is_available:
+        return "продажа закрыта"
     return f"{remaining} мест"
 
 
@@ -145,7 +147,7 @@ def enrich_zamok_slots(slots: list[ExtractedSlot], korona_html: str) -> int:
         korona = by_key.get((local, start))
         if korona is None:
             continue
-        note = format_capacity_note(korona.remaining)
+        note = format_capacity_note(korona.remaining, is_available=korona.is_available)
         if len(note) > _CAPACITY_NOTE_MAX:
             note = note[: _CAPACITY_NOTE_MAX - 1] + "…"
         slot.capacity_note = note

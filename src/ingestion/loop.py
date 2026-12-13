@@ -322,6 +322,27 @@ async def run_ice_source_alert_loop() -> None:
             logger.exception("ice source alert tick failed")
 
 
+async def run_korona_seats_loop() -> None:
+    """Остаток мест «Замка» с кассы, без страницы ТЦ. Раз в минуту смотрим, не пора ли спросить."""
+    from src.infrastructure.db import async_session_factory
+    from src.ingestion.korona_seats import tick_korona_seats
+
+    while True:
+        await asyncio.sleep(ICE_INGEST_LOOP_INTERVAL_SEC)
+        try:
+            async with async_session_factory() as session:
+                if not await try_alert_tick_lock(session, "korona_seats"):
+                    continue
+                sent = await tick_korona_seats(session, now=datetime.now(timezone.utc))
+                await session.commit()
+                if sent:
+                    logger.info("korona seats alert: %s", ",".join(sent))
+        except asyncio.CancelledError:
+            break
+        except Exception:
+            logger.exception("korona seats tick failed")
+
+
 async def run_ice_health_weekly_digest_loop() -> None:
     """Sunday admin digest: silent sources, stale share, tier A count next to share."""
     from src.infrastructure.db import async_session_factory

@@ -32,7 +32,8 @@ NEARBY_SESSION_HORIZON_DAYS = 7
 _WEEK_SQL = text(
     f"""
     /* task246-week */
-    SELECT s.id, s.local_date, s.starts_at_local, s.ends_at_local,
+    SELECT s.id, s.local_date, s.starts_at_local, s.ends_at_local, s.starts_at_utc,
+           s.capacity_note, s.capacity_checked_at,
            s.price_adult_minor, s.price_child_minor, s.price_rental_minor, s.currency_code
     FROM ice_sessions s
     JOIN arenas a ON a.id = s.arena_id
@@ -125,7 +126,8 @@ _NEARBY_RINKS_SQL = text(
     ),
     nxt AS (
         SELECT DISTINCT ON (s.arena_id)
-               s.arena_id, s.local_date, s.starts_at_local
+               s.arena_id, s.local_date, s.starts_at_local, s.starts_at_utc,
+               s.capacity_note, s.capacity_checked_at
         FROM ice_sessions s
         JOIN peers pe ON pe.arena_id = s.arena_id
         WHERE s.status = 'active'
@@ -144,7 +146,9 @@ _NEARBY_RINKS_SQL = text(
     ),
     ranked AS (
         SELECT pe.arena_id, pe.name, pe.slug, pe.city_name,
-               nxt.local_date, nxt.starts_at_local, ph.photo_variants, ph.display_tone,
+               nxt.local_date, nxt.starts_at_local, nxt.starts_at_utc,
+               nxt.capacity_note, nxt.capacity_checked_at,
+               ph.photo_variants, ph.display_tone,
                (6371 * acos(LEAST(1.0, GREATEST(-1.0,
                   cos(radians(:olat)) * cos(radians(pe.latitude))
                   * cos(radians(pe.longitude) - radians(:olon))
@@ -179,7 +183,8 @@ _NEARBY_ARENAS_SQL = text(
     ),
     nxt AS (
         SELECT DISTINCT ON (s.arena_id)
-               s.arena_id, s.local_date, s.starts_at_local
+               s.arena_id, s.local_date, s.starts_at_local, s.starts_at_utc,
+               s.capacity_note, s.capacity_checked_at
         FROM ice_sessions s
         JOIN peers pe ON pe.arena_id = s.arena_id
         WHERE s.status = 'active'
@@ -196,7 +201,9 @@ _NEARBY_ARENAS_SQL = text(
         ORDER BY m.owner_id, m.sort_order, m.id
     )
     SELECT pe.arena_id, pe.name, pe.slug, pe.city_name,
-           nxt.local_date, nxt.starts_at_local, ph.photo_variants, ph.display_tone,
+           nxt.local_date, nxt.starts_at_local, nxt.starts_at_utc,
+           nxt.capacity_note, nxt.capacity_checked_at,
+           ph.photo_variants, ph.display_tone,
            (6371 * acos(LEAST(1.0, GREATEST(-1.0,
               cos(radians(:olat)) * cos(radians(pe.latitude))
               * cos(radians(pe.longitude) - radians(:olon))
@@ -311,9 +318,11 @@ def week_days(rows: list[Mapping[str, Any]], *, today: date) -> list[dict[str, A
         if day is None or not clock:
             continue
         sid = row.get("id")
-        by_day.setdefault(day, []).append(
-            {"time": clock, "id": int(sid) if sid is not None else None},
-        )
+        slot: dict[str, Any] = {"time": clock, "id": int(sid) if sid is not None else None}
+        note = str(row.get("capacity_note") or "").strip()
+        if note:
+            slot["capacity_note"] = note
+        by_day.setdefault(day, []).append(slot)
     out: list[dict[str, Any]] = []
     for day in sorted(by_day):
         sessions = sorted(by_day[day], key=lambda item: item["time"])
@@ -333,6 +342,18 @@ def week_days(rows: list[Mapping[str, Any]], *, today: date) -> list[dict[str, A
 
 def _weekday(day: date) -> str:
     return ("пн", "вт", "ср", "чт", "пт", "сб", "вс")[day.weekday()]
+
+
+def _seat_suffix(row: Mapping[str, Any], now: datetime) -> str:
+    from src.application.session_load import public_seat_label
+
+    label = public_seat_label(
+        row.get("capacity_note"),
+        checked_at=row.get("capacity_checked_at"),
+        starts_at=row.get("starts_at_utc"),
+        now=now,
+    )
+    return f" · {label}" if label else ""
 
 
 def _km(distance: float) -> str:
@@ -364,7 +385,18 @@ async def load_week(
         .mappings()
         .all()
     )
-    return [dict(row) for row in rows]
+    from src.application.session_load import is_cash_seat_note, shown_capacity_note
+
+    out = [dict(row) for row in rows]
+    for row in out:
+        if is_cash_seat_note(row.get("capacity_note")):
+            row["capacity_note"] = shown_capacity_note(
+                row.get("capacity_note"),
+                checked_at=row.get("capacity_checked_at"),
+                starts_at=row.get("starts_at_utc"),
+                now=now,
+            )
+    return out
 
 
 def nearby_section_html(
@@ -480,7 +512,7 @@ async def load_nearby(
                     "kind": "arena",
                     "name": str(row["name"]),
                     "href": place_path(city_name=city_name, slug=str(row["slug"] or "")),
-                    "line": f"{city_name} · {when} в\u00a0{clock}",
+                    "line": f"{city_name} · {when} в\u00a0{clock}{_seat_suffix(row, now)}",
                     "photo_url": b_photo_url(variants.get("card")),
                     "display_tone": bool(row.get("display_tone")),
                     "when": when,
@@ -567,7 +599,7 @@ async def load_nearby_same_city_arenas(
                 "kind": "arena",
                 "name": str(row["name"]),
                 "href": place_path(city_name=str(row["city_name"] or ""), slug=str(row["slug"] or "")),
-                "line": f"{when} в\u00a0{clock}",
+                "line": f"{when} в\u00a0{clock}{_seat_suffix(row, now)}",
                 "photo_url": b_photo_url(variants.get("card")),
                 "display_tone": bool(row.get("display_tone")),
                 "when": when,

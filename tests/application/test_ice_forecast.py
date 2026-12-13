@@ -148,7 +148,19 @@ def test_ru_tickets_and_live_line_thresholds() -> None:
     sat_levels = (LEVEL_MEDIUM, LEVEL_BUSY, LEVEL_BUSY)
     sun_levels = (LEVEL_MEDIUM, LEVEL_BUSY, LEVEL_CALM)
 
-    def line(left: int, capacity: int = 180, hour: int = 19) -> str | None:
+    def line(
+        left: int,
+        capacity: int = 180,
+        hour: int = 19,
+        *,
+        minutes_before: int = 180,
+        note: str | None = None,
+        fresh: bool = True,
+    ) -> str | None:
+        start = datetime(_SAT.year, _SAT.month, _SAT.day, hour, 0, tzinfo=MINSK)
+        moment = start - timedelta(minutes=minutes_before)
+        if note is None:
+            note = f"{left} мест" if left else "нет мест"
         return live_line_from_slots(
             [
                 SaleSlot(
@@ -158,17 +170,24 @@ def test_ru_tickets_and_live_line_thresholds() -> None:
                     capacity=capacity,
                     sold=capacity - left,
                     held=0,
+                    checked_at=moment if fresh else None,
+                    capacity_note=note,
+                    starts_at_utc=start,
                 )
             ],
             saturday=_SAT,
             sunday=_SUN,
             saturday_levels=sat_levels,
             sunday_levels=sun_levels,
+            now=moment,
         )
 
     assert line(23) == "В Замок на сб 19:00 осталось 23 билета."
     assert line(100) is None
-    assert line(0) is None
+    assert line(0) == "В Замок на сб 19:00 нет мест."
+    assert line(23, fresh=False) is None
+    assert line(23, minutes_before=30) == "В Замок на сб 19:00 мало мест, проверь в кассе."
+    assert line(40, note="продажа закрыта") == "В Замок на сб 19:00 продажа закрыта."
     assert line(1, capacity=10) == "В Замок на сб 19:00 осталось 1 билет."
     assert line(2, capacity=10) == "В Замок на сб 19:00 осталось 2 билета."
     assert line(5, capacity=20) == "В Замок на сб 19:00 осталось 5 билетов."
@@ -551,6 +570,17 @@ async def test_live_line_uses_latest_snapshot(db_session: AsyncSession) -> None:
         ),
         {"aid": arena_id, "d": day},
     )
+    checked = datetime(day.year, day.month, day.day, 16, 0, tzinfo=MINSK)
+    await db_session.execute(
+        text(
+            """
+            UPDATE ice_sessions
+            SET capacity_note = '23 мест', capacity_checked_at = :checked
+            WHERE arena_id = :aid AND local_date = :d
+            """
+        ),
+        {"aid": arena_id, "d": day, "checked": checked},
+    )
     slots = await load_sale_slots(db_session, saturday=day, sunday=sunday)
     assert len(slots) == 1
     assert slots[0].sold == 157
@@ -560,6 +590,7 @@ async def test_live_line_uses_latest_snapshot(db_session: AsyncSession) -> None:
         sunday=sunday,
         saturday_levels=(LEVEL_MEDIUM, LEVEL_BUSY, LEVEL_BUSY),
         sunday_levels=(LEVEL_MEDIUM, LEVEL_BUSY, LEVEL_CALM),
+        now=checked,
     )
     assert line == "В Замок на сб 19:00 осталось 23 билета."
 

@@ -18,21 +18,13 @@ due у job).
 
 ### Остатки мест на Замке (Korona)
 
-Цифры на чипах обновляются при каждом успешном прогоне `zamok_html_v1` (tczamok + koronaticket). В спеке задано **`poll_minutes: 15`** — планировщик перечитывает источник примерно каждые 15 минут днём (см. `next_poll_at` в `src/ingestion/freshness.py`), без ручного `run_ice_ingest_once`.
+Число мест берёт отдельный шаг `tick_korona_seats` в `ice-platform-notification`. Ему не нужна страница tczamok.by. Днём он спрашивает кассу примерно раз в 5 минут, за 2 часа до сеанса и в выходные раз в 2–3 минуты. Цифру показываем, только если проверка была не позже 20 минут назад.
 
-После смены `poll_minutes` в спеке один раз применить конфиг на проде:
+`poll_minutes` и `requires_by_egress` у задания `zamok_html_v1` этот шаг не меняет. Расписание по-прежнему читает страница ТЦ.
 
-```bash
-bash scripts/run_ice_ingest_prod_local.sh scripts/seed_ice_parser_jobs.py --apply --i-know-this-is-prod
-```
+С 11.12.2026 прод до tczamok.by не достаёт: 10.12 в 10:49 был один HTTP 403 на `/entertainments/ice-rink`, последний успешный прогон 11.12 в 00:08, с 00:25 в `ice_scrape_runs` только `TimeoutError` без HTTP-статуса. Это таймаут клиента на 20 секунд, не дедлайн задания (тот пишет «extract timed out after …»). Касса в этих прогонах не запрашивается: её читают после HTML ТЦ, а ошибка кассы в старом парсере не роняет прогон. `requires_by_egress` у Замка выключен. `BY_EGRESS_PROXY_URL` нет ни у `api-server`, ни у `ice-platform-notification`. Задания с этим флагом (`ledlife_origin_html_v1`, `zhodino_sdyushor_v1`) выключены и обновлялись с ноутбука.
 
-Либо точечно в SQL (если seed не гоняете):
-
-```sql
-UPDATE ice_parser_jobs
-SET config = config || '{"poll_minutes": 15}'::jsonb
-WHERE parser_key = 'zamok_html_v1';
-```
+Предложение, конфиг не меняли: поставить белорусский прокси в `BY_EGRESS_PROXY_URL` сервиса `ice-platform-notification` и только после проверки с него включить `requires_by_egress` у `zamok_html_v1`. Пока прокси нет, опрос кассы идёт напрямую. Если касса молчит дольше 30 минут днём, админ получает алерт, а число мест скрыто.
 
 ## Предусловия
 

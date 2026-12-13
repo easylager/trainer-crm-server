@@ -1234,8 +1234,22 @@ describe('TASK-290: живой остаток вместо полоски', () =
     assert.deepEqual(pick(liveSeats('20 мест')), { label: 'осталось\u00a020', low: true, gone: false });
     assert.deepEqual(pick(liveSeats('12 мест')), { label: 'осталось\u00a012', low: true, gone: false });
     assert.deepEqual(pick(liveSeats('нет мест')), { label: 'нет мест', low: true, gone: true });
+    assert.deepEqual(pick(liveSeats('продажа закрыта')), { label: 'продажа закрыта', low: true, gone: true });
+    assert.deepEqual(pick(liveSeats('мало мест, проверь в кассе')), {
+      label: 'мало мест, проверь в кассе', low: true, gone: false,
+    });
     assert.equal(liveSeats('30–35 человек'), null);
     assert.equal(liveSeats(''), null);
+  });
+
+  it('на времени видно и «96 мест», не только остаток до двадцати', () => {
+    const { liveSeats, seatChipLabel } = loadModel();
+    assert.equal(seatChipLabel(liveSeats('96 мест')), '96 мест');
+    assert.equal(seatChipLabel(liveSeats('20 мест')), 'осталось\u00a020');
+    assert.equal(seatChipLabel(liveSeats('мало мест, проверь в кассе')), 'мало мест, проверь в кассе');
+    assert.equal(seatChipLabel(liveSeats('продажа закрыта')), 'продажа закрыта');
+    assert.equal(seatChipLabel(liveSeats('нет мест')), 'нет мест');
+    assert.equal(seatChipLabel(null), '');
   });
 
   it('с вместимостью: полоска — когда раскупили треть, цифра «72 из 115» (TASK-333)', () => {
@@ -1252,6 +1266,7 @@ describe('TASK-290: живой остаток вместо полоски', () =
     assert.equal(liveSeats('72 мест').filling, false);
     assert.equal(seatsFreeText(liveSeats('72 мест')), '72 места');
     assert.equal(seatsFreeText(liveSeats('нет мест', 115)), '');
+    assert.equal(seatsFreeText(liveSeats('мало мест, проверь в кассе', 115)), 'мало мест, проверь в кассе');
   });
 
   it('при остатке из кассы подсказка не объясняет ни его, ни полоску (TASK-333)', () => {
@@ -1342,6 +1357,11 @@ describe('тёплый кэш карточки (TASK-332)', () => {
     assert.deepEqual(got.card, { id: 3 });
     assert.deepEqual(got.sessions, { days: [] });
     assert.equal(readArenaWarm(st, '3', 1500 + ARENA_WARM_TTL_MS + 1), null);
+    writeArenaWarm(st, '3', {
+      sessions: { days: [{ sessions: [{ capacity_note: '96 мест' }] }] },
+    }, 2000);
+    assert.equal(readArenaWarm(st, '3', 2000 + 30 * 1000).sessions.days[0].sessions[0].capacity_note, '96 мест');
+    assert.equal(readArenaWarm(st, '3', 2000 + 61 * 1000).sessions.days[0].sessions[0].capacity_note, undefined);
     assert.equal(readArenaWarm(st, '4', 2000), null);
   });
 

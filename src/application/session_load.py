@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 import time
 from dataclasses import dataclass, field
-from datetime import date, datetime, time as dt_time
+from datetime import date, datetime, time as dt_time, timedelta, timezone
 from typing import Any, Iterable, Mapping, Sequence
 
 from sqlalchemy import text
@@ -52,7 +52,48 @@ _LEVEL_RANK: dict[LoadLevel, int] = {LEVEL_CALM: 0, LEVEL_MEDIUM: 1, LEVEL_BUSY:
 
 
 LOW_SEATS = 30
+SEAT_CHECK_MAX_AGE = timedelta(minutes=20)
+VAGUE_WINDOW = timedelta(minutes=60)
+VAGUE_SEAT_LABEL = "мало мест, проверь в кассе"
+CLOSED_SEAT_LABEL = "продажа закрыта"
+_FUTURE_SKEW = timedelta(minutes=2)
 _LIVE_SEATS_RE = re.compile(r"^(\d+)\s+мест[а-я]*$", re.IGNORECASE)
+
+
+def _as_utc(value: datetime) -> datetime:
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
+
+
+def is_cash_seat_note(note: object) -> bool:
+    """Заметка кассы, а не «30–35 человек» у ОХМ."""
+    text = str(note or "").strip().lower()
+    if text in {"нет мест", CLOSED_SEAT_LABEL, VAGUE_SEAT_LABEL}:
+        return True
+    return _LIVE_SEATS_RE.match(text) is not None
+
+
+def seat_check_is_fresh(
+    checked_at: datetime | None,
+    now: datetime,
+    *,
+    max_age: timedelta = SEAT_CHECK_MAX_AGE,
+) -> bool:
+    """Проверка кассы не старше max_age. Далеко в будущем — не свежая."""
+    if not isinstance(checked_at, datetime):
+        return False
+    skew = _as_utc(checked_at) - _as_utc(now)
+    if skew > _FUTURE_SKEW:
+        return False
+    return _as_utc(now) - _as_utc(checked_at) <= max_age
+
+
+def starts_within(starts_at: datetime | None, now: datetime, *, window: timedelta) -> bool:
+    if not isinstance(starts_at, datetime):
+        return False
+    delta = _as_utc(starts_at) - _as_utc(now)
+    return timedelta(0) < delta < window
 
 
 def live_seats(note: object) -> tuple[int, str] | None:
@@ -64,8 +105,11 @@ def live_seats(note: object) -> tuple[int, str] | None:
     from src.application.ice_city_day import plural_ru
 
     text = str(note or "").strip()
-    if text.lower() == "нет мест":
+    low = text.lower()
+    if low == "нет мест":
         return 0, "нет мест"
+    if low == CLOSED_SEAT_LABEL:
+        return 0, CLOSED_SEAT_LABEL
     match = _LIVE_SEATS_RE.match(text)
     if not match:
         return None
@@ -73,17 +117,73 @@ def live_seats(note: object) -> tuple[int, str] | None:
     return n, f"{n} {plural_ru(n, 'место', 'места', 'мест')}"
 
 
+def shown_capacity_note(
+    note: object,
+    *,
+    checked_at: datetime | None,
+    starts_at: datetime | None,
+    now: datetime,
+) -> str | None:
+    """Что можно показать человеку. Старую цифру кассы не показываем.
+
+    Чужие заметки возвращаем как есть. За час до сеанса и при 30 местах и меньше
+    точное число прячем: за это время касса часто уходит в ноль между опросами.
+    """
+    raw = str(note).strip() if note is not None else ""
+    if not raw:
+        return None
+    if not is_cash_seat_note(raw):
+        return raw
+    if not seat_check_is_fresh(checked_at, now):
+        return None
+    seats = live_seats(raw)
+    if (
+        seats is not None
+        and 0 < seats[0] <= LOW_SEATS
+        and starts_within(starts_at, now, window=VAGUE_WINDOW)
+    ):
+        return VAGUE_SEAT_LABEL
+    return raw
+
+
+def public_seat_label(
+    note: object,
+    *,
+    checked_at: datetime | None,
+    starts_at: datetime | None,
+    now: datetime,
+) -> str | None:
+    """Короткая фраза для ленты, тизера и «Лёд рядом». Нет свежей кассы — None."""
+    shown = shown_capacity_note(note, checked_at=checked_at, starts_at=starts_at, now=now)
+    if not is_cash_seat_note(shown):
+        return None
+    if str(shown).strip().lower() == VAGUE_SEAT_LABEL:
+        return VAGUE_SEAT_LABEL
+    seats = live_seats(shown)
+    if seats is None:
+        return None
+    return seats[1]
+
+
 def live_seats_plan_line(note: object) -> str:
+    text = str(note or "").strip().lower()
+    if text == VAGUE_SEAT_LABEL:
+        return "Мало мест, проверь в кассе"
+    if text == CLOSED_SEAT_LABEL:
+        return "Продажа закрыта"
     seats = live_seats(note)
     if seats is None:
         return ""
     n, label = seats
     if n == 0:
         return "Мест не осталось"
-    return f"Осталось {label}" + (" — лучше взять сейчас" if n <= LOW_SEATS else "")
+    return f"Осталось {label}" + (", лучше взять сейчас" if n <= LOW_SEATS else "")
 
 
 def live_seats_html(note: object) -> str:
+    text = str(note or "").strip()
+    if text.lower() == VAGUE_SEAT_LABEL:
+        return f'<span class="b-seats b-seats--low">{VAGUE_SEAT_LABEL}</span>'
     seats = live_seats(note)
     if seats is None:
         return ""

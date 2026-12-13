@@ -156,7 +156,9 @@ async def get_public_ice_arenas(
     несёт ``venue_type_facets`` — типы, реально представленные в городе, чтобы
     клиент не рисовал чип, за которым пусто. ``season_facet`` — счётчик «Зимой».
     """
-    set_public_json_list_cache(response)
+    # В ленте есть остаток мест. Дольше минуты его не держим, и без
+    # stale-while-revalidate: иначе старая цифра живёт ещё две минуты.
+    set_public_json_fresh_cache(response)
     svc_value = clean_svc(svc)
     try:
         return await list_public_ice_arenas(
@@ -332,7 +334,7 @@ async def get_public_arena_sessions(
     )
     if payload is None:
         raise HTTPException(status_code=404, detail="Arena not found")
-    set_public_json_list_cache(response)
+    set_public_json_fresh_cache(response)
     return payload
 
 

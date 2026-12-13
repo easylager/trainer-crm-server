@@ -3475,6 +3475,7 @@ async def get_client_hub_bootstrap(
 
 @router.get("/client/hub/ice-teaser")
 async def get_client_hub_ice_teaser_refined(
+    response: Response,
     near: str | None = Query(None, description="lat,lon — client geolocation, best-effort"),
     principal: MiniAppPrincipal = Depends(get_client_miniapp_principal),
     session: AsyncSession = Depends(get_session),
@@ -3489,6 +3490,8 @@ async def get_client_hub_ice_teaser_refined(
     entirely and gets the same teaser bootstrap would have given — this only refines the
     cityless case.
     """
+    # В ответе остаток мест. Персональный GET без заголовка браузер может придержать.
+    response.headers["Cache-Control"] = "no-store"
     telegram_id = client_catalog_telegram_key(principal)
     near_pt = None
     if near:

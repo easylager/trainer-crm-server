@@ -80,7 +80,7 @@
   var lastServerWhenSig = '';
   /* TASK-182 (F4): запрос ленты в полёте — boot не дублирует его вторым loadList. */
   var pendingGen = 0;
-  var LIST_STALE_MS = 5 * 60 * 1000;
+  var LIST_STALE_MS = 60 * 1000;
   var listFetchedAt = 0;
   /* Скролл после возврата с карточки: применить только когда лента уже в DOM. */
   var pendingScrollY = 0;
@@ -1652,7 +1652,10 @@
       '</span>';
     var facts = '';
     if (v.isSession) {
-      facts = v.prices ? '<span class="ice-board__prices">' + esc(v.prices) + '</span>' : '';
+      var bits = [];
+      if (v.prices) bits.push(esc(v.prices));
+      if (v.seats) bits.push(esc(v.seats));
+      facts = bits.length ? '<span class="ice-board__prices">' + bits.join(' · ') + '</span>' : '';
     } else if (v.status) {
       facts = '<span class="ice-board__status">' + esc(v.status) + '</span>';
     }
@@ -2417,8 +2420,16 @@
     });
   }
 
+  function stampSeatFreshness(items) {
+    var at = Date.now();
+    (items || []).forEach(function (item) {
+      if (item && item.live && item.live.seats_label) item.live.seats_fetched_at = at;
+    });
+  }
+
   function applyArenaPayload(data) {
     var incoming = (data && data.items) || [];
+    stampSeatFreshness(incoming);
     var scope = M.catalogScope(state.intent, state.venueTypes);
     if (scope === 'shop') {
       state.shopSourceItems = incoming.slice();
@@ -2866,6 +2877,7 @@
         if (gen !== fetchGen) return;
         state.loadingMore = false;
         var incoming = (data && data.items) || [];
+        stampSeatFreshness(incoming);
         state.items = M.appendPage(state.items, incoming);
         if (!coach) state.cursor = (data && data.next_cursor) || null;
         if (data && data.total != null) state.total = data.total;

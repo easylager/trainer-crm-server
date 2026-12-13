@@ -256,6 +256,7 @@
     var facts = [kindLabel(payload.kind)];
     var price = formatPrice(payload.price_adult_minor, payload.currency_code);
     if (price) facts.push(price);
+    if (payload.seats_label) facts.push(payload.seats_label);
     var S = staleApi();
     if (S && S.STALE_SHORT && S.scheduleStaleFlag(payload)) facts.push(S.STALE_SHORT);
     var name = String(payload.arena_name || '').trim();

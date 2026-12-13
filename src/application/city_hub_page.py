@@ -1736,6 +1736,7 @@ def _b_place_session_href(view: Mapping[str, Any], rink: Mapping[str, Any], sess
 
 
 def _b_one_today(view: Mapping[str, Any], rink: Mapping[str, Any]) -> str:
+    from src.application.session_load import live_seats_html
     from src.application.style_b import section
 
     today = view["today"]
@@ -1762,9 +1763,10 @@ def _b_one_today(view: Mapping[str, Any], rink: Mapping[str, Any]) -> str:
             sub.append(_b_soon(minutes))
         sub_html = f'<span class="b-ticket__sub">{_esc(" · ".join(sub))}</span>' if sub else ""
         sid_attr = f' data-session-id="{int(sid)}"' if sid is not None else ""
+        seats = live_seats_html(row.get("capacity_note"))
         tickets.append(
             f'<a class="{klass}" href="{_esc(href or "#")}"{sid_attr}>'
-            f'<span class="b-ticket__time">{_esc(start)}</span>{sub_html}</a>'
+            f'<span class="b-ticket__time">{_esc(start)}</span>{seats}{sub_html}</a>'
         )
     amenities = rink.get("amenities") if isinstance(rink.get("amenities"), Mapping) else {}
     price = price_sentence(
@@ -1784,6 +1786,7 @@ def _b_one_today(view: Mapping[str, Any], rink: Mapping[str, Any]) -> str:
 
 
 def _b_one_week(view: Mapping[str, Any], rink: Mapping[str, Any]) -> str:
+    from src.application.session_load import live_seats_html
     from src.application.style_b import section
 
     days = [d for d in week_days(list(view.get("week_rows") or []), today=view["today"]) if d["date"] != view["today"]]
@@ -1803,9 +1806,10 @@ def _b_one_week(view: Mapping[str, Any], rink: Mapping[str, Any]) -> str:
                 href = _b_place_session_href(view, rink, int(slot["id"]))
                 if not href:
                     continue
+                seats = live_seats_html(slot.get("capacity_note"))
                 ticket_bits.append(
                     f'<a class="b-ticket b-ticket--week" href="{_esc(href)}" data-session-id="{int(slot["id"])}">'
-                    f'<span class="b-ticket__time">{_esc(slot["time"])}</span></a>'
+                    f'<span class="b-ticket__time">{_esc(slot["time"])}</span>{seats}</a>'
                 )
             times_html = f'<div class="b-tickets b-tickets--week">{"".join(ticket_bits)}</div>'
         else:

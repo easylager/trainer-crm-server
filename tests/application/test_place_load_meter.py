@@ -39,9 +39,12 @@ def test_live_seats_parse_and_plural() -> None:
     assert live_seats("нет мест") == (0, "нет мест")
     assert live_seats("30–35 человек") is None
     assert live_seats(None) is None
-    assert live_seats_plan_line("23 мест") == "Осталось 23 места — лучше взять сейчас"
+    assert live_seats_plan_line("23 мест") == "Осталось 23 места, лучше взять сейчас"
     assert live_seats_plan_line("110 мест") == "Осталось 110 мест"
     assert live_seats_plan_line("нет мест") == "Мест не осталось"
+    assert live_seats("продажа закрыта") == (0, "продажа закрыта")
+    assert live_seats_plan_line("продажа закрыта") == "Продажа закрыта"
+    assert live_seats_plan_line("мало мест, проверь в кассе") == "Мало мест, проверь в кассе"
 
 
 def test_ticket_shows_live_seats_instead_of_meter() -> None:
@@ -53,3 +56,26 @@ def test_ticket_shows_live_seats_instead_of_meter() -> None:
     assert '<span class="b-seats">110 мест</span>' in plenty
     ohm_note = _b_ticket(_slot(typical_load_level="busy", capacity_note="30–35 человек"), **kw)
     assert "b-load" in ohm_note and "b-seats" not in ohm_note
+    vague = _b_ticket(_slot(typical_load_level="busy", capacity_note="мало мест, проверь в кассе"), **kw)
+    assert "мало мест, проверь в кассе" in vague and "b-load" not in vague
+    closed = _b_ticket(_slot(typical_load_level="busy", capacity_note="продажа закрыта"), **kw)
+    assert "продажа закрыта" in closed and "b-load" not in closed
+
+
+def test_stale_cash_note_is_hidden_and_last_hour_goes_vague() -> None:
+    from datetime import datetime, timedelta, timezone
+
+    from src.application.session_load import shown_capacity_note
+
+    start = datetime(2026, 12, 12, 18, 0, tzinfo=timezone.utc)
+    fresh = start - timedelta(minutes=5)
+    assert shown_capacity_note("96 мест", checked_at=fresh, starts_at=start, now=fresh) == "96 мест"
+    assert shown_capacity_note("30–35 человек", checked_at=None, starts_at=start, now=fresh) == "30–35 человек"
+    stale = fresh - timedelta(minutes=21)
+    assert shown_capacity_note("96 мест", checked_at=stale, starts_at=start, now=fresh) is None
+    soon = start - timedelta(minutes=40)
+    assert (
+        shown_capacity_note("23 мест", checked_at=soon, starts_at=start, now=soon)
+        == "мало мест, проверь в кассе"
+    )
+    assert shown_capacity_note("31 мест", checked_at=soon, starts_at=start, now=soon) == "31 мест"
