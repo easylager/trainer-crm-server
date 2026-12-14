@@ -105,6 +105,7 @@
     var word = venueWord(session && session.venue_type);
     var place = name;
     if (word) place += ' · ' + word;
+    if (session && session.seats_label) place += ' · ' + session.seats_label;
     var day = dayLabel(session && session.local_date, now);
     if (day && day !== 'Сегодня') place = day + ' · ' + place;
     var S = staleApi();

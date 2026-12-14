@@ -24,7 +24,8 @@
 
 | Источник | Где крутится | Нужен BY IP |
 |---|---|---|
-| Минск-Арена, Чижовка, Замок, большинство региональных BY | `notification_service` на Railway | нет |
+| Минск-Арена, Чижовка, большинство региональных BY | `notification_service` на Railway | нет |
+| ТЦ Замок | тот же воркер, флаг `requires_by_egress` выключен | с 11.12.2026 воркер не открывает tczamok.by. Прокси в env нет. Флаг не включать, пока нет `BY_EGRESS_PROXY_URL` |
 | **ledlife.by** (СДЮШОР, `minsk-ledlife`, arena_id 4) | см. ниже | **да** |
 | **ХК «Юность»** (arena_id 8) | [ice-ingest-junost-instagram.md](ice-ingest-junost-instagram.md) | нет (ручной caption IG) |
 

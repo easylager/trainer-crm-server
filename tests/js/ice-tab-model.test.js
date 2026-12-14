@@ -664,6 +664,20 @@ describe('formatLiveLine (prototype: three prices, not mashed live.text)', () =>
     assert.match(text, /ещё 3/);
     assert.ok(!text.includes('12 / 8'));
     assert.ok(!/11:00 · 12 BYN/.test(text));
+    const withSeats = formatLiveLine({
+      ...sessionItem,
+      live: { ...sessionItem.live, seats_label: '23 места' },
+    }, new Date('2026-09-06T08:00:00Z'));
+    assert.match(withSeats, /23 места/);
+    const stale = formatLiveLine({
+      ...sessionItem,
+      live: {
+        ...sessionItem.live,
+        seats_label: '96 мест',
+        seats_fetched_at: Date.now() - 61 * 1000,
+      },
+    }, new Date('2026-09-06T08:00:00Z'));
+    assert.ok(!stale.includes('96 мест'));
   });
 
   it('keeps trainer/group live.text as-is', () => {
@@ -1216,6 +1230,20 @@ describe('boardCardView (TASK-090: карточка-табло)', () => {
     assert.equal(v.time, '18:15');
     assert.equal(v.day, 'Сегодня');
     assert.equal(v.isSession, true);
+  });
+
+  it('остаток мест стоит на карточке сеанса и пропадает через минуту', () => {
+    const { boardCardView } = loadModel();
+    const fresh = boardCardView({
+      ...sessionItem,
+      live: { ...sessionItem.live, seats_label: '70 мест', seats_fetched_at: Date.now() },
+    }, now);
+    assert.equal(fresh.seats, '70 мест');
+    const old = boardCardView({
+      ...sessionItem,
+      live: { ...sessionItem.live, seats_label: '96 мест', seats_fetched_at: Date.now() - 61 * 1000 },
+    }, now);
+    assert.equal(old.seats, '');
   });
 
   it('AC-001: полноширинный кадр — card, thumb только в srcset', () => {

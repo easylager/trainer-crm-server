@@ -23,6 +23,7 @@ ALERT_TICK_LOCKS = {
     "ice_health_weekly_digest": 3,
     "ice_scheduler_watchdog": 4,
     "winter_daily_summary": 5,
+    "korona_seats": 6,
 }
 
 KEY_SILENT_SOURCES_DAILY = "ice_health_silent_daily"

@@ -508,6 +508,14 @@ def _build_live(item: dict[str, Any], *, intent: str, today: date) -> dict[str, 
         session_currency = item.get("next_currency_code") or currency
         price = _format_price_minor(item.get("next_price_adult_minor"), session_currency)
         more = max(0, int(item.get("future_session_count") or 0) - 1)
+        from src.application.session_load import public_seat_label
+
+        seats_label = public_seat_label(
+            item.get("next_capacity_note"),
+            checked_at=item.get("next_capacity_checked_at"),
+            starts_at=item.get("next_starts_at_utc"),
+            now=datetime.now(timezone.utc),
+        )
         parts = [f"{_date_label(local_date, today)} {format_clock(hhmm)}".strip()]
         if price:
             parts.append(price)
@@ -529,6 +537,7 @@ def _build_live(item: dict[str, Any], *, intent: str, today: date) -> dict[str, 
             "currency_code": session_currency,
             "more_count": more,
             "schedule_basis": item.get("next_schedule_basis") or "live",
+            **({"seats_label": seats_label} if seats_label else {}),
         }
     if intent == INTENT_COACH:
         trainers = int(item.get("trainer_count") or 0)
@@ -644,6 +653,8 @@ SELECT
     nxt.price_rental_minor AS next_price_rental_minor,
     nxt.currency_code AS next_currency_code,
     nxt.schedule_basis AS next_schedule_basis,
+    nxt.capacity_note AS next_capacity_note,
+    nxt.capacity_checked_at AS next_capacity_checked_at,
     nxw.id AS win_session_id,
     nxw.kind AS win_kind,
     nxw.starts_at_utc AS win_starts_at_utc,
@@ -654,6 +665,8 @@ SELECT
     nxw.price_rental_minor AS win_price_rental_minor,
     nxw.currency_code AS win_currency_code,
     nxw.schedule_basis AS win_schedule_basis,
+    nxw.capacity_note AS win_capacity_note,
+    nxw.capacity_checked_at AS win_capacity_checked_at,
     COALESCE(sa.future_count, 0) AS future_session_count,
     COALESCE(sa.sessions_left_today, 0) AS sessions_left_today,
     COALESCE(sa.sessions_48h, 0) AS sessions_48h,
@@ -675,7 +688,7 @@ JOIN cities c ON c.id = a.city_id
 LEFT JOIN LATERAL (
     SELECT s.id, s.kind, s.starts_at_utc, s.local_date, s.starts_at_local,
            s.price_adult_minor, s.price_child_minor, s.price_rental_minor, s.currency_code,
-           s.schedule_basis
+           s.schedule_basis, s.capacity_note, s.capacity_checked_at
     FROM ice_sessions s
     WHERE s.arena_id = a.id AND {session_sql}
     ORDER BY s.starts_at_utc
@@ -686,7 +699,7 @@ LEFT JOIN LATERAL (
 LEFT JOIN LATERAL (
     SELECT s.id, s.kind, s.starts_at_utc, s.local_date, s.starts_at_local,
            s.price_adult_minor, s.price_child_minor, s.price_rental_minor, s.currency_code,
-           s.schedule_basis
+           s.schedule_basis, s.capacity_note, s.capacity_checked_at
     FROM ice_sessions s
     WHERE s.arena_id = a.id AND {session_sql}
       AND s.starts_at_utc >= :win_from AND s.starts_at_utc < :win_to
@@ -1964,6 +1977,8 @@ _WINDOW_FIELDS = (
     ("win_price_rental_minor", "next_price_rental_minor"),
     ("win_currency_code", "next_currency_code"),
     ("win_schedule_basis", "next_schedule_basis"),
+    ("win_capacity_note", "next_capacity_note"),
+    ("win_capacity_checked_at", "next_capacity_checked_at"),
 )
 
 
@@ -2077,7 +2092,9 @@ SELECT
     s.local_date,
     s.starts_at_local,
     s.price_adult_minor,
-    s.currency_code
+    s.currency_code,
+    s.capacity_note,
+    s.capacity_checked_at
 FROM ice_sessions s
 JOIN arenas a ON a.id = s.arena_id
 LEFT JOIN arena_profiles p ON p.arena_id = a.id
@@ -2110,6 +2127,8 @@ LIMIT 4
         if alat is not None and alon is not None:
             nlat, nlon = near
             distance_km = haversine_km(nlat, nlon, float(alat), float(alon))
+    from src.application.session_load import public_seat_label
+
     def _session_public_path(r: Mapping[str, Any]) -> str | None:
         slug = r.get("arena_slug")
         city_name = r.get("city_name")
@@ -2141,6 +2160,18 @@ LIMIT 4
             "currency_code": r["currency_code"],
             # TASK-180: > 6 ч без удачного прогона — хаб помечает «могло измениться».
             "schedule_stale": int(r["arena_id"]) in stale_ids,
+            **(
+                {"seats_label": label}
+                if (
+                    label := public_seat_label(
+                        r.get("capacity_note"),
+                        checked_at=r.get("capacity_checked_at"),
+                        starts_at=r.get("starts_at_utc"),
+                        now=now,
+                    )
+                )
+                else {}
+            ),
         }
         for r in rows
     ]
@@ -2163,6 +2194,18 @@ LIMIT 4
         "card": card,
         "distance_km": distance_km,
         "schedule_stale": int(row["arena_id"]) in stale_ids,
+        **(
+            {"seats_label": teaser_label}
+            if (
+                teaser_label := public_seat_label(
+                    row.get("capacity_note"),
+                    checked_at=row.get("capacity_checked_at"),
+                    starts_at=row.get("starts_at_utc"),
+                    now=now,
+                )
+            )
+            else {}
+        ),
         # TASK-148 (AC-4): id сеанса тизера + ближайшие сеансы (включая тизерный),
         # чтобы блок «Сегодня на льду» строил свои 2–3 строки из тех же live-данных.
         "session_id": int(row["session_id"]),
@@ -2453,7 +2496,8 @@ async def public_arena_session_days(
             f"""
             SELECT id, arena_id, kind, starts_at_utc, ends_at_utc, local_date, starts_at_local, ends_at_local,
                    price_adult_minor, price_child_minor, price_rental_minor, price_minor, currency_code,
-                   price_note, session_label, age_note, capacity_note, external_url, status, recurrence_key,
+                   price_note, session_label, age_note, capacity_note, capacity_checked_at, external_url,
+                   status, recurrence_key,
                    source_id, observed_at, valid_until, confidence, schedule_basis, hall, price_tiers,
                    -- Вместимость зала для «свободно N из M» (TASK-333): остаток уже в capacity_note,
                    -- а «из скольких» знает только снимок кассы. Вместимость не меняется, свежесть не важна.
@@ -2507,6 +2551,7 @@ async def public_arena_session_days(
         "session_label",
         "age_note",
         "capacity_note",
+        "capacity_checked_at",
         "external_url",
         "status",
         "recurrence_key",
@@ -2520,13 +2565,26 @@ async def public_arena_session_days(
         "seats_capacity",
     ]
     by_date: dict[str, list[dict[str, Any]]] = {}
-    from src.application.session_load import enrich_sessions_with_typical_load
+    from src.application.session_load import (
+        enrich_sessions_with_typical_load,
+        is_cash_seat_note,
+        shown_capacity_note,
+    )
 
     serialized: list[dict[str, Any]] = []
     for raw in result.fetchall():
         mapped = dict(zip(keys, raw, strict=True))
+        checked_at = mapped.pop("capacity_checked_at")
+        starts_at = mapped.get("starts_at_utc")
         capacity = mapped.pop("seats_capacity")
         ser = serialize_ice_session(mapped)
+        if is_cash_seat_note(ser.get("capacity_note")):
+            ser["capacity_note"] = shown_capacity_note(
+                ser.get("capacity_note"),
+                checked_at=checked_at,
+                starts_at=starts_at,
+                now=moment,
+            )
         ser.pop("parser_key", None)
         if capacity:
             ser["seats_capacity"] = int(capacity)

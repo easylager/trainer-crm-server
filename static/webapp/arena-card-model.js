@@ -1051,6 +1051,10 @@
     var text = String(note || '').trim();
     var cap = Number(capacity) > 0 ? Number(capacity) : null;
     if (/^нет мест$/i.test(text)) return { label: 'нет мест', low: true, gone: true, free: 0, capacity: cap, sold: cap ? 1 : null, filling: false };
+    if (/^продажа закрыта$/i.test(text)) return { label: 'продажа закрыта', low: true, gone: true, free: 0, capacity: cap, sold: cap ? 1 : null, filling: false };
+    if (/^мало мест, проверь в кассе$/i.test(text)) {
+      return { label: 'мало мест, проверь в кассе', count: 'мало мест, проверь в кассе', low: true, gone: false, vague: true, free: null, capacity: cap, sold: null, filling: false };
+    }
     var m = /^(\d+)\s+мест[а-я]*$/i.exec(text);
     if (!m) return null;
     var n = Number(m[1]);
@@ -1068,6 +1072,13 @@
       sold: sold,
       filling: !low && sold != null && sold >= FILLING_SHARE,
     };
+  }
+
+  /** Подпись на времени: свежая цифра видна и когда мест больше двадцати. */
+  function seatChipLabel(seats) {
+    if (!seats) return '';
+    if (seats.vague || seats.gone || seats.low) return seats.label;
+    return seats.count || seats.label;
   }
 
   /*
@@ -1094,7 +1105,9 @@
     var rec = readWarmMap(storage)[String(ref)];
     if (!rec || !rec.card || !(rec.at > 0)) return null;
     if (nowMs - rec.at > ARENA_WARM_TTL_MS) return null;
-    return { card: rec.card, sessions: rec.sessions || null, at: rec.at };
+    var sessions = rec.sessions || null;
+    if (sessions && nowMs - rec.at > 60 * 1000) stripWarmSeatNotes(sessions);
+    return { card: rec.card, sessions: sessions, at: rec.at };
   }
 
   function writeArenaWarm(storage, ref, patch, nowMs) {
@@ -1122,9 +1135,20 @@
     }
   }
 
+  function stripWarmSeatNotes(sessions) {
+    ['days', 'ohm_days', 'figure_days', 'family_days'].forEach(function (key) {
+      (sessions[key] || []).forEach(function (day) {
+        (day.sessions || []).forEach(function (s) {
+          if (s && s.capacity_note) delete s.capacity_note;
+        });
+      });
+    });
+  }
+
   /** «72 из 115» — когда вместимость известна; иначе «72 места». */
   function seatsFreeText(seats) {
     if (!seats || seats.gone) return '';
+    if (seats.vague) return seats.label;
     return seats.capacity ? seats.free + ' из\u00a0' + seats.capacity : seats.count;
   }
 
@@ -1688,6 +1712,7 @@
     shareSlotInviteLabel: shareSlotInviteLabel,
     scheduleInviteHint: scheduleInviteHint,
     liveSeats: liveSeats,
+    seatChipLabel: seatChipLabel,
     seatsFreeText: seatsFreeText,
     readArenaWarm: readArenaWarm,
     writeArenaWarm: writeArenaWarm,

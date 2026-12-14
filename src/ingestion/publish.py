@@ -255,6 +255,7 @@ class SqlAlchemyIceSessionPublisher:
                     session_label = :session_label,
                     age_note = :age_note,
                     capacity_note = :capacity_note,
+                    capacity_checked_at = CASE WHEN :touch_capacity THEN :observed_at ELSE capacity_checked_at END,
                     hall = :hall,
                     price_tiers = CAST(:price_tiers AS jsonb),
                     price_note = :price_note,
@@ -284,6 +285,7 @@ class SqlAlchemyIceSessionPublisher:
                 "session_label": draft.session_label if draft.session_label is not None else current["session_label"],
                 "age_note": draft.age_note if draft.age_note is not None else current["age_note"],
                 "capacity_note": draft.capacity_note if draft.capacity_note is not None else current["capacity_note"],
+                "touch_capacity": draft.capacity_note is not None,
                 "hall": draft.hall if draft.hall is not None else current["hall"],
                 "price_tiers": (
                     json.dumps(draft.price_tiers, ensure_ascii=False)
@@ -319,7 +321,11 @@ class SqlAlchemyIceSessionPublisher:
                     currency_code = :currency_code,
                     session_label = :session_label,
                     age_note = :age_note,
-                    capacity_note = :capacity_note,
+                    capacity_note = COALESCE(:capacity_note, capacity_note),
+                    capacity_checked_at = CASE
+                        WHEN :capacity_note IS NOT NULL THEN :observed_at
+                        ELSE capacity_checked_at
+                    END,
                     hall = :hall,
                     price_tiers = CAST(:price_tiers AS jsonb),
                     price_note = :price_note,
@@ -344,13 +350,15 @@ class SqlAlchemyIceSessionPublisher:
                     arena_id, kind, starts_at_utc, ends_at_utc, local_date,
                     starts_at_local, ends_at_local,
                     price_adult_minor, price_child_minor, price_rental_minor, price_minor,
-                    currency_code, session_label, age_note, capacity_note, hall, price_tiers, price_note, external_url, status,
+                    currency_code, session_label, age_note, capacity_note, capacity_checked_at, hall,
+                    price_tiers, price_note, external_url, status,
                     source_id, observed_at, valid_until, schedule_basis
                 ) VALUES (
                     :arena_id, :kind, :starts_at_utc, :ends_at_utc, :local_date,
                     :starts_at_local, :ends_at_local,
                     :price_adult_minor, :price_child_minor, :price_rental_minor, :price_minor,
-                    :currency_code, :session_label, :age_note, :capacity_note, :hall, CAST(:price_tiers AS jsonb), :price_note,
+                    :currency_code, :session_label, :age_note, :capacity_note, :capacity_checked_at, :hall,
+                    CAST(:price_tiers AS jsonb), :price_note,
                     :external_url, :status,
                     :source_id, :observed_at, :valid_until, :schedule_basis
                 )
@@ -383,6 +391,7 @@ class SqlAlchemyIceSessionPublisher:
             "session_label": draft.session_label,
             "age_note": draft.age_note,
             "capacity_note": draft.capacity_note,
+            "capacity_checked_at": draft.observed_at if draft.capacity_note else None,
             "hall": draft.hall,
             "price_tiers": json.dumps(draft.price_tiers, ensure_ascii=False) if draft.price_tiers else None,
             "price_note": draft.price_note,

@@ -83,7 +83,7 @@ async def test_place_page_opens_without_auth_and_is_a_complete_answer(app_use_te
     async with _client() as client:
         resp = await client.get(place["path"])
     assert resp.status_code == 200, resp.text
-    assert resp.headers["cache-control"] == "private, max-age=30, stale-while-revalidate=300"
+    assert resp.headers["cache-control"] == "private, max-age=60"
     html = resp.text
     assert place["name"] in _meta(html, "og:title")
     assert "Массовое катание" in _meta(html, "og:title")

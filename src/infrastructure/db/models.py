@@ -479,6 +479,7 @@ class IceSession(Base):
     session_label: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
     age_note: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
     capacity_note: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    capacity_checked_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     hall: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     price_tiers: Mapped[Optional[list]] = mapped_column(JSONB(), nullable=True)
     external_url: Mapped[Optional[str]] = mapped_column(String(512), nullable=True)

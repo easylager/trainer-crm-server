@@ -10,7 +10,7 @@ import asyncio
 import html
 import logging
 from dataclasses import dataclass
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, time, timedelta, timezone
 from typing import Literal, Sequence
 from zoneinfo import ZoneInfo
 
@@ -24,9 +24,13 @@ from src.application.session_load import (
     LEVEL_BUSY,
     LEVEL_CALM,
     LEVEL_MEDIUM,
+    LOW_SEATS,
+    CLOSED_SEAT_LABEL,
     LoadLevel,
     LoadRule,
     resolve_level,
+    seat_check_is_fresh,
+    starts_within,
 )
 from src.shared.config import Settings
 
@@ -93,6 +97,9 @@ class SaleSlot:
     capacity: int
     sold: int
     held: int
+    checked_at: datetime | None = None
+    capacity_note: str | None = None
+    starts_at_utc: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -259,6 +266,22 @@ def render_forecast(
     return "\n".join(blocks)
 
 
+def _slot_start_utc(slot: SaleSlot) -> datetime:
+    if slot.starts_at_utc is not None:
+        return slot.starts_at_utc
+    local = datetime.combine(slot.local_date, slot.starts_at, tzinfo=MINSK_TZ)
+    return local.astimezone(timezone.utc)
+
+
+def _closed_phrase(slot: SaleSlot, left: int) -> str | None:
+    note = str(slot.capacity_note or "").strip().lower()
+    if note == CLOSED_SEAT_LABEL:
+        return "продажа закрыта"
+    if note == "нет мест" or left <= 0:
+        return "нет мест"
+    return None
+
+
 def live_line_from_slots(
     slots: Sequence[SaleSlot],
     *,
@@ -266,30 +289,49 @@ def live_line_from_slots(
     sunday: date,
     saturday_levels: tuple[LoadLevel, LoadLevel, LoadLevel],
     sunday_levels: tuple[LoadLevel, LoadLevel, LoadLevel],
+    now: datetime | None = None,
 ) -> str | None:
-    """Сеанс с наименьшей долей остатка среди 🔴 часов, если остаток > 0 и ≤ 30%."""
+    """Свежий остаток среди красных часов. Старую цифру кассы не пишем."""
+    moment = now or datetime.now(timezone.utc)
     windows = {
         saturday: red_windows(saturday_levels),
         sunday: red_windows(sunday_levels),
     }
     best: tuple[SaleSlot, int] | None = None
+    closed: SaleSlot | None = None
     for slot in slots:
         if slot.local_date not in windows or slot.capacity <= 0:
             continue
         if not _starts_in_windows(slot.starts_at, windows[slot.local_date]):
             continue
+        if not seat_check_is_fresh(slot.checked_at, moment):
+            continue
         left = slot.capacity - slot.sold - slot.held
-        if left <= 0 or left * 100 > slot.capacity * 30:
+        phrase = _closed_phrase(slot, left)
+        if phrase is not None:
+            if closed is None or slot.starts_at < closed.starts_at:
+                closed = slot
+            continue
+        if left * 100 > slot.capacity * 30:
             continue
         if best is None or _tighter(left, slot.capacity, slot, best[0]):
             best = (slot, left)
-    if best is None:
+    if best is not None:
+        slot, left = best
+        when = _DAY_SHORT.get(slot.local_date.weekday(), "")
+        clock = slot.starts_at.strftime("%H:%M")
+        name = html.escape(slot.arena_name)
+        if left <= LOW_SEATS and starts_within(_slot_start_utc(slot), moment, window=timedelta(hours=1)):
+            return f"В {name} на {when} {clock} мало мест, проверь в кассе."
+        return f"В {name} на {when} {clock} осталось {left} {ru_tickets(left)}."
+    if closed is None:
         return None
-    slot, left = best
-    when = _DAY_SHORT.get(slot.local_date.weekday(), "")
-    clock = slot.starts_at.strftime("%H:%M")
-    name = html.escape(slot.arena_name)
-    return f"В {name} на {when} {clock} осталось {left} {ru_tickets(left)}."
+    left = closed.capacity - closed.sold - closed.held
+    phrase = _closed_phrase(closed, left) or "нет мест"
+    when = _DAY_SHORT.get(closed.local_date.weekday(), "")
+    clock = closed.starts_at.strftime("%H:%M")
+    name = html.escape(closed.arena_name)
+    return f"В {name} на {when} {clock} {phrase}."
 
 
 def _tighter(left: int, capacity: int, slot: SaleSlot, other: SaleSlot) -> bool:
@@ -529,7 +571,10 @@ async def load_sale_slots(
                     s.starts_at_local,
                     snap.capacity,
                     snap.sold,
-                    snap.held
+                    snap.held,
+                    s.capacity_note,
+                    s.capacity_checked_at,
+                    s.starts_at_utc
                 FROM ice_sessions s
                 JOIN arenas a ON a.id = s.arena_id
                 JOIN cities c ON c.id = a.city_id
@@ -561,6 +606,9 @@ async def load_sale_slots(
                 capacity=int(row[3]),
                 sold=int(row[4]),
                 held=int(row[5]),
+                capacity_note=str(row[6]) if row[6] else None,
+                checked_at=row[7],
+                starts_at_utc=row[8],
             )
         )
     return slots
@@ -608,6 +656,7 @@ async def build_campaign_message(
         sunday=sunday,
         saturday_levels=sat_levels,
         sunday_levels=sun_levels,
+        now=datetime.now(timezone.utc),
     )
     body = render_forecast(sat_levels, sun_levels, live)
     if body is None:

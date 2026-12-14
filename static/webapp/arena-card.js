@@ -57,27 +57,18 @@
   }
 
   /*
-   * Остаток на времени говорит формой, а не числом (TASK-333): «нет мест» и «осталось N»
-   * словами, «раскупили треть» — той же полоской, что «обычно в меру». Свободный сеанс чистый.
-   * Точная цифра — у выбранного сеанса в «билете».
+   * Свежая цифра кассы стоит на времени вместо шкалы. Нет цифры — остаётся обычная шкала.
+   * «Ближайший» пишем, только когда касса ничего не сказала: иначе слово прятало «96 мест».
    */
   function slotTag(t) {
-    if (t.seats && t.seats.low) return t.seats.label;
-    if (t.seats) return !t.seats.filling && t.next ? 'Ближайший' : '';
+    if (t.seats) return M.seatChipLabel(t.seats);
     return (t.picked && LOAD_WORDS[t.load]) || (t.next ? 'Ближайший' : '');
-  }
-
-  function seatsMeterHtml() {
-    return (
-      '<span class="arena-load" data-level="medium" role="img" aria-label="Раскупили больше трети">' +
-      '<i></i><i></i><i></i></span>'
-    );
   }
 
   function slotBody(t) {
     var tag = slotTag(t);
     var tagCls = t.seats && t.seats.low && !t.seats.gone ? ' class="arena-seats--low"' : '';
-    var meter = t.seats ? (t.seats.filling ? seatsMeterHtml() : '') : loadMeterHtml(t.load);
+    var meter = t.seats ? '' : loadMeterHtml(t.load);
     return (
       '<b>' + esc(t.time) + '</b>' +
       meter +
@@ -87,7 +78,9 @@
 
   /* «Свободно / 72 из 115» и полоска раскупленного — справа в «билете» выбранного сеанса. */
   function ticketSeatsHtml(seats) {
-    if (seats.gone) return '<span class="arena-ticket__seats arena-seats--low">нет мест</span>';
+    if (seats.gone || seats.vague) {
+      return '<span class="arena-ticket__seats arena-seats--low">' + esc(seats.label) + '</span>';
+    }
     var bar = seats.sold != null
       ? '<span class="arena-ticket__bar' + (seats.low ? ' is-low' : '') + '"><i style="width:' + Math.round(seats.sold * 100) + '%"></i></span>'
       : '';

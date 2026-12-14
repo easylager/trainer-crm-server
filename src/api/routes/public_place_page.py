@@ -154,6 +154,8 @@ async def catalog_home_page(
 # и тихо сверяется с сервером. bfcache по-прежнему жив (нет no-store).
 _PAGE_CACHE_VALUE = "private, max-age=30, stale-while-revalidate=300"
 _PAGE_CACHE = {"Cache-Control": _PAGE_CACHE_VALUE}
+# Число мест не должно залипать дольше минуты. Без stale-while-revalidate.
+_SEATS_PAGE_CACHE = {"Cache-Control": "private, max-age=60"}
 _HOME_CACHE = {**_PAGE_CACHE, "Vary": "Cookie"}
 _PIN_NO_STORE = {"Cache-Control": "no-store"}
 
@@ -302,7 +304,7 @@ async def place_page(
     session: AsyncSession = Depends(get_session),
 ):
     if request.method == "HEAD":
-        return Response(status_code=200, headers=_PAGE_CACHE)
+        return Response(status_code=200, headers=_SEATS_PAGE_CACHE)
     base = _base()
     city, arena_id = await _resolve(session, city_ref, slug)
     if city is not None and arena_id is None:
@@ -397,7 +399,7 @@ async def place_page(
         country=str(city.get("country") or ""),
         noindex=s is not None or "when" in request.query_params,
     )
-    response = HTMLResponse(content=html, media_type="text/html", headers=_PAGE_CACHE)
+    response = HTMLResponse(content=html, media_type="text/html", headers=_SEATS_PAGE_CACHE)
     apply_glide_city_cookie(response, slug=city_slug(city_name))
     return response
 
@@ -870,7 +872,7 @@ async def _city_hub(
         base_url=base,
         og_description=inventory_line,
     )
-    response = HTMLResponse(content=html, media_type="text/html", headers=_PAGE_CACHE)
+    response = HTMLResponse(content=html, media_type="text/html", headers=_SEATS_PAGE_CACHE)
     apply_glide_city_cookie(response, slug=slug)
     return response
 

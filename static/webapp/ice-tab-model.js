@@ -1844,6 +1844,18 @@
     return [sessionDayLabel(live, now), time].filter(Boolean).join(' ');
   }
 
+  var SEAT_LIST_FRESH_MS = 60 * 1000;
+
+  /** Подпись остатка. Без штампа показываем: её уже отфильтровал сервер. Штамп старше минуты — прячем. */
+  function freshSeatLabel(live) {
+    var label = String((live && live.seats_label) || '').trim();
+    if (!label) return '';
+    var at = Number(live.seats_fetched_at);
+    if (!(at > 0)) return label;
+    if (Date.now() - at > SEAT_LIST_FRESH_MS) return '';
+    return label;
+  }
+
   function formatLiveLine(item, now) {
     item = item || {};
     var live = item.live || {};
@@ -1860,6 +1872,8 @@
       var more = Number(live.more_count);
       if (when) parts.push(when);
       if (prices) parts.push(prices);
+      var seats = freshSeatLabel(live);
+      if (seats) parts.push(seats);
       if (more > 0) {
         parts.push('ещё ' + more + ' ' + pluralRu(more, 'сеанс', 'сеанса', 'сеансов'));
       }
@@ -1959,6 +1973,7 @@
       name: name,
       where: formatMeta(item),
       prices: prices,
+      seats: isSession ? freshSeatLabel(live) : '',
       status: isSession ? '' : formatLiveLine(item, now),
       depth: depth,
       tone: liveTone(item),
@@ -2508,6 +2523,7 @@
     formatMinorAmount: formatMinorAmount,
     formatThreePrices: formatThreePrices,
     formatLiveLine: formatLiveLine,
+    freshSeatLabel: freshSeatLabel,
     sessionDayLabel: sessionDayLabel,
     inWindow: inWindow,
     splitByWindow: splitByWindow,

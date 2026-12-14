@@ -528,13 +528,15 @@
   function seatsPlanLine(note) {
     var text = String(note || '').trim();
     if (/^нет мест$/i.test(text)) return 'Мест не осталось';
+    if (/^продажа закрыта$/i.test(text)) return 'Продажа закрыта';
+    if (/^мало мест, проверь в кассе$/i.test(text)) return 'Мало мест, проверь в кассе';
     var m = /^(\d+)\s+мест[а-я]*$/i.exec(text);
     if (!m) return '';
     var n = Number(m[1]);
     var word = n % 10 === 1 && n % 100 !== 11 ? 'место'
       : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? 'места' : 'мест';
     return n <= 30
-      ? 'Осталось ' + n + ' ' + word + ' — лучше взять сейчас'
+      ? 'Осталось ' + n + ' ' + word + ', лучше взять сейчас'
       : n + ' ' + word;
   }
 
