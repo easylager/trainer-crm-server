@@ -286,10 +286,18 @@ async def test_miniapp_season_facet_counts_winter_points_only_with_flag(on, clie
 
 
 def test_live_tags_carry_mark_time_for_js():
+    from datetime import datetime, timezone
+
     from src.application import winter_page as wp
 
-    html = wp._tags_html({"crowd": "few", "crowd_at": "2026-12-10T11:20:00+00:00", "hockey": "free", "hockey_at": None})
-    assert 'data-w-live-at="2026-12-10T11:20:00+00:00"' in html and 'data-w-live-label="Мало людей"' in html
+    crowd_at = "2026-12-10T11:20:00+00:00"
+    # Живое окно 2 часа: без фиксированного now тест ломается через пару суток.
+    now = datetime(2026, 12, 10, 12, 0, tzinfo=timezone.utc)
+    html = wp._tags_html(
+        {"crowd": "few", "crowd_at": crowd_at, "hockey": "free", "hockey_at": None},
+        now=now,
+    )
+    assert f'data-w-live-at="{crowd_at}"' in html and 'data-w-live-label="Мало людей"' in html
     assert "Хоккея нет</span>" in html and html.count("data-w-live-at") == 1
 
 
