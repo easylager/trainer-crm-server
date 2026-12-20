@@ -1,0 +1,87 @@
+"""Mini App API конкурса Glide x JUSTSKATE.BY."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy import text
+
+from src.api.app import app
+from tests.api.test_webapp_client_miniapp_integration import (
+    _client_auth_headers,
+    patch_client_init_auth,
+)
+
+MINSK = timezone(timedelta(hours=3))
+
+
+def _tid() -> int:
+    return 7_830_000_000 + (uuid.uuid4().int % 1_000_000_000)
+
+
+async def _client_row(db_session, *, telegram_id: int) -> int:
+    await db_session.execute(
+        text(
+            """
+            INSERT INTO client_sessions (telegram_id, state)
+            VALUES (:tid, 'idle')
+            ON CONFLICT (telegram_id) DO NOTHING
+            """
+        ),
+        {"tid": telegram_id},
+    )
+    r = await db_session.execute(
+        text(
+            """
+            INSERT INTO clients (first_name, telegram_id, is_sandbox)
+            VALUES ('GiveApi', :tid, false)
+            RETURNING id
+            """
+        ),
+        {"tid": telegram_id},
+    )
+    client_id = int(r.scalar_one())
+    await db_session.commit()
+    return client_id
+
+
+@pytest.fixture
+def contest_window(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("GIVEAWAY_STARTS_AT", "2026-12-20T00:00:00+03:00")
+    monkeypatch.setenv("GIVEAWAY_ENDS_AT", "2027-01-21T23:59:59+03:00")
+
+
+@pytest.mark.asyncio
+async def test_giveaway_page_is_served() -> None:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        page = await client.get("/webapp/giveaway")
+        js = await client.get("/webapp/giveaway.js")
+        css = await client.get("/webapp/giveaway.css")
+    assert page.status_code == 200
+    assert "JUSTSKATE.BY" in page.text
+    assert js.status_code == 200
+    assert css.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_register_via_api(app_use_test_db, db_session, contest_window) -> None:
+    tid = _tid()
+    await _client_row(db_session, telegram_id=tid)
+    with patch_client_init_auth(tid):
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            empty = await client.get("/api/webapp/client/giveaway", headers=_client_auth_headers())
+            saved = await client.post(
+                "/api/webapp/client/giveaway/instagram",
+                headers=_client_auth_headers(),
+                json={"instagram": "https://instagram.com/Api.Fan"},
+            )
+    assert empty.status_code == 200
+    assert empty.json()["registered"] is False
+    assert saved.status_code == 200
+    body = saved.json()
+    assert body["registered"] is True
+    assert body["instagram"] == "api.fan"
+    assert body["chances"] == 1

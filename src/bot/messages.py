@@ -35,6 +35,11 @@ CLIENT_START_ENTRY_GAME = "<b>КТО КОГО</b> — игра для боле�
 CLIENT_BUTTON_START_ENTRY_GAME = "Играть"
 CLIENT_START_ENTRY_APP = "Откройте Glide, чтобы продолжить."
 CLIENT_BUTTON_START_ENTRY_APP = "Открыть"
+CLIENT_START_ENTRY_GIVEAWAY = "Розыгрыш сертификата на коньки от JUSTSKATE.BY. Жми кнопку и заходи."
+CLIENT_BUTTON_START_ENTRY_GIVEAWAY = "Участвовать"
+CLIENT_GIVEAWAY_STORY_OK = (
+    "Сторис засчитали: +3 шанса в розыгрыше сертификата на коньки. Сейчас у тебя {chances} из 6."
+)
 CLIENT_FALLBACK = "Катки, расписание и запись — в приложении."
 CLIENT_RINK_QUERY_REPLY = "Катки и расписание — в приложении."
 CLIENT_BUTTON_OPEN_RINKS = "Открыть катки"

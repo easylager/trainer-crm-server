@@ -570,6 +570,40 @@ def webapp_client_family_access_main_js(request: Request):
     )
 
 
+@app.get("/webapp/giveaway")
+@app.get("/webapp/giveaway.html")
+def webapp_giveaway_page():
+    """Client: конкурс Glide x JUSTSKATE.BY, сертификат на коньки."""
+    path = _WEBAPP_DIR / "giveaway.html"
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="Web App not found")
+    return _webapp_file_response(path)
+
+
+@app.get("/webapp/giveaway.js")
+def webapp_giveaway_js(request: Request):
+    path = _WEBAPP_DIR / "giveaway.js"
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="JS file not found")
+    return FileResponse(
+        path,
+        media_type="application/javascript",
+        headers=_webapp_versioned_asset_cache_headers(request),
+    )
+
+
+@app.get("/webapp/giveaway.css")
+def webapp_giveaway_css(request: Request):
+    path = _WEBAPP_DIR / "giveaway.css"
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="CSS file not found")
+    return FileResponse(
+        path,
+        media_type="text/css",
+        headers=_webapp_versioned_asset_cache_headers(request),
+    )
+
+
 @app.get("/webapp/client-support")
 def webapp_client_support_page():
     """Client: идеи, отзывы и поддержка — переехали с главной в «Ещё» (TASK-303)."""

@@ -44,6 +44,7 @@ describe('GlideDeepLink.deepLinkTarget', () => {
       path: 'trainers?trainer_id=15',
     });
     assert.equal(G.deepLinkTarget('nope'), null);
+    assert.deepEqual(G.deepLinkTarget('giveaway'), { key: 'giveaway', path: 'giveaway' });
   });
 });
 

@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>Розыгрыш Glide x JUSTSKATE.BY</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script src="glide-deeplink.js"></script>
+  <script src="client-mini-app-theme.js"></script>
+  <link rel="stylesheet" href="/static/shared/glide-public-fonts.css" />
+  <link rel="stylesheet" href="/static/shared/glide-tokens.css" />
+  <link rel="stylesheet" href="theme.css" />
+  <link rel="stylesheet" href="mini-app-client-theme.css" />
+  <link rel="stylesheet" href="giveaway.css" />
+  <script src="mini-app-telegram-chrome.js"></script>
+</head>
+<body class="gw-body">
+  <main class="gw-wrap">
+    <p class="gw-kicker">Glide x JUSTSKATE.BY</p>
+    <h1 class="gw-title">Разыгрываем сертификат на коньки</h1>
+    <p class="gw-lead">Зайди в розыгрыш, сыграй в «Кто кого» и отметь нас в сторис. Чем больше шагов, тем выше шанс.</p>
+
+    <section class="gw-card gw-timer-card" aria-live="polite">
+      <p class="gw-timer-label" id="timerLabel">До конца конкурса</p>
+      <p class="gw-timer" id="timer">--:--:--:--</p>
+    </section>
+
+    <section class="gw-card" id="joinCard">
+      <h2 class="gw-h2">Как войти</h2>
+      <ol class="gw-steps">
+        <li>Подпишись на <a href="https://instagram.com/glide.by" target="_blank" rel="noopener">@glide.by</a> и <a href="https://instagram.com/justskate.by" target="_blank" rel="noopener">@justskate.by</a> в Instagram.</li>
+        <li>Напиши свой ник. По нему мы найдём тебя в финале.</li>
+      </ol>
+      <form id="nickForm" class="gw-form" autocomplete="off">
+        <label class="gw-label" for="nickInput">Твой Instagram</label>
+        <input id="nickInput" class="gw-input" name="instagram" maxlength="80" placeholder="@твой.ник" inputmode="text" autocapitalize="off" spellcheck="false">
+        <button type="submit" class="gw-btn" id="nickSubmit">Участвовать</button>
+        <p class="gw-status" id="formStatus" role="status"></p>
+      </form>
+    </section>
+
+    <section class="gw-card" id="playCard" hidden>
+      <p class="gw-badge" id="statusBadge">Ты в розыгрыше</p>
+      <p class="gw-chances" id="chancesLine">1 из 6 шансов</p>
+      <p class="gw-nick" id="nickLine"></p>
+      <p class="gw-count" id="countLine" hidden></p>
+      <button type="button" class="gw-linkish" id="editNickBtn">Исправить ник</button>
+    </section>
+
+    <section class="gw-card" id="tasksCard" hidden>
+      <h2 class="gw-h2">Дополнительные шансы</h2>
+      <article class="gw-task" id="taskKk">
+        <div class="gw-task-top">
+          <span class="gw-check" id="kkCheck" aria-hidden="true"></span>
+          <div>
+            <p class="gw-task-title">Сыграть в «Кто кого»</p>
+            <p class="gw-task-meta">+2 шанса, один раз</p>
+          </div>
+        </div>
+        <p class="gw-task-text">Сделай хотя бы один ход, дождись итога матча, и галочка появится сама.</p>
+        <a class="gw-btn gw-btn-secondary" id="kkLink" href="/webapp/kto-kogo">Открыть «Кто кого»</a>
+      </article>
+      <article class="gw-task" id="taskStory">
+        <div class="gw-task-top">
+          <span class="gw-check" id="storyCheck" aria-hidden="true"></span>
+          <div>
+            <p class="gw-task-title">Отметить @glide.by в сторис</p>
+            <p class="gw-task-meta">+3 шанса, один раз</p>
+          </div>
+        </div>
+        <p class="gw-task-text">Выложи сторис с отметкой @glide.by. Когда мы её увидим, шансы придут сами.</p>
+        <p class="gw-hint">Если у тебя закрытый профиль, скинь скрин сторис нам в Директ @glide.by.</p>
+      </article>
+    </section>
+
+    <section class="gw-card" id="endCard" hidden>
+      <h2 class="gw-h2" id="endTitle">Конкурс закончился</h2>
+      <p class="gw-lead" id="endText"></p>
+    </section>
+
+    <section class="gw-rules">
+      <h2 class="gw-h2">Правила коротко</h2>
+      <p>Подписку на @glide.by и @justskate.by проверим у победителя при розыгрыше. Если подписки нет, приз переиграем.</p>
+      <p>Один Instagram-ник на одного человека. Сторис и игру засчитываем один раз. После конца конкурса новые шаги уже не добавляем.</p>
+    </section>
+  </main>
+  <script src="giveaway.js"></script>
+</body>
+</html>

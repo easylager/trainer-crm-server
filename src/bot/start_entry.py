@@ -94,6 +94,13 @@ def start_entry_reply(payload: str | None, *, webapp_base_url: str | None) -> di
                 "url": url,
             }
     query = urlencode({"startapp": value})
+    if value == "giveaway":
+        url = f"{base}/webapp/giveaway?{query}"
+        return {
+            "text": msg.CLIENT_START_ENTRY_GIVEAWAY,
+            "button_text": msg.CLIENT_BUTTON_START_ENTRY_GIVEAWAY,
+            "url": url,
+        }
     if _GAME_PAGE_RE.match(value):
         url = f"{base}/webapp/kto-kogo?{query}"
     else:

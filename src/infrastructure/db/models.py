@@ -3377,3 +3377,24 @@ class ArenaSlugRedirect(Base):
     arena_id: Mapped[int] = mapped_column(ForeignKey("arenas.id", ondelete="CASCADE"), nullable=False)
     reason: Mapped[str] = mapped_column(String(8), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class GlideGiveawayEntry(Base):
+    """Участник конкурса Glide x JUSTSKATE.BY: Instagram-ник и засчитанные шаги."""
+
+    __tablename__ = "glide_giveaway_entries"
+    __table_args__ = (
+        UniqueConstraint("client_id", name="uq_glide_giveaway_entries_client"),
+        UniqueConstraint("telegram_id", name="uq_glide_giveaway_entries_telegram"),
+        UniqueConstraint("instagram_nick", name="uq_glide_giveaway_entries_instagram"),
+        Index("ix_glide_giveaway_entries_registered", "registered_at", "id"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger(), primary_key=True, autoincrement=True)
+    client_id: Mapped[int] = mapped_column(ForeignKey("clients.id", ondelete="CASCADE"), nullable=False)
+    telegram_id: Mapped[int] = mapped_column(BigInteger(), nullable=False)
+    instagram_nick: Mapped[str] = mapped_column(String(30), nullable=False)
+    registered_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    kk_credited_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    story_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    story_confirmed_by: Mapped[int | None] = mapped_column(BigInteger(), nullable=True)

@@ -137,6 +137,7 @@
       return { key: 'arena', path: arenaLegacyMiniAppPath(parsed.arenaId, parsed.sessionId) };
     }
     if (/^catalog$/i.test(sp)) return { key: 'ice', path: 'ice' };
+    if (/^giveaway$/i.test(sp)) return { key: 'giveaway', path: 'giveaway' };
     var coach = trainerDeepLinkTarget(sp);
     if (coach) return coach;
     var catalog =
