@@ -30,7 +30,7 @@ _STYLE = (
     ".gwb__link{flex:1 1 auto;min-width:0;display:flex;align-items:center;gap:10px;color:#111;"
     "text-decoration:none;border-radius:12px}"
     ".gwb__thumb{flex:none;width:40px;height:40px;border-radius:10px;object-fit:cover;"
-    "object-position:50% 52%;background:#fff;border:1px solid rgba(17,17,17,.06);box-sizing:border-box}"
+    "object-position:82% 50%;background:#fff;border:1px solid rgba(17,17,17,.06);box-sizing:border-box}"
     ".gwb__txt{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:2px;line-height:1.15}"
     ".gwb__title{font-weight:700;font-size:14px;color:#111;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}"
     ".gwb__sub{font-weight:600;font-size:11px;letter-spacing:.02em;color:#0B6E70;white-space:nowrap;"
@@ -81,7 +81,7 @@ def giveaway_banner_html(*, now: datetime | None = None, settings: Settings | No
         ' aria-label="Розыгрыш коньков">'
         f'<div class="gwb__in"><a class="gwb__link" href="{html.escape(href, quote=True)}"'
         ' target="_blank" rel="noopener">'
-        '<img class="gwb__thumb" src="/static/webapp/giveaway-banner.jpg?v=1" width="40" height="40"'
+        '<img class="gwb__thumb" src="/static/webapp/giveaway-banner.jpg?v=2" width="40" height="40"'
         ' alt="" loading="lazy" decoding="async">'
         '<span class="gwb__txt"><span class="gwb__title">Розыгрыш коньков</span>'
         '<span class="gwb__sub">Glide × JUSTSKATE.BY</span></span>'
