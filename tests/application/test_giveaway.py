@@ -119,6 +119,8 @@ async def _kk_pick(
 @pytest.fixture
 def contest_window(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("GIVEAWAY_STARTS_AT", START.isoformat())
+    # CI has no .env, so pin the client bot name that referral links are built from.
+    monkeypatch.setenv("CLIENT_BOT_USERNAME", "glideclub_bot")
     monkeypatch.setenv("GIVEAWAY_ENDS_AT", END.isoformat())
 
 

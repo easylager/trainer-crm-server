@@ -52,6 +52,8 @@ async def _client_row(db_session, *, telegram_id: int) -> int:
 @pytest.fixture
 def contest_window(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("GIVEAWAY_STARTS_AT", "2026-12-20T00:00:00+03:00")
+    # CI has no .env, so pin the client bot name that referral links are built from.
+    monkeypatch.setenv("CLIENT_BOT_USERNAME", "glideclub_bot")
     monkeypatch.setenv("GIVEAWAY_ENDS_AT", "2027-01-21T23:59:59+03:00")
     reset_nick_post_limiter_for_tests()
     yield
