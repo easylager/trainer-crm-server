@@ -114,6 +114,11 @@ def _require_open(now: datetime) -> None:
         raise GiveawayError(_CLOSED, status=409)
 
 
+def _require_started(now: datetime) -> None:
+    if contest_phase(now) == "upcoming":
+        raise GiveawayError(_NOT_STARTED, status=409)
+
+
 async def _entry_by_client(session: AsyncSession, client_id: int) -> dict[str, Any] | None:
     row = (
         await session.execute(
@@ -182,7 +187,7 @@ async def _credit_kk_if_needed(
 ) -> dict[str, Any]:
     if entry.get("kk_credited_at") is not None:
         return entry
-    if contest_phase(now) != "open":
+    if contest_phase(now) == "upcoming":
         return entry
     starts, ends = contest_window()
     if not await _has_completed_kk_game(session, int(entry["telegram_id"]), starts, ends):
@@ -302,11 +307,12 @@ async def confirm_story(
     now: datetime | None = None,
 ) -> dict[str, Any]:
     current = _aware(now)
-    _require_open(current)
+    _require_started(current)
     nick = normalize_instagram_nick(instagram)
     entry = await _entry_by_nick(session, nick)
     if entry is None:
         raise GiveawayError(_NOT_FOUND, status=404)
+    entry = await _credit_kk_if_needed(session, entry, now=current)
     already = entry.get("story_confirmed_at") is not None
     if not already:
         await session.execute(
@@ -338,11 +344,12 @@ async def unconfirm_story(
     now: datetime | None = None,
 ) -> dict[str, Any]:
     current = _aware(now)
-    _require_open(current)
+    _require_started(current)
     nick = normalize_instagram_nick(instagram)
     entry = await _entry_by_nick(session, nick)
     if entry is None:
         raise GiveawayError(_NOT_FOUND, status=404)
+    entry = await _credit_kk_if_needed(session, entry, now=current)
     await session.execute(
         text(
             """
@@ -365,20 +372,19 @@ async def unconfirm_story(
 
 async def export_tickets(session: AsyncSession, *, now: datetime | None = None) -> dict[str, Any]:
     current = _aware(now)
-    if contest_phase(current) == "open":
-        rows = (
-            await session.execute(
-                text(
-                    """
-                    SELECT id, client_id, telegram_id, kk_credited_at
-                    FROM glide_giveaway_entries
-                    WHERE kk_credited_at IS NULL
-                    """
-                )
+    rows = (
+        await session.execute(
+            text(
+                """
+                SELECT id, client_id, telegram_id, kk_credited_at
+                FROM glide_giveaway_entries
+                WHERE kk_credited_at IS NULL
+                """
             )
-        ).mappings()
-        for row in rows:
-            await _credit_kk_if_needed(session, dict(row), now=current)
+        )
+    ).mappings()
+    for row in rows:
+        await _credit_kk_if_needed(session, dict(row), now=current)
 
     entries = (
         await session.execute(

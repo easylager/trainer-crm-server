@@ -54,7 +54,14 @@ async def _client(db_session, *, telegram_id: int, name: str = "Give") -> int:
     return client_id
 
 
-async def _kk_pick(db_session, *, telegram_id: int, picked_at: datetime, status: str = "final") -> None:
+async def _kk_pick(
+    db_session,
+    *,
+    telegram_id: int,
+    picked_at: datetime,
+    status: str = "final",
+    finalized_at: datetime | None = None,
+) -> None:
     await db_session.execute(
         text("INSERT INTO hockey_players (player_key, display_name) VALUES (:k, 'И') ON CONFLICT DO NOTHING"),
         {"k": telegram_id},
@@ -84,7 +91,7 @@ async def _kk_pick(db_session, *, telegram_id: int, picked_at: datetime, status:
                     "away_score": 2 if final else None,
                     "decided_in": "regulation" if final else None,
                     "result_source": "auto" if final else None,
-                    "finalized_at": picked_at if final else None,
+                    "finalized_at": (finalized_at or picked_at) if final else None,
                 },
             )
         ).scalar_one()
@@ -215,14 +222,73 @@ async def test_deadline_closes_registration_and_accrual(db_session, contest_wind
     await register_instagram(
         db_session, client_id=live_id, telegram_id=live_tid, raw_nick="live.fan", now=DURING
     )
-    await _kk_pick(db_session, telegram_id=live_tid, picked_at=DURING, status="final")
-    with pytest.raises(GiveawayError):
-        await confirm_story(db_session, instagram="live.fan", admin_telegram_id=1, now=AFTER)
+    with pytest.raises(GiveawayError) as nick_err:
+        await register_instagram(
+            db_session, client_id=live_id, telegram_id=live_tid, raw_nick="live.fixed", now=AFTER
+        )
+    assert nick_err.value.status == 409
+
+    await _kk_pick(db_session, telegram_id=live_tid, picked_at=AFTER, status="final")
     closed = await get_giveaway_state(db_session, client_id=live_id, telegram_id=live_tid, now=AFTER)
     assert closed["open"] is False
     assert closed["ended"] is True
+    assert closed["instagram"] == "live.fan"
+    assert closed["can_edit_nick"] is False
     assert closed["tasks"]["kk"]["done"] is False
     assert closed["chances"] == 1
+
+
+@pytest.mark.asyncio
+async def test_kk_credits_on_screen_after_deadline_if_pick_in_window(db_session, contest_window) -> None:
+    tid = _tid()
+    cid = await _client(db_session, telegram_id=tid)
+    await register_instagram(db_session, client_id=cid, telegram_id=tid, raw_nick="late.screen", now=DURING)
+    await _kk_pick(
+        db_session,
+        telegram_id=tid,
+        picked_at=DURING,
+        status="final",
+        finalized_at=AFTER,
+    )
+    closed = await get_giveaway_state(db_session, client_id=cid, telegram_id=tid, now=AFTER)
+    assert closed["ended"] is True
+    assert closed["tasks"]["kk"]["done"] is True
+    assert closed["chances"] == 3
+
+
+@pytest.mark.asyncio
+async def test_kk_credits_on_export_after_deadline_if_pick_in_window(db_session, contest_window) -> None:
+    tid = _tid()
+    cid = await _client(db_session, telegram_id=tid)
+    await register_instagram(db_session, client_id=cid, telegram_id=tid, raw_nick="late.export", now=DURING)
+    await _kk_pick(
+        db_session,
+        telegram_id=tid,
+        picked_at=END,
+        status="final",
+        finalized_at=AFTER,
+    )
+    report = await export_tickets(db_session, now=AFTER)
+    row = report["participants"][0]
+    assert row["instagram"] == "late.export"
+    assert row["kk"] is True
+    assert row["chances"] == 3
+    assert report["ticket_count"] == 3
+
+
+@pytest.mark.asyncio
+async def test_admin_story_confirm_and_unconfirm_after_deadline(db_session, contest_window) -> None:
+    tid = _tid()
+    cid = await _client(db_session, telegram_id=tid)
+    await register_instagram(db_session, client_id=cid, telegram_id=tid, raw_nick="late.story", now=DURING)
+    confirmed = await confirm_story(db_session, instagram="late.story", admin_telegram_id=7, now=AFTER)
+    assert confirmed["chances"] == 4
+    state = await get_giveaway_state(db_session, client_id=cid, telegram_id=tid, now=AFTER)
+    assert state["tasks"]["story"]["done"] is True
+    undone = await unconfirm_story(db_session, instagram="late.story", now=AFTER)
+    assert undone["chances"] == 1
+    state2 = await get_giveaway_state(db_session, client_id=cid, telegram_id=tid, now=AFTER)
+    assert state2["tasks"]["story"]["done"] is False
 
 
 @pytest.mark.asyncio
