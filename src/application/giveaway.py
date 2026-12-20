@@ -19,11 +19,20 @@ from src.shared.rate_limit import RateLimiter
 
 MINSK = timezone(timedelta(hours=3))
 JOIN_CHANCES = 1
+RINK_SUB_CHANCES = 1
+GOING_CHANCES = 1
 KK_CHANCES = 2
-STORY_CHANCES = 3
+STORY_CHANCES = 5
 REFERRAL_CHANCES = 1
-REFERRAL_CAP = 5
-MAX_CHANCES = JOIN_CHANCES + KK_CHANCES + STORY_CHANCES + REFERRAL_CAP * REFERRAL_CHANCES
+REFERRAL_CAP = 4
+MAX_CHANCES = (
+    JOIN_CHANCES
+    + RINK_SUB_CHANCES
+    + GOING_CHANCES
+    + KK_CHANCES
+    + STORY_CHANCES
+    + REFERRAL_CAP * REFERRAL_CHANCES
+)
 PARTICIPANT_COUNT_VISIBLE_FROM = 20
 NICK_POST_LIMIT = 5
 NICK_POST_WINDOW_SEC = 60.0
@@ -118,15 +127,27 @@ def normalize_instagram_nick(raw: str) -> str:
     return value
 
 
-def chances_for(*, registered: bool, kk: bool, story: bool, referrals: int = 0) -> int:
-    total = 0
-    if registered:
-        total += JOIN_CHANCES
-        total += min(max(int(referrals), 0), REFERRAL_CAP) * REFERRAL_CHANCES
+def chances_for(
+    *,
+    registered: bool,
+    rink_subscribed: bool = False,
+    going_done: bool = False,
+    kk: bool = False,
+    story: bool = False,
+    referrals: int = 0,
+) -> int:
+    if not registered:
+        return 0
+    total = JOIN_CHANCES
+    if rink_subscribed:
+        total += RINK_SUB_CHANCES
+    if going_done:
+        total += GOING_CHANCES
     if kk:
         total += KK_CHANCES
     if story:
         total += STORY_CHANCES
+    total += min(max(int(referrals), 0), REFERRAL_CAP) * REFERRAL_CHANCES
     return total
 
 
@@ -226,6 +247,43 @@ async def _referral_count(session: AsyncSession, telegram_id: int) -> int:
     return int(n or 0)
 
 
+async def _has_rink_subscription(session: AsyncSession, telegram_id: int, ends: datetime) -> bool:
+    row = (
+        await session.execute(
+            text(
+                """
+                SELECT 1
+                FROM client_ice_watches
+                WHERE telegram_id = :tid
+                  AND active = true
+                  AND created_at <= :ends
+                LIMIT 1
+                """
+            ),
+            {"tid": int(telegram_id), "ends": ends},
+        )
+    ).first()
+    return row is not None
+
+
+async def _has_going_mark(session: AsyncSession, client_id: int, ends: datetime) -> bool:
+    row = (
+        await session.execute(
+            text(
+                """
+                SELECT 1
+                FROM ice_session_goings
+                WHERE client_id = :cid
+                  AND created_at <= :ends
+                LIMIT 1
+                """
+            ),
+            {"cid": int(client_id), "ends": ends},
+        )
+    ).first()
+    return row is not None
+
+
 async def _has_completed_kk_game(session: AsyncSession, telegram_id: int, starts: datetime, ends: datetime) -> bool:
     row = (
         await session.execute(
@@ -318,6 +376,8 @@ def _state_payload(
     participant_count: int,
     telegram_id: int,
     referrals: int,
+    rink_subscribed: bool,
+    going_done: bool,
 ) -> dict[str, Any]:
     starts, ends = contest_window()
     phase = contest_phase(now)
@@ -336,7 +396,14 @@ def _state_payload(
         "registered": registered,
         "instagram": entry["instagram_nick"] if entry else None,
         "can_edit_nick": can_edit,
-        "chances": chances_for(registered=registered, kk=kk, story=story, referrals=referrals),
+        "chances": chances_for(
+            registered=registered,
+            rink_subscribed=rink_subscribed,
+            going_done=going_done,
+            kk=kk,
+            story=story,
+            referrals=referrals,
+        ),
         "max_chances": MAX_CHANCES,
         "participant_count": visible_count,
         "participant_count_raw": participant_count,
@@ -344,9 +411,13 @@ def _state_payload(
         "referrals_count": referral["count"],
         "referral_chances": referral["credited"],
         "referral_link": referral["link"],
+        "rink_subscribed": rink_subscribed,
+        "going_done": going_done,
         "disqualified": bool(entry and entry.get("disqualified_at")),
         "tasks": {
             "join": {"done": registered, "chances": JOIN_CHANCES},
+            "rink_sub": {"done": rink_subscribed, "chances": RINK_SUB_CHANCES},
+            "going": {"done": going_done, "chances": GOING_CHANCES},
             "kk": {"done": kk, "chances": KK_CHANCES},
             "story": {"done": story, "chances": STORY_CHANCES},
             "invite": {
@@ -367,19 +438,28 @@ async def get_giveaway_state(
     telegram_id: int,
     now: datetime | None = None,
 ) -> dict[str, Any]:
-    del client_id
     current = _aware(now)
+    _, ends = contest_window()
     entry = await _entry_by_telegram(session, telegram_id)
     if entry is not None:
         entry = await _credit_kk_if_needed(session, entry, now=current)
     count = await _participant_count(session)
     referrals = await _referral_count(session, telegram_id) if entry is not None else 0
+    effective_client_id = int(entry["client_id"]) if entry is not None else int(client_id)
+    rink_subscribed = (
+        await _has_rink_subscription(session, telegram_id, ends) if entry is not None else False
+    )
+    going_done = (
+        await _has_going_mark(session, effective_client_id, ends) if entry is not None else False
+    )
     payload = _state_payload(
         entry,
         now=current,
         participant_count=count,
         telegram_id=telegram_id,
         referrals=referrals,
+        rink_subscribed=rink_subscribed,
+        going_done=going_done,
     )
     payload["telegram_id"] = int(telegram_id)
     return payload
@@ -464,9 +544,16 @@ async def register_instagram(
 
 
 async def _entry_chances(session: AsyncSession, entry: dict[str, Any]) -> int:
-    referrals = await _referral_count(session, int(entry["telegram_id"]))
+    _, ends = contest_window()
+    tid = int(entry["telegram_id"])
+    cid = int(entry["client_id"])
+    referrals = await _referral_count(session, tid)
+    rink_subscribed = await _has_rink_subscription(session, tid, ends)
+    going_done = await _has_going_mark(session, cid, ends)
     return chances_for(
         registered=True,
+        rink_subscribed=rink_subscribed,
+        going_done=going_done,
         kk=entry.get("kk_credited_at") is not None,
         story=entry.get("story_confirmed_at") is not None,
         referrals=referrals,
@@ -544,15 +631,27 @@ async def unconfirm_story(
 
 async def export_tickets(session: AsyncSession, *, now: datetime | None = None) -> dict[str, Any]:
     current = _aware(now)
+    _, ends = contest_window()
     await _credit_kk_batch(session, now=current)
 
     entries = (
         await session.execute(
             text(
                 """
-                SELECT e.telegram_id, e.instagram_nick, e.registered_at, e.kk_credited_at,
+                SELECT e.client_id, e.telegram_id, e.instagram_nick, e.registered_at, e.kk_credited_at,
                        e.story_confirmed_at,
                        inv.instagram_nick AS referred_by_nick,
+                       EXISTS (
+                         SELECT 1 FROM client_ice_watches w
+                         WHERE w.telegram_id = e.telegram_id
+                           AND w.active = true
+                           AND w.created_at <= :ends
+                       ) AS rink_subscribed,
+                       EXISTS (
+                         SELECT 1 FROM ice_session_goings g
+                         WHERE g.client_id = e.client_id
+                           AND g.created_at <= :ends
+                       ) AS going_done,
                        (
                          SELECT COUNT(*) FROM glide_giveaway_entries r
                          WHERE r.referred_by_telegram_id = e.telegram_id
@@ -564,16 +663,26 @@ async def export_tickets(session: AsyncSession, *, now: datetime | None = None) 
                 WHERE e.disqualified_at IS NULL
                 ORDER BY e.registered_at ASC, e.id ASC
                 """
-            )
+            ),
+            {"ends": ends},
         )
     ).mappings()
     participants: list[dict[str, Any]] = []
     next_ticket = 1
     for row in entries:
+        rink_subscribed = bool(row["rink_subscribed"])
+        going_done = bool(row["going_done"])
         kk = row["kk_credited_at"] is not None
         story = row["story_confirmed_at"] is not None
         referrals = int(row["referrals"] or 0)
-        chances = chances_for(registered=True, kk=kk, story=story, referrals=referrals)
+        chances = chances_for(
+            registered=True,
+            rink_subscribed=rink_subscribed,
+            going_done=going_done,
+            kk=kk,
+            story=story,
+            referrals=referrals,
+        )
         ticket_from = next_ticket
         ticket_to = next_ticket + chances - 1
         next_ticket = ticket_to + 1
@@ -589,6 +698,8 @@ async def export_tickets(session: AsyncSession, *, now: datetime | None = None) 
                 "telegram_id": int(row["telegram_id"]),
                 "instagram": row["instagram_nick"],
                 "join": True,
+                "rink_subscribed": rink_subscribed,
+                "going_done": going_done,
                 "kk": kk,
                 "story": story,
                 "referrals": referrals,
@@ -607,6 +718,8 @@ async def export_tickets(session: AsyncSession, *, now: datetime | None = None) 
             "telegram_id",
             "instagram",
             "join",
+            "rink_subscribed",
+            "going_done",
             "kk",
             "story",
             "referrals",
@@ -624,6 +737,8 @@ async def export_tickets(session: AsyncSession, *, now: datetime | None = None) 
                 item["telegram_id"],
                 item["instagram"],
                 int(item["join"]),
+                int(item["rink_subscribed"]),
+                int(item["going_done"]),
                 int(item["kk"]),
                 int(item["story"]),
                 item["referrals"],

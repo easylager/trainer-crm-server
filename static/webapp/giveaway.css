@@ -360,6 +360,11 @@ html.trainer-theme-light body.gw-body {
   font: 700 12px/1 "Golos Text", sans-serif;
 }
 
+.gw-plus-hot {
+  background: #FFB400;
+  color: #111111 !important;
+}
+
 .gw-task-title {
   margin: 0;
   font: 700 15px/1.25 "Golos Text", sans-serif;

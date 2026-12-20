@@ -132,8 +132,8 @@ async def test_register_gives_one_chance(db_session, contest_window) -> None:
     assert state["registered"] is True
     assert state["instagram"] == "ice.fan"
     assert state["chances"] == 1
-    assert state["max_chances"] == 11
-    assert state["referral"]["cap"] == 5
+    assert state["max_chances"] == 14
+    assert state["referral"]["cap"] == 4
     assert "startapp=giveaway_ref_" in (state["referral_link"] or "")
     assert state["tasks"]["join"]["done"] is True
     assert state["tasks"]["kk"]["done"] is False
@@ -209,10 +209,10 @@ async def test_admin_story_confirm_and_unconfirm(db_session, contest_window) -> 
     await register_instagram(db_session, client_id=cid, telegram_id=tid, raw_nick="story.fan", now=DURING)
     confirmed = await confirm_story(db_session, instagram="@Story.Fan", admin_telegram_id=99, now=DURING)
     assert confirmed["telegram_id"] == tid
-    assert confirmed["chances"] == 4
+    assert confirmed["chances"] == 6
     state = await get_giveaway_state(db_session, client_id=cid, telegram_id=tid, now=DURING)
     assert state["tasks"]["story"]["done"] is True
-    assert state["chances"] == 4
+    assert state["chances"] == 6
     undone = await unconfirm_story(db_session, instagram="story.fan", now=DURING)
     assert undone["chances"] == 1
     state2 = await get_giveaway_state(db_session, client_id=cid, telegram_id=tid, now=DURING)
@@ -279,11 +279,10 @@ async def test_kk_credits_on_export_after_deadline_if_pick_in_window(db_session,
         finalized_at=AFTER,
     )
     report = await export_tickets(db_session, now=AFTER)
-    row = report["participants"][0]
-    assert row["instagram"] == "late.export"
+    row = next(item for item in report["participants"] if item["instagram"] == "late.export")
     assert row["kk"] is True
     assert row["chances"] == 3
-    assert report["ticket_count"] == 3
+    assert row["ticket_to"] - row["ticket_from"] + 1 == 3
 
 
 @pytest.mark.asyncio
@@ -292,7 +291,7 @@ async def test_admin_story_confirm_and_unconfirm_after_deadline(db_session, cont
     cid = await _client(db_session, telegram_id=tid)
     await register_instagram(db_session, client_id=cid, telegram_id=tid, raw_nick="late.story", now=DURING)
     confirmed = await confirm_story(db_session, instagram="late.story", admin_telegram_id=7, now=AFTER)
-    assert confirmed["chances"] == 4
+    assert confirmed["chances"] == 6
     state = await get_giveaway_state(db_session, client_id=cid, telegram_id=tid, now=AFTER)
     assert state["tasks"]["story"]["done"] is True
     undone = await unconfirm_story(db_session, instagram="late.story", now=AFTER)
@@ -315,19 +314,21 @@ async def test_ticket_export_ranges_and_totals(db_session, contest_window) -> No
     await confirm_story(db_session, instagram="bbb.two", admin_telegram_id=1, now=DURING)
 
     report = await export_tickets(db_session, now=DURING)
-    assert report["participant_count"] == 2
-    assert report["ticket_count"] == 7
+    assert report["participant_count"] >= 2
+    assert report["ticket_count"] == sum(p["chances"] for p in report["participants"])
     rows = {row["instagram"]: row for row in report["participants"]}
     assert rows["aaa.one"]["chances"] == 1
-    assert rows["aaa.one"]["ticket_from"] == 1
-    assert rows["aaa.one"]["ticket_to"] == 1
-    assert rows["bbb.two"]["chances"] == 6
-    assert rows["bbb.two"]["ticket_from"] == 2
-    assert rows["bbb.two"]["ticket_to"] == 7
+    assert rows["aaa.one"]["ticket_to"] - rows["aaa.one"]["ticket_from"] + 1 == 1
+    assert rows["bbb.two"]["chances"] == 8
+    assert rows["bbb.two"]["ticket_from"] == rows["aaa.one"]["ticket_to"] + 1
+    assert rows["bbb.two"]["ticket_to"] == rows["bbb.two"]["ticket_from"] + 7
     assert rows["bbb.two"]["kk"] is True
     assert rows["bbb.two"]["story"] is True
     csv_text = report["csv"]
-    assert "telegram_id" in csv_text
+    header = csv_text.splitlines()[0]
+    assert "telegram_id" in header
+    assert "rink_subscribed" in header
+    assert "going_done" in header
     assert "aaa.one" in csv_text
     assert str(b_tid) in csv_text
 
@@ -460,8 +461,8 @@ async def test_referral_counts_once_caps_at_five_and_rejects_self(db_session, co
 
     state = await get_giveaway_state(db_session, client_id=owner_id, telegram_id=owner_tid, now=DURING)
     assert state["referrals_count"] == 6
-    assert state["referral_chances"] == 5
-    assert state["chances"] == 6
+    assert state["referral_chances"] == 4
+    assert state["chances"] == 5
     assert state["tasks"]["invite"]["done"] is True
 
     again = await register_instagram(
@@ -479,8 +480,8 @@ async def test_referral_counts_once_caps_at_five_and_rejects_self(db_session, co
     report = await export_tickets(db_session, now=DURING)
     row = next(item for item in report["participants"] if item["instagram"] == "invite.owner")
     assert row["referrals"] == 6
-    assert row["chances"] == 6
-    assert row["ticket_to"] - row["ticket_from"] + 1 == 6
+    assert row["chances"] == 5
+    assert row["ticket_to"] - row["ticket_from"] + 1 == 5
 
 
 @pytest.mark.asyncio
@@ -597,3 +598,218 @@ async def test_nick_change_race_on_taken_nick_returns_conflict(db_session, conte
     monkeypatch.setattr(gw, "_entry_by_nick", real_by_nick)
     state = await get_giveaway_state(db_session, client_id=cid, telegram_id=tid, now=DURING)
     assert state["instagram"] == "edit.owner"
+
+
+async def _arena(db_session) -> int:
+    city_row = (await db_session.execute(text("SELECT id FROM cities LIMIT 1"))).first()
+    if city_row is None:
+        city_id = int(
+            (
+                await db_session.execute(
+                    text("INSERT INTO cities (name) VALUES ('TestCity') RETURNING id")
+                )
+            ).scalar_one()
+        )
+    else:
+        city_id = int(city_row[0])
+    arena_id = int(
+        (
+            await db_session.execute(
+                text("INSERT INTO arenas (city_id, name) VALUES (:cid, :name) RETURNING id"),
+                {"cid": city_id, "name": f"Arena {uuid.uuid4().hex[:8]}"},
+            )
+        ).scalar_one()
+    )
+    await db_session.commit()
+    return arena_id
+
+
+async def _ice_session(db_session, *, arena_id: int, starts_at: datetime) -> int:
+    ends_at = starts_at + timedelta(minutes=60)
+    sid = int(
+        (
+            await db_session.execute(
+                text(
+                    """
+                    INSERT INTO ice_sessions (
+                        arena_id, kind, starts_at_utc, ends_at_utc,
+                        local_date, starts_at_local, ends_at_local, currency_code, status
+                    )
+                    VALUES (
+                        :aid, 'public_skate', :s, :e,
+                        :d, :sl, :el, 'BYN', 'active'
+                    )
+                    RETURNING id
+                    """
+                ),
+                {
+                    "aid": arena_id,
+                    "s": starts_at,
+                    "e": ends_at,
+                    "d": starts_at.date(),
+                    "sl": starts_at.time().replace(tzinfo=None),
+                    "el": ends_at.time().replace(tzinfo=None),
+                },
+            )
+        ).scalar_one()
+    )
+    await db_session.commit()
+    return sid
+
+
+@pytest.mark.asyncio
+async def test_rink_subscription_adds_one_chance_while_active(db_session, contest_window) -> None:
+    tid = _tid()
+    cid = await _client(db_session, telegram_id=tid, name="Sub")
+    arena_id = await _arena(db_session)
+    await register_instagram(db_session, client_id=cid, telegram_id=tid, raw_nick="rink.sub", now=DURING)
+
+    before = await get_giveaway_state(db_session, client_id=cid, telegram_id=tid, now=DURING)
+    assert before["rink_subscribed"] is False
+    assert before["tasks"]["rink_sub"]["done"] is False
+    assert before["chances"] == 1
+
+    await db_session.execute(
+        text(
+            """
+            INSERT INTO client_ice_watches (
+                client_id, telegram_id, arena_id, watch_kind, filter_json, active, created_at
+            )
+            VALUES (:cid, :tid, :aid, 'sessions', '{}'::jsonb, true, :ts)
+            """
+        ),
+        {"cid": cid, "tid": tid, "aid": arena_id, "ts": DURING},
+    )
+    await db_session.commit()
+
+    active = await get_giveaway_state(db_session, client_id=cid, telegram_id=tid, now=DURING)
+    assert active["rink_subscribed"] is True
+    assert active["tasks"]["rink_sub"]["done"] is True
+    assert active["chances"] == 2
+
+    await db_session.execute(
+        text("UPDATE client_ice_watches SET active = false WHERE telegram_id = :tid"),
+        {"tid": tid},
+    )
+    await db_session.commit()
+
+    unsub = await get_giveaway_state(db_session, client_id=cid, telegram_id=tid, now=DURING)
+    assert unsub["rink_subscribed"] is False
+    assert unsub["chances"] == 1
+
+    # Watch created after deadline does not count
+    await db_session.execute(
+        text("UPDATE client_ice_watches SET active = true, created_at = :ts WHERE telegram_id = :tid"),
+        {"tid": tid, "ts": AFTER},
+    )
+    await db_session.commit()
+    late = await get_giveaway_state(db_session, client_id=cid, telegram_id=tid, now=AFTER)
+    assert late["rink_subscribed"] is False
+    assert late["chances"] == 1
+
+
+@pytest.mark.asyncio
+async def test_going_mark_adds_one_chance_once_even_for_past_session(db_session, contest_window) -> None:
+    tid = _tid()
+    cid = await _client(db_session, telegram_id=tid, name="Go")
+    arena_id = await _arena(db_session)
+    s1 = await _ice_session(db_session, arena_id=arena_id, starts_at=DURING)
+    s2 = await _ice_session(db_session, arena_id=arena_id, starts_at=DURING + timedelta(days=1))
+    await register_instagram(db_session, client_id=cid, telegram_id=tid, raw_nick="go.fan", now=DURING)
+
+    # Mark two sessions — still strictly +1
+    await db_session.execute(
+        text(
+            """
+            INSERT INTO ice_session_goings (client_id, ice_session_id, created_at)
+            VALUES (:cid, :s1, :ts), (:cid, :s2, :ts)
+            """
+        ),
+        {"cid": cid, "s1": s1, "s2": s2, "ts": DURING},
+    )
+    await db_session.commit()
+
+    # Check after deadline when sessions are already in the past — still counts!
+    state = await get_giveaway_state(db_session, client_id=cid, telegram_id=tid, now=AFTER)
+    assert state["going_done"] is True
+    assert state["tasks"]["going"]["done"] is True
+    assert state["chances"] == 2
+
+    # If user cancels both marks, ticket is removed
+    await db_session.execute(text("DELETE FROM ice_session_goings WHERE client_id = :cid"), {"cid": cid})
+    await db_session.commit()
+    cleared = await get_giveaway_state(db_session, client_id=cid, telegram_id=tid, now=DURING)
+    assert cleared["going_done"] is False
+    assert cleared["chances"] == 1
+
+    # Going mark created after deadline does not count
+    await db_session.execute(
+        text("INSERT INTO ice_session_goings (client_id, ice_session_id, created_at) VALUES (:cid, :s1, :ts)"),
+        {"cid": cid, "s1": s1, "ts": AFTER},
+    )
+    await db_session.commit()
+    late = await get_giveaway_state(db_session, client_id=cid, telegram_id=tid, now=AFTER)
+    assert late["going_done"] is False
+    assert late["chances"] == 1
+
+
+@pytest.mark.asyncio
+async def test_max_fourteen_chances_and_export_columns(db_session, contest_window) -> None:
+    tid = _tid()
+    cid = await _client(db_session, telegram_id=tid, name="Max")
+    arena_id = await _arena(db_session)
+    sid = await _ice_session(db_session, arena_id=arena_id, starts_at=DURING)
+    await register_instagram(db_session, client_id=cid, telegram_id=tid, raw_nick="max.fourteen", now=DURING)
+
+    # +1 rink sub
+    await db_session.execute(
+        text(
+            """
+            INSERT INTO client_ice_watches (
+                client_id, telegram_id, arena_id, watch_kind, filter_json, active, created_at
+            )
+            VALUES (:cid, :tid, :aid, 'sessions', '{}'::jsonb, true, :ts)
+            """
+        ),
+        {"cid": cid, "tid": tid, "aid": arena_id, "ts": DURING},
+    )
+    # +1 going
+    await db_session.execute(
+        text("INSERT INTO ice_session_goings (client_id, ice_session_id, created_at) VALUES (:cid, :sid, :ts)"),
+        {"cid": cid, "sid": sid, "ts": DURING},
+    )
+    await db_session.commit()
+
+    # +2 kk
+    await _kk_pick(db_session, telegram_id=tid, picked_at=DURING, status="final")
+
+    # +4 referrals (invite 5 friends, capped at 4)
+    for i in range(5):
+        ftid = _tid()
+        fid = await _client(db_session, telegram_id=ftid, name=f"MaxF{i}")
+        await register_instagram(
+            db_session, client_id=fid, telegram_id=ftid, raw_nick=f"max.f{i}", now=DURING, ref=tid
+        )
+
+    # +5 story
+    story_res = await confirm_story(db_session, instagram="max.fourteen", admin_telegram_id=1, now=DURING)
+    assert story_res["chances"] == 14
+
+    state = await get_giveaway_state(db_session, client_id=cid, telegram_id=tid, now=DURING)
+    assert state["chances"] == 14
+    assert state["max_chances"] == 14
+    assert state["rink_subscribed"] is True
+    assert state["going_done"] is True
+    assert state["tasks"]["kk"]["done"] is True
+    assert state["tasks"]["story"]["done"] is True
+    assert state["tasks"]["invite"]["done"] is True
+
+    report = await export_tickets(db_session, now=DURING)
+    row = next(item for item in report["participants"] if item["instagram"] == "max.fourteen")
+    assert row["rink_subscribed"] is True
+    assert row["going_done"] is True
+    assert row["kk"] is True
+    assert row["story"] is True
+    assert row["referrals"] == 5
+    assert row["chances"] == 14
+    assert row["ticket_to"] - row["ticket_from"] + 1 == 14

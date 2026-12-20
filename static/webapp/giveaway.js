@@ -43,12 +43,18 @@
     storyHint: document.getElementById('storyHint'),
     inviteMeter: document.getElementById('inviteMeter'),
     editNickBtn: document.getElementById('editNickBtn'),
+    rinkSubCheck: document.getElementById('rinkSubCheck'),
+    goingCheck: document.getElementById('goingCheck'),
     kkCheck: document.getElementById('kkCheck'),
     storyCheck: document.getElementById('storyCheck'),
     inviteCheck: document.getElementById('inviteCheck'),
+    rinkSubMeta: document.getElementById('rinkSubMeta'),
+    goingMeta: document.getElementById('goingMeta'),
     kkMeta: document.getElementById('kkMeta'),
     storyMeta: document.getElementById('storyMeta'),
     inviteMeta: document.getElementById('inviteMeta'),
+    rinkSubText: document.getElementById('rinkSubText'),
+    goingText: document.getElementById('goingText'),
     kkText: document.getElementById('kkText'),
     storyText: document.getElementById('storyText'),
     inviteProgress: document.getElementById('inviteProgress'),
@@ -56,9 +62,13 @@
     inviteStatus: document.getElementById('inviteStatus'),
     endTitle: document.getElementById('endTitle'),
     endText: document.getElementById('endText'),
+    rinkSubLink: document.getElementById('rinkSubLink'),
+    goingLink: document.getElementById('goingLink'),
     kkLink: document.getElementById('kkLink'),
     storyLink: document.getElementById('storyLink'),
     sumJoin: document.getElementById('sumJoin'),
+    sumRinkSub: document.getElementById('sumRinkSub'),
+    sumGoing: document.getElementById('sumGoing'),
     sumKk: document.getElementById('sumKk'),
     sumStory: document.getElementById('sumStory'),
     sumInvite: document.getElementById('sumInvite')
@@ -136,7 +146,7 @@
 
   function renderChances(chances, maxChances) {
     var current = Number(chances || 0);
-    var max = Number(maxChances || 11) || 11;
+    var max = Number(maxChances || 14) || 14;
     var pct = Math.max(0, Math.min(100, (current / max) * 100));
     if (els.chancesNum) els.chancesNum.textContent = String(current);
     if (els.chancesOf) els.chancesOf.textContent = '/ ' + max + ' билетов';
@@ -180,11 +190,13 @@
     var registered = !!state.registered;
     var ended = !!state.ended;
     var upcoming = state.phase === 'upcoming';
+    var rinkSubDone = !!(state.rink_subscribed || (state.tasks && state.tasks.rink_sub && state.tasks.rink_sub.done));
+    var goingDone = !!(state.going_done || (state.tasks && state.tasks.going && state.tasks.going.done));
     var kkDone = !!(state.tasks && state.tasks.kk && state.tasks.kk.done);
     var storyDone = !!(state.tasks && state.tasks.story && state.tasks.story.done);
     var invite = (state.tasks && state.tasks.invite) || {};
     var inviteCount = Number(invite.count || state.referrals_count || 0);
-    var inviteCap = Number(invite.cap || 5);
+    var inviteCap = Number(invite.cap || 4);
     var inviteDone = inviteCount >= inviteCap;
 
     els.tgGate.hidden = true;
@@ -216,17 +228,25 @@
       } else {
         els.countLine.hidden = true;
       }
+      setCheck(els.rinkSubCheck, rinkSubDone);
+      setCheck(els.goingCheck, goingDone);
       setCheck(els.kkCheck, kkDone);
       setCheck(els.storyCheck, storyDone);
       setCheck(els.inviteCheck, inviteDone);
+      if (els.rinkSubMeta) els.rinkSubMeta.textContent = '+1';
+      if (els.goingMeta) els.goingMeta.textContent = '+1';
       els.kkMeta.textContent = '+2';
-      els.storyMeta.textContent = '+3';
-      els.inviteMeta.textContent = 'до +5';
+      els.storyMeta.textContent = '+5';
+      els.inviteMeta.textContent = 'до +' + inviteCap;
       els.inviteProgress.textContent = inviteCount + ' из ' + inviteCap;
       renderInviteDots(inviteCount, inviteCap);
+      if (els.rinkSubLink) els.rinkSubLink.hidden = rinkSubDone;
+      if (els.goingLink) els.goingLink.hidden = goingDone;
       if (els.kkLink) els.kkLink.hidden = kkDone;
       if (els.storyLink) els.storyLink.hidden = storyDone;
       if (els.inviteBtn) els.inviteBtn.hidden = inviteDone;
+      if (els.rinkSubText) els.rinkSubText.hidden = ended;
+      if (els.goingText) els.goingText.hidden = ended;
       els.kkText.hidden = ended;
       els.storyText.hidden = ended;
       if (els.storyHint) els.storyHint.hidden = ended || storyDone;
@@ -239,9 +259,11 @@
         : 'Розыгрыш уже закрыт, войти больше нельзя.';
       if (registered) {
         els.sumJoin.textContent = 'Вход: Засчитано';
+        if (els.sumRinkSub) els.sumRinkSub.textContent = 'Подписка на каток: ' + taskDoneLabel(rinkSubDone);
+        if (els.sumGoing) els.sumGoing.textContent = '«Я иду» на сеансе: ' + taskDoneLabel(goingDone);
         els.sumKk.textContent = '«Кто кого»: ' + taskDoneLabel(kkDone);
-        els.sumStory.textContent = 'Сторис: ' + taskDoneLabel(storyDone);
         els.sumInvite.textContent = 'Друзья: ' + inviteCount + ' из ' + inviteCap;
+        els.sumStory.textContent = 'Сторис со льда: ' + taskDoneLabel(storyDone);
       }
     } else if (upcoming) {
       els.formStatus.textContent = 'Конкурс ещё не начался.';
@@ -279,18 +301,19 @@
       els.formStatus.classList.add('is-err');
       return;
     }
-    els.formStatus.textContent = 'Сохраняю...';
     els.nickSubmit.disabled = true;
-    var payload = { instagram: nick };
+    els.formStatus.textContent = '';
+    var body = { instagram: nick };
     var ref = referralRef();
-    if (ref && !(state && state.registered)) payload.ref = ref;
+    if (ref) body.ref = ref;
     api('/api/webapp/client/giveaway/instagram', {
       method: 'POST',
-      body: JSON.stringify(payload)
+      body: JSON.stringify(body)
     }).then(function (data) {
       state = data;
       editing = false;
-      els.formStatus.textContent = 'Готово, ты в розыгрыше.';
+      els.nickInput.value = data.instagram || '';
+      els.formStatus.textContent = 'Готово';
       render();
     }).catch(function (err) {
       els.formStatus.textContent = err.message;
@@ -314,6 +337,20 @@
     els.formStatus.classList.remove('is-err');
     render();
   });
+
+  if (els.rinkSubLink) {
+    els.rinkSubLink.addEventListener('click', function (ev) {
+      ev.preventDefault();
+      location.href = '/webapp/ice';
+    });
+  }
+
+  if (els.goingLink) {
+    els.goingLink.addEventListener('click', function (ev) {
+      ev.preventDefault();
+      location.href = '/webapp/client-home';
+    });
+  }
 
   if (els.kkLink) {
     els.kkLink.addEventListener('click', function (ev) {
