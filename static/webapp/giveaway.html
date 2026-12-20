@@ -16,48 +16,60 @@
 </head>
 <body class="gw-body">
   <main class="gw-wrap">
-    <p class="gw-kicker">Glide x JUSTSKATE.BY</p>
-    <h1 class="gw-title">Разыгрываем сертификат на коньки</h1>
-    <p class="gw-lead">Зайди в розыгрыш, сыграй в «Кто кого» и отметь нас в сторис. Чем больше шагов, тем выше шанс.</p>
+    <p class="gw-kicker">GLIDE X JUSTSKATE.BY</p>
+    <h1 class="gw-title">Разыгрываем сертификат JUSTSKATE.BY на коньки.</h1>
+    <p class="gw-lead">Подпишись на <a class="gw-ig" href="https://instagram.com/glide.by" target="_blank" rel="noopener">@glide.by</a> и <a class="gw-ig" href="https://instagram.com/justskate.by" target="_blank" rel="noopener">@justskate.by</a> и напиши свой ник в Instagram. Это 1 шанс. Ещё +2 за игру «Кто кого», +3 за сторис с отметкой @glide.by и до +5 за друзей. Максимум 11 шансов.</p>
 
-    <section class="gw-card gw-timer-card" aria-live="polite">
+    <section class="gw-card gw-timer-card" id="timerCard" aria-live="polite">
       <p class="gw-timer-label" id="timerLabel">До конца конкурса</p>
       <p class="gw-timer" id="timer">--:--:--:--</p>
     </section>
 
+    <section class="gw-card" id="endCard" hidden>
+      <h2 class="gw-h2" id="endTitle">Вход закрыт</h2>
+      <p class="gw-lead" id="endText"></p>
+    </section>
+
+    <section class="gw-card" id="tgGate" hidden>
+      <h2 class="gw-h2">Открой этот экран из Telegram</h2>
+      <p class="gw-lead">Розыгрыш открывается из чата с ботом Glide.</p>
+    </section>
+
     <section class="gw-card" id="joinCard">
-      <h2 class="gw-h2">Как войти</h2>
-      <ol class="gw-steps">
-        <li>Подпишись на <a href="https://instagram.com/glide.by" target="_blank" rel="noopener">@glide.by</a> и <a href="https://instagram.com/justskate.by" target="_blank" rel="noopener">@justskate.by</a> в Instagram.</li>
+      <h2 class="gw-h2" id="joinTitle">Как войти</h2>
+      <ol class="gw-steps" id="joinSteps">
+        <li>Подпишись на <a class="gw-ig" href="https://instagram.com/glide.by" target="_blank" rel="noopener">@glide.by</a> и <a class="gw-ig" href="https://instagram.com/justskate.by" target="_blank" rel="noopener">@justskate.by</a> в Instagram.</li>
         <li>Напиши свой ник. По нему мы найдём тебя в финале.</li>
       </ol>
       <form id="nickForm" class="gw-form" autocomplete="off">
         <label class="gw-label" for="nickInput">Твой Instagram</label>
         <input id="nickInput" class="gw-input" name="instagram" maxlength="80" placeholder="@твой.ник" inputmode="text" autocapitalize="off" spellcheck="false">
         <button type="submit" class="gw-btn" id="nickSubmit">Участвовать</button>
+        <button type="button" class="gw-btn gw-btn-secondary" id="cancelEditBtn" hidden>Отмена</button>
         <p class="gw-status" id="formStatus" role="status"></p>
       </form>
     </section>
 
     <section class="gw-card" id="playCard" hidden>
       <p class="gw-badge" id="statusBadge">Ты в розыгрыше</p>
-      <p class="gw-chances" id="chancesLine">1 из 6 шансов</p>
+      <p class="gw-chances" id="chancesLine">У тебя 1 из 11 шансов. Каждый шанс это отдельный билет в розыгрыше.</p>
       <p class="gw-nick" id="nickLine"></p>
       <p class="gw-count" id="countLine" hidden></p>
+      <p class="gw-follow" id="followNote">Для приза нужна подписка на <a class="gw-ig" href="https://instagram.com/glide.by" target="_blank" rel="noopener">@glide.by</a> и <a class="gw-ig" href="https://instagram.com/justskate.by" target="_blank" rel="noopener">@justskate.by</a>. Проверим её у победителя.</p>
       <button type="button" class="gw-linkish" id="editNickBtn">Исправить ник</button>
     </section>
 
     <section class="gw-card" id="tasksCard" hidden>
-      <h2 class="gw-h2">Дополнительные шансы</h2>
+      <h2 class="gw-h2" id="tasksTitle">Дополнительные шансы</h2>
       <article class="gw-task" id="taskKk">
         <div class="gw-task-top">
           <span class="gw-check" id="kkCheck" aria-hidden="true"></span>
           <div>
             <p class="gw-task-title">Сыграть в «Кто кого»</p>
-            <p class="gw-task-meta">+2 шанса, один раз</p>
+            <p class="gw-task-meta" id="kkMeta">+2 шанса, один раз</p>
           </div>
         </div>
-        <p class="gw-task-text">Сыграй хотя бы один матч. Когда он закончится, галочка появится сама.</p>
+        <p class="gw-task-text" id="kkText">«Кто кого»: до матча выбери, кто победит. Открой любой матч, сделай ход и дождись конца игры. Галочка и +2 появятся сами.</p>
         <a class="gw-btn gw-btn-secondary" id="kkLink" href="/webapp/kto-kogo">Открыть «Кто кого»</a>
       </article>
       <article class="gw-task" id="taskStory">
@@ -65,23 +77,38 @@
           <span class="gw-check" id="storyCheck" aria-hidden="true"></span>
           <div>
             <p class="gw-task-title">Отметить @glide.by в сторис</p>
-            <p class="gw-task-meta">+3 шанса, один раз</p>
+            <p class="gw-task-meta" id="storyMeta">+3 шанса, один раз</p>
           </div>
         </div>
-        <p class="gw-task-text">Выложи сторис с отметкой @glide.by. Увидим отметку и засчитаем +3 шанса.</p>
-        <p class="gw-hint">Если у тебя закрытый профиль, скинь скрин сторис нам в Директ @glide.by.</p>
+        <p class="gw-task-text" id="storyText">Выложи сторис с этого же аккаунта и отметь @glide.by. Сторис висит 24 часа. Если профиль закрыт, пришли в Директ @glide.by короткую запись экрана (3 секунды) с переходом из профиля в сторис. Галочка появится после проверки.</p>
+        <a class="gw-btn gw-btn-secondary" id="storyLink" href="https://instagram.com/glide.by" target="_blank" rel="noopener">Открыть Instagram</a>
+      </article>
+      <article class="gw-task" id="taskInvite">
+        <div class="gw-task-top">
+          <span class="gw-check" id="inviteCheck" aria-hidden="true"></span>
+          <div>
+            <p class="gw-task-title">Пригласи друзей</p>
+            <p class="gw-task-meta" id="inviteMeta">+1 шанс за друга, до +5</p>
+          </div>
+        </div>
+        <p class="gw-task-text" id="inviteProgress">0 из 5</p>
+        <button type="button" class="gw-btn gw-btn-secondary" id="inviteBtn">Пригласить друга</button>
+        <p class="gw-status" id="inviteStatus" role="status"></p>
       </article>
     </section>
 
-    <section class="gw-card" id="endCard" hidden>
-      <h2 class="gw-h2" id="endTitle">Конкурс закончился</h2>
-      <p class="gw-lead" id="endText"></p>
+    <section class="gw-card" id="summaryCard" hidden>
+      <h2 class="gw-h2">Итог</h2>
+      <p class="gw-summary-line" id="sumJoin">Вход: Засчитано</p>
+      <p class="gw-summary-line" id="sumKk">«Кто кого»: Не засчитано</p>
+      <p class="gw-summary-line" id="sumStory">Сторис: Не засчитано</p>
+      <p class="gw-summary-line" id="sumInvite">Друзья: 0 из 5</p>
     </section>
 
     <section class="gw-rules">
       <h2 class="gw-h2">Правила коротко</h2>
-      <p>Подписку на @glide.by и @justskate.by проверим у победителя при розыгрыше. Если подписки нет, приз переиграем.</p>
-      <p>Один Instagram-ник на одного человека. Сторис и игру засчитываем один раз. После конца конкурса новые шаги уже не добавляем.</p>
+      <p>Конкурс до 21 января, 23:59 по Минску. Потом каждому шансу дадим номер и случайно выберем билет. Победителю напишем в Instagram. Если нет подписки на оба аккаунта, выберем другой билет.</p>
+      <p>Участвуют только живые личные аккаунты Instagram. При накрутке или фейках билет переигрывается.</p>
     </section>
   </main>
   <script src="giveaway.js"></script>

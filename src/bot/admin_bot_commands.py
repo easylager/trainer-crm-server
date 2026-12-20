@@ -19,6 +19,8 @@ ADMIN_BOT_COMMANDS: list[BotCommand] = [
     BotCommand(command="giveaway_story", description="Засчитать сторис конкурса по Instagram"),
     BotCommand(command="giveaway_unstory", description="Снять зачёт сторис конкурса"),
     BotCommand(command="giveaway_export", description="Выгрузка участников и билетов конкурса"),
+    BotCommand(command="giveaway_ban", description="Дисквалифицировать участника конкурса"),
+    BotCommand(command="giveaway_unban", description="Вернуть участника конкурса"),
     BotCommand(command="subscription_tiers", description="Тарифы подписки тренеров"),
     BotCommand(command="subscription_invoices", description="Счета по подписке (ERIP)"),
     BotCommand(command="grant_subscription", description="Выдать подписку тренеру"),

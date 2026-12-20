@@ -9,28 +9,51 @@
   var state = null;
   var timerId = null;
   var editing = false;
+  var outsideTelegram = false;
 
   var els = {
+    timerCard: document.getElementById('timerCard'),
     timer: document.getElementById('timer'),
     timerLabel: document.getElementById('timerLabel'),
     joinCard: document.getElementById('joinCard'),
+    joinTitle: document.getElementById('joinTitle'),
+    joinSteps: document.getElementById('joinSteps'),
     playCard: document.getElementById('playCard'),
     tasksCard: document.getElementById('tasksCard'),
+    tasksTitle: document.getElementById('tasksTitle'),
+    summaryCard: document.getElementById('summaryCard'),
     endCard: document.getElementById('endCard'),
+    tgGate: document.getElementById('tgGate'),
     nickForm: document.getElementById('nickForm'),
     nickInput: document.getElementById('nickInput'),
     nickSubmit: document.getElementById('nickSubmit'),
+    cancelEditBtn: document.getElementById('cancelEditBtn'),
     formStatus: document.getElementById('formStatus'),
     statusBadge: document.getElementById('statusBadge'),
     chancesLine: document.getElementById('chancesLine'),
     nickLine: document.getElementById('nickLine'),
     countLine: document.getElementById('countLine'),
+    followNote: document.getElementById('followNote'),
     editNickBtn: document.getElementById('editNickBtn'),
     kkCheck: document.getElementById('kkCheck'),
     storyCheck: document.getElementById('storyCheck'),
+    inviteCheck: document.getElementById('inviteCheck'),
+    kkMeta: document.getElementById('kkMeta'),
+    storyMeta: document.getElementById('storyMeta'),
+    inviteMeta: document.getElementById('inviteMeta'),
+    kkText: document.getElementById('kkText'),
+    storyText: document.getElementById('storyText'),
+    inviteProgress: document.getElementById('inviteProgress'),
+    inviteBtn: document.getElementById('inviteBtn'),
+    inviteStatus: document.getElementById('inviteStatus'),
     endTitle: document.getElementById('endTitle'),
     endText: document.getElementById('endText'),
-    kkLink: document.getElementById('kkLink')
+    kkLink: document.getElementById('kkLink'),
+    storyLink: document.getElementById('storyLink'),
+    sumJoin: document.getElementById('sumJoin'),
+    sumKk: document.getElementById('sumKk'),
+    sumStory: document.getElementById('sumStory'),
+    sumInvite: document.getElementById('sumInvite')
   };
 
   function headers() {
@@ -44,10 +67,15 @@
       return res.json().catch(function () { return {}; }).then(function (body) {
         if (!res.ok) {
           var detail = body && body.detail;
-          if (res.status === 401 || res.status === 403) {
-            throw new Error('Открой этот экран из Telegram');
-          }
-          throw new Error(typeof detail === 'string' ? detail : 'Не получилось, попробуй ещё раз');
+          var err = new Error(
+            res.status === 401 || res.status === 403
+              ? 'Открой этот экран из Telegram'
+              : (res.status === 429
+                ? (typeof detail === 'string' ? detail : 'Слишком много попыток, подожди минуту')
+                : (typeof detail === 'string' ? detail : 'Не получилось, попробуй ещё раз'))
+          );
+          err.status = res.status;
+          throw err;
         }
         return body;
       });
@@ -58,15 +86,30 @@
     return n < 10 ? '0' + n : String(n);
   }
 
+  function referralRef() {
+    var query = new URLSearchParams(location.search || '');
+    var fromQuery = query.get('ref');
+    if (fromQuery && /^[1-9][0-9]{0,15}$/.test(fromQuery)) return fromQuery;
+    var start = '';
+    if (tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param) start = String(tg.initDataUnsafe.start_param);
+    if (!start) start = query.get('startapp') || '';
+    var matched = /^giveaway_ref_([1-9][0-9]{0,15})$/i.exec(start);
+    return matched ? matched[1] : '';
+  }
+
   function renderTimer() {
-    if (!state || !els.timer) return;
+    if (!state || !els.timer || outsideTelegram) return;
+    if (state.phase === 'ended') {
+      els.timerLabel.textContent = 'Розыгрыш закрыт';
+      els.timer.textContent = 'Розыгрыш закрыт';
+      return;
+    }
     var end = Date.parse(state.ends_at);
     var start = Date.parse(state.starts_at);
     var now = Date.now();
     var target = state.phase === 'upcoming' ? start : end;
     var diff = Math.max(0, target - now);
     if (state.phase === 'upcoming') els.timerLabel.textContent = 'До старта конкурса';
-    else if (state.phase === 'ended') els.timerLabel.textContent = 'Конкурс закончился';
     else els.timerLabel.textContent = 'До конца конкурса';
     var sec = Math.floor(diff / 1000);
     var days = Math.floor(sec / 86400);
@@ -83,25 +126,56 @@
     el.classList.toggle('is-on', !!on);
   }
 
+  function taskDoneLabel(done) {
+    return done ? 'Засчитано' : 'Не засчитано';
+  }
+
   function render() {
+    if (outsideTelegram) {
+      els.timerCard.hidden = true;
+      els.joinCard.hidden = false;
+      els.playCard.hidden = true;
+      els.tasksCard.hidden = true;
+      els.summaryCard.hidden = true;
+      els.endCard.hidden = true;
+      els.tgGate.hidden = false;
+      els.nickSubmit.disabled = true;
+      els.nickInput.disabled = true;
+      els.cancelEditBtn.hidden = true;
+      return;
+    }
     if (!state) return;
     renderTimer();
     var registered = !!state.registered;
     var ended = !!state.ended;
     var upcoming = state.phase === 'upcoming';
+    var kkDone = !!(state.tasks && state.tasks.kk && state.tasks.kk.done);
+    var storyDone = !!(state.tasks && state.tasks.story && state.tasks.story.done);
+    var invite = (state.tasks && state.tasks.invite) || {};
+    var inviteCount = Number(invite.count || state.referrals_count || 0);
+    var inviteCap = Number(invite.cap || 5);
+    var inviteDone = inviteCount >= inviteCap;
 
-    els.joinCard.hidden = registered && !editing;
+    els.tgGate.hidden = true;
+    els.timerCard.hidden = false;
+    els.joinCard.hidden = ended ? true : (registered && !editing);
     els.playCard.hidden = !registered;
-    els.tasksCard.hidden = !registered;
+    els.tasksCard.hidden = !registered || ended;
+    els.summaryCard.hidden = !(registered && ended);
     els.endCard.hidden = !ended;
     els.nickSubmit.disabled = ended || upcoming;
     els.nickInput.disabled = ended || upcoming || (registered && !state.can_edit_nick);
-    els.editNickBtn.hidden = !state.can_edit_nick;
+    els.editNickBtn.hidden = !state.can_edit_nick || ended;
     els.nickSubmit.textContent = registered ? 'Сохранить ник' : 'Участвовать';
+    els.joinTitle.textContent = editing ? 'Исправь ник' : 'Как войти';
+    els.joinSteps.hidden = !!editing;
+    els.cancelEditBtn.hidden = !editing;
+    els.followNote.hidden = !registered;
+    document.body.classList.toggle('gw-in', registered);
 
     if (registered) {
       els.statusBadge.textContent = ended ? 'Твой итог' : 'Ты в розыгрыше';
-      els.chancesLine.textContent = state.chances + ' из ' + state.max_chances + ' шансов';
+      els.chancesLine.textContent = 'У тебя ' + state.chances + ' из ' + state.max_chances + ' шансов. Каждый шанс это отдельный билет в розыгрыше.';
       els.nickLine.textContent = 'Instagram: @' + state.instagram;
       if (state.participant_count) {
         els.countLine.hidden = false;
@@ -109,39 +183,75 @@
       } else {
         els.countLine.hidden = true;
       }
-      setCheck(els.kkCheck, state.tasks && state.tasks.kk && state.tasks.kk.done);
-      setCheck(els.storyCheck, state.tasks && state.tasks.story && state.tasks.story.done);
+      setCheck(els.kkCheck, kkDone);
+      setCheck(els.storyCheck, storyDone);
+      setCheck(els.inviteCheck, inviteDone);
+      els.kkMeta.textContent = kkDone ? 'Засчитано' : '+2 шанса, один раз';
+      els.storyMeta.textContent = storyDone ? 'Засчитано' : '+3 шанса, один раз';
+      els.inviteMeta.textContent = inviteDone ? 'Засчитано' : '+1 шанс за друга, до +5';
+      els.inviteProgress.textContent = inviteCount + ' из ' + inviteCap;
+      if (els.kkLink) els.kkLink.hidden = kkDone;
+      if (els.storyLink) els.storyLink.hidden = storyDone;
+      if (els.inviteBtn) els.inviteBtn.hidden = inviteDone;
+      els.kkText.hidden = ended;
+      els.storyText.hidden = ended;
     }
 
     if (ended) {
       els.endTitle.textContent = registered ? 'Конкурс закончился' : 'Вход закрыт';
       els.endText.textContent = registered
-        ? 'Новые шаги больше не считаем. У тебя ' + state.chances + ' из ' + state.max_chances + ' шансов.'
-        : 'Розыгрыш уже закрыт, новые заявки не принимаем.';
+        ? 'Новые входы и новые ходы уже не принимаем. Если матч или сторис были до конца конкурса, шансы ещё могут досчитаться.'
+        : 'Розыгрыш уже закрыт, войти больше нельзя.';
+      if (registered) {
+        els.sumJoin.textContent = 'Вход: Засчитано';
+        els.sumKk.textContent = '«Кто кого»: ' + taskDoneLabel(kkDone);
+        els.sumStory.textContent = 'Сторис: ' + taskDoneLabel(storyDone);
+        els.sumInvite.textContent = 'Друзья: ' + inviteCount + ' из ' + inviteCap;
+      }
     } else if (upcoming) {
       els.formStatus.textContent = 'Конкурс ещё не начался.';
     }
   }
 
+  function showOutsideTelegram() {
+    outsideTelegram = true;
+    render();
+  }
+
   function load() {
     return api('/api/webapp/client/giveaway').then(function (data) {
+      outsideTelegram = false;
       state = data;
       if (state.instagram && !editing) els.nickInput.value = state.instagram;
       render();
     }).catch(function (err) {
-      els.formStatus.textContent = err.message || 'Открой экран из Telegram';
+      if (err && (err.status === 401 || err.status === 403)) {
+        showOutsideTelegram();
+        return;
+      }
+      els.formStatus.textContent = err.message || 'Открой этот экран из Telegram';
       els.formStatus.classList.add('is-err');
     });
   }
 
   els.nickForm.addEventListener('submit', function (ev) {
     ev.preventDefault();
+    if (outsideTelegram) return;
     els.formStatus.classList.remove('is-err');
+    var nick = (els.nickInput.value || '').trim();
+    if (!nick) {
+      els.formStatus.textContent = 'Напиши свой ник в Instagram.';
+      els.formStatus.classList.add('is-err');
+      return;
+    }
     els.formStatus.textContent = 'Сохраняю...';
     els.nickSubmit.disabled = true;
+    var payload = { instagram: nick };
+    var ref = referralRef();
+    if (ref && !(state && state.registered)) payload.ref = ref;
     api('/api/webapp/client/giveaway/instagram', {
       method: 'POST',
-      body: JSON.stringify({ instagram: els.nickInput.value })
+      body: JSON.stringify(payload)
     }).then(function (data) {
       state = data;
       editing = false;
@@ -158,13 +268,52 @@
   els.editNickBtn.addEventListener('click', function () {
     editing = true;
     els.joinCard.hidden = false;
+    render();
     els.nickInput.focus();
+  });
+
+  els.cancelEditBtn.addEventListener('click', function () {
+    editing = false;
+    if (state && state.instagram) els.nickInput.value = state.instagram;
+    els.formStatus.textContent = '';
+    els.formStatus.classList.remove('is-err');
+    render();
   });
 
   if (els.kkLink) {
     els.kkLink.addEventListener('click', function (ev) {
       ev.preventDefault();
       location.href = '/webapp/kto-kogo';
+    });
+  }
+
+  function copyLink(link) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(link);
+    }
+    return Promise.reject(new Error('copy'));
+  }
+
+  if (els.inviteBtn) {
+    els.inviteBtn.addEventListener('click', function () {
+      var link = state && state.referral_link;
+      if (!link) {
+        els.inviteStatus.textContent = 'Ссылка пока недоступна.';
+        return;
+      }
+      var share = 'https://t.me/share/url?url=' + encodeURIComponent(link) +
+        '&text=' + encodeURIComponent('Заходи в розыгрыш Glide x JUSTSKATE.BY');
+      if (tg && typeof tg.openTelegramLink === 'function') {
+        try {
+          tg.openTelegramLink(share);
+          return;
+        } catch (e) { /* fallback ниже */ }
+      }
+      copyLink(link).then(function () {
+        els.inviteStatus.textContent = 'Ссылка скопирована.';
+      }).catch(function () {
+        els.inviteStatus.textContent = link;
+      });
     });
   }
 

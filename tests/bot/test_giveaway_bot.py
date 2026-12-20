@@ -21,6 +21,14 @@ def test_start_giveaway_opens_contest_screen() -> None:
     assert reply["text"] == msg.CLIENT_START_ENTRY_GIVEAWAY
     assert reply["button_text"] == msg.CLIENT_BUTTON_START_ENTRY_GIVEAWAY
     assert "—" not in reply["text"]
+    assert "Разыгрываем сертификат JUSTSKATE.BY на коньки." in reply["text"]
+
+
+def test_start_giveaway_ref_opens_contest_with_ref() -> None:
+    reply = start_entry_reply("giveaway_ref_7820123456", webapp_base_url=BASE + "/")
+    assert reply is not None
+    assert reply["url"] == f"{BASE}/webapp/giveaway?ref=7820123456"
+    assert reply["text"] == msg.CLIENT_START_ENTRY_GIVEAWAY
 
 
 @pytest.mark.asyncio
@@ -65,3 +73,15 @@ async def test_admin_export_sends_csv(monkeypatch: pytest.MonkeyPatch) -> None:
     kwargs = message.answer_document.await_args.kwargs
     assert "Участников: 2" in kwargs["caption"]
     assert "Билетов: 7" in kwargs["caption"]
+
+
+@pytest.mark.asyncio
+async def test_admin_ban_requires_admin(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(admin_handlers, "_is_admin", lambda _uid: False)
+    message = MagicMock()
+    message.from_user = SimpleNamespace(id=1)
+    message.text = "/giveaway_ban fan.one"
+    message.answer = AsyncMock()
+    await admin_handlers.cmd_giveaway_ban(message)
+    message.answer.assert_awaited()
+    assert message.answer.await_args.args[0] == msg.ADMIN_NO_ACCESS

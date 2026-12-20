@@ -3384,10 +3384,10 @@ class GlideGiveawayEntry(Base):
 
     __tablename__ = "glide_giveaway_entries"
     __table_args__ = (
-        UniqueConstraint("client_id", name="uq_glide_giveaway_entries_client"),
         UniqueConstraint("telegram_id", name="uq_glide_giveaway_entries_telegram"),
         UniqueConstraint("instagram_nick", name="uq_glide_giveaway_entries_instagram"),
         Index("ix_glide_giveaway_entries_registered", "registered_at", "id"),
+        Index("ix_glide_giveaway_entries_referred_by", "referred_by_telegram_id"),
     )
 
     id: Mapped[int] = mapped_column(BigInteger(), primary_key=True, autoincrement=True)
@@ -3398,3 +3398,5 @@ class GlideGiveawayEntry(Base):
     kk_credited_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     story_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     story_confirmed_by: Mapped[int | None] = mapped_column(BigInteger(), nullable=True)
+    referred_by_telegram_id: Mapped[int | None] = mapped_column(BigInteger(), nullable=True)
+    disqualified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

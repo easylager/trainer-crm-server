@@ -10,6 +10,7 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
 
 from src.api.app import app
+from src.application.giveaway import reset_nick_post_limiter_for_tests
 from tests.api.test_webapp_client_miniapp_integration import (
     _client_auth_headers,
     patch_client_init_auth,
@@ -52,6 +53,9 @@ async def _client_row(db_session, *, telegram_id: int) -> int:
 def contest_window(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("GIVEAWAY_STARTS_AT", "2026-12-20T00:00:00+03:00")
     monkeypatch.setenv("GIVEAWAY_ENDS_AT", "2027-01-21T23:59:59+03:00")
+    reset_nick_post_limiter_for_tests()
+    yield
+    reset_nick_post_limiter_for_tests()
 
 
 @pytest.mark.asyncio
@@ -85,3 +89,29 @@ async def test_register_via_api(app_use_test_db, db_session, contest_window) -> 
     assert body["registered"] is True
     assert body["instagram"] == "api.fan"
     assert body["chances"] == 1
+    assert body["max_chances"] == 11
+    assert body["referral"]["cap"] == 5
+    assert "giveaway_ref_" in (body["referral_link"] or "")
+
+
+@pytest.mark.asyncio
+async def test_instagram_post_rate_limit(app_use_test_db, db_session, contest_window) -> None:
+    tid = _tid()
+    await _client_row(db_session, telegram_id=tid)
+    with patch_client_init_auth(tid):
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            last_ok = None
+            for i in range(5):
+                last_ok = await client.post(
+                    "/api/webapp/client/giveaway/instagram",
+                    headers=_client_auth_headers(),
+                    json={"instagram": f"rate.fan{i}"},
+                )
+                assert last_ok.status_code == 200
+            blocked = await client.post(
+                "/api/webapp/client/giveaway/instagram",
+                headers=_client_auth_headers(),
+                json={"instagram": "rate.fan9"},
+            )
+    assert blocked.status_code == 429
+    assert blocked.json()["detail"] == "Слишком много попыток, подожди минуту"

@@ -13,22 +13,48 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.application.trainer_invite_links import normalize_client_bot_username
 from src.shared.config import Settings
+from src.shared.rate_limit import RateLimiter
 
 MINSK = timezone(timedelta(hours=3))
 JOIN_CHANCES = 1
 KK_CHANCES = 2
 STORY_CHANCES = 3
-MAX_CHANCES = JOIN_CHANCES + KK_CHANCES + STORY_CHANCES
+REFERRAL_CHANCES = 1
+REFERRAL_CAP = 5
+MAX_CHANCES = JOIN_CHANCES + KK_CHANCES + STORY_CHANCES + REFERRAL_CAP * REFERRAL_CHANCES
 PARTICIPANT_COUNT_VISIBLE_FROM = 20
+NICK_POST_LIMIT = 5
+NICK_POST_WINDOW_SEC = 60.0
+
+_nick_post_limiter = RateLimiter(NICK_POST_LIMIT, NICK_POST_WINDOW_SEC)
 
 _NICK_RE = re.compile(r"^[a-z0-9._]{1,30}$")
 _IG_HOSTS = {"instagram.com", "www.instagram.com"}
+_RESERVED_IG_PATHS = {
+    "p",
+    "reel",
+    "reels",
+    "stories",
+    "explore",
+    "tv",
+    "accounts",
+    "direct",
+    "about",
+    "legal",
+}
+_ENTRY_SELECT = """
+    SELECT id, client_id, telegram_id, instagram_nick, registered_at,
+           kk_credited_at, story_confirmed_at, referred_by_telegram_id, disqualified_at
+    FROM glide_giveaway_entries
+"""
 
 _CLOSED = "Конкурс уже закончился"
 _NOT_STARTED = "Конкурс ещё не начался"
-_BAD_NICK = "Проверь ник в Instagram: латиница, цифры, точка и подчёркивание"
-_TAKEN = "Этот Instagram уже участвует"
+_EMPTY_NICK = "Напиши свой ник в Instagram."
+_BAD_NICK = "В нике можно английские буквы, цифры, точку и подчёркивание. Пример: @anna.skate"
+_TAKEN = "Этот ник уже занят в розыгрыше. Если это твой Instagram, открой конкурс с того же Telegram, с которого входил."
 _LOCKED = "Ник уже нельзя менять: сторис засчитана"
 _NOT_FOUND = "Такого участника нет"
 
@@ -65,6 +91,8 @@ def contest_phase(now: datetime, settings: Settings | None = None) -> str:
 
 
 def normalize_instagram_nick(raw: str) -> str:
+    if not (raw or "").strip():
+        raise GiveawayError(_EMPTY_NICK)
     value = (raw or "").strip().lower()
     value = value.replace(" ", "")
     if value.startswith("@"):
@@ -83,20 +111,44 @@ def normalize_instagram_nick(raw: str) -> str:
     value = value.split("?", 1)[0].split("#", 1)[0].strip("/")
     if value.startswith("@"):
         value = value[1:]
+    if value in _RESERVED_IG_PATHS:
+        raise GiveawayError(_BAD_NICK)
     if not _NICK_RE.match(value) or value.startswith(".") or value.endswith(".") or ".." in value:
         raise GiveawayError(_BAD_NICK)
     return value
 
 
-def chances_for(*, registered: bool, kk: bool, story: bool) -> int:
+def chances_for(*, registered: bool, kk: bool, story: bool, referrals: int = 0) -> int:
     total = 0
     if registered:
         total += JOIN_CHANCES
+        total += min(max(int(referrals), 0), REFERRAL_CAP) * REFERRAL_CHANCES
     if kk:
         total += KK_CHANCES
     if story:
         total += STORY_CHANCES
     return total
+
+
+def reset_nick_post_limiter_for_tests() -> None:
+    global _nick_post_limiter
+    _nick_post_limiter = RateLimiter(NICK_POST_LIMIT, NICK_POST_WINDOW_SEC)
+
+
+def nick_post_allowed(telegram_id: int) -> bool:
+    return _nick_post_limiter.check_and_consume(int(telegram_id))
+
+
+def referral_start_param(telegram_id: int) -> str:
+    return f"giveaway_ref_{int(telegram_id)}"
+
+
+def referral_link(telegram_id: int, settings: Settings | None = None) -> str | None:
+    cfg = settings or Settings()
+    bot = normalize_client_bot_username(cfg.client_bot_username)
+    if not bot:
+        return None
+    return f"https://t.me/{bot}?startapp={referral_start_param(telegram_id)}"
 
 
 def _aware(now: datetime | None) -> datetime:
@@ -119,18 +171,21 @@ def _require_started(now: datetime) -> None:
         raise GiveawayError(_NOT_STARTED, status=409)
 
 
-async def _entry_by_client(session: AsyncSession, client_id: int) -> dict[str, Any] | None:
+def _parse_ref(raw: int | str | None) -> int | None:
+    if raw is None or raw == "":
+        return None
+    try:
+        value = int(str(raw).strip())
+    except (TypeError, ValueError):
+        return None
+    return value if value > 0 else None
+
+
+async def _entry_by_telegram(session: AsyncSession, telegram_id: int) -> dict[str, Any] | None:
     row = (
         await session.execute(
-            text(
-                """
-                SELECT id, client_id, telegram_id, instagram_nick, registered_at,
-                       kk_credited_at, story_confirmed_at
-                FROM glide_giveaway_entries
-                WHERE client_id = :cid
-                """
-            ),
-            {"cid": int(client_id)},
+            text(_ENTRY_SELECT + " WHERE telegram_id = :tid"),
+            {"tid": int(telegram_id)},
         )
     ).mappings().first()
     return dict(row) if row else None
@@ -139,14 +194,7 @@ async def _entry_by_client(session: AsyncSession, client_id: int) -> dict[str, A
 async def _entry_by_nick(session: AsyncSession, nick: str) -> dict[str, Any] | None:
     row = (
         await session.execute(
-            text(
-                """
-                SELECT id, client_id, telegram_id, instagram_nick, registered_at,
-                       kk_credited_at, story_confirmed_at
-                FROM glide_giveaway_entries
-                WHERE instagram_nick = :nick
-                """
-            ),
+            text(_ENTRY_SELECT + " WHERE instagram_nick = :nick"),
             {"nick": nick},
         )
     ).mappings().first()
@@ -154,7 +202,27 @@ async def _entry_by_nick(session: AsyncSession, nick: str) -> dict[str, Any] | N
 
 
 async def _participant_count(session: AsyncSession) -> int:
-    n = (await session.execute(text("SELECT COUNT(*) FROM glide_giveaway_entries"))).scalar_one()
+    n = (
+        await session.execute(
+            text("SELECT COUNT(*) FROM glide_giveaway_entries WHERE disqualified_at IS NULL")
+        )
+    ).scalar_one()
+    return int(n or 0)
+
+
+async def _referral_count(session: AsyncSession, telegram_id: int) -> int:
+    n = (
+        await session.execute(
+            text(
+                """
+                SELECT COUNT(*) FROM glide_giveaway_entries
+                WHERE referred_by_telegram_id = :tid
+                  AND disqualified_at IS NULL
+                """
+            ),
+            {"tid": int(telegram_id)},
+        )
+    ).scalar_one()
     return int(n or 0)
 
 
@@ -168,8 +236,8 @@ async def _has_completed_kk_game(session: AsyncSession, telegram_id: int, starts
                 JOIN hockey_matches m ON m.id = p.match_id
                 WHERE p.player_key = :tid
                   AND m.status = 'final'
-                  AND p.picked_at >= :starts
-                  AND p.picked_at <= :ends
+                  AND LEAST(p.created_at, p.picked_at) >= :starts
+                  AND LEAST(p.created_at, p.picked_at) <= :ends
                 LIMIT 1
                 """
             ),
@@ -203,11 +271,54 @@ async def _credit_kk_if_needed(
         {"now": now, "id": int(entry["id"])},
     )
     await session.commit()
-    refreshed = await _entry_by_client(session, int(entry["client_id"]))
+    refreshed = await _entry_by_telegram(session, int(entry["telegram_id"]))
     return refreshed or entry
 
 
-def _state_payload(entry: dict[str, Any] | None, *, now: datetime, participant_count: int) -> dict[str, Any]:
+async def _credit_kk_batch(session: AsyncSession, *, now: datetime) -> None:
+    if contest_phase(now) == "upcoming":
+        return
+    starts, ends = contest_window()
+    await session.execute(
+        text(
+            """
+            UPDATE glide_giveaway_entries
+            SET kk_credited_at = :now
+            WHERE kk_credited_at IS NULL
+              AND EXISTS (
+                SELECT 1
+                FROM hockey_picks p
+                JOIN hockey_matches m ON m.id = p.match_id
+                WHERE p.player_key = glide_giveaway_entries.telegram_id
+                  AND m.status = 'final'
+                  AND LEAST(p.created_at, p.picked_at) >= :starts
+                  AND LEAST(p.created_at, p.picked_at) <= :ends
+              )
+            """
+        ),
+        {"now": now, "starts": starts, "ends": ends},
+    )
+    await session.commit()
+
+
+def _referral_payload(*, telegram_id: int, registered: bool, referrals: int) -> dict[str, Any]:
+    credited = min(referrals, REFERRAL_CAP) if registered else 0
+    return {
+        "count": referrals if registered else 0,
+        "credited": credited,
+        "cap": REFERRAL_CAP,
+        "link": referral_link(telegram_id),
+    }
+
+
+def _state_payload(
+    entry: dict[str, Any] | None,
+    *,
+    now: datetime,
+    participant_count: int,
+    telegram_id: int,
+    referrals: int,
+) -> dict[str, Any]:
     starts, ends = contest_window()
     phase = contest_phase(now)
     registered = entry is not None
@@ -215,6 +326,7 @@ def _state_payload(entry: dict[str, Any] | None, *, now: datetime, participant_c
     story = bool(entry and entry.get("story_confirmed_at"))
     visible_count = participant_count if participant_count >= PARTICIPANT_COUNT_VISIBLE_FROM else None
     can_edit = bool(registered and phase == "open" and not story)
+    referral = _referral_payload(telegram_id=telegram_id, registered=registered, referrals=referrals)
     return {
         "phase": phase,
         "open": phase == "open",
@@ -224,14 +336,26 @@ def _state_payload(entry: dict[str, Any] | None, *, now: datetime, participant_c
         "registered": registered,
         "instagram": entry["instagram_nick"] if entry else None,
         "can_edit_nick": can_edit,
-        "chances": chances_for(registered=registered, kk=kk, story=story),
+        "chances": chances_for(registered=registered, kk=kk, story=story, referrals=referrals),
         "max_chances": MAX_CHANCES,
         "participant_count": visible_count,
         "participant_count_raw": participant_count,
+        "referral": referral,
+        "referrals_count": referral["count"],
+        "referral_chances": referral["credited"],
+        "referral_link": referral["link"],
+        "disqualified": bool(entry and entry.get("disqualified_at")),
         "tasks": {
             "join": {"done": registered, "chances": JOIN_CHANCES},
             "kk": {"done": kk, "chances": KK_CHANCES},
             "story": {"done": story, "chances": STORY_CHANCES},
+            "invite": {
+                "done": registered and referral["credited"] >= REFERRAL_CAP,
+                "chances": REFERRAL_CAP * REFERRAL_CHANCES,
+                "count": referral["count"],
+                "credited": referral["credited"],
+                "cap": REFERRAL_CAP,
+            },
         },
     }
 
@@ -243,14 +367,37 @@ async def get_giveaway_state(
     telegram_id: int,
     now: datetime | None = None,
 ) -> dict[str, Any]:
+    del client_id
     current = _aware(now)
-    entry = await _entry_by_client(session, client_id)
+    entry = await _entry_by_telegram(session, telegram_id)
     if entry is not None:
         entry = await _credit_kk_if_needed(session, entry, now=current)
     count = await _participant_count(session)
-    payload = _state_payload(entry, now=current, participant_count=count)
+    referrals = await _referral_count(session, telegram_id) if entry is not None else 0
+    payload = _state_payload(
+        entry,
+        now=current,
+        participant_count=count,
+        telegram_id=telegram_id,
+        referrals=referrals,
+    )
     payload["telegram_id"] = int(telegram_id)
     return payload
+
+
+async def _resolve_referrer(
+    session: AsyncSession,
+    *,
+    telegram_id: int,
+    ref: int | str | None,
+) -> int | None:
+    ref_tid = _parse_ref(ref)
+    if ref_tid is None or ref_tid == int(telegram_id):
+        return None
+    inviter = await _entry_by_telegram(session, ref_tid)
+    if inviter is None or inviter.get("disqualified_at") is not None:
+        return None
+    return ref_tid
 
 
 async def register_instagram(
@@ -260,43 +407,70 @@ async def register_instagram(
     telegram_id: int,
     raw_nick: str,
     now: datetime | None = None,
+    ref: int | str | None = None,
 ) -> dict[str, Any]:
     current = _aware(now)
     _require_open(current)
     nick = normalize_instagram_nick(raw_nick)
-    entry = await _entry_by_client(session, client_id)
+    entry = await _entry_by_telegram(session, telegram_id)
     taken = await _entry_by_nick(session, nick)
-    if taken is not None and int(taken["client_id"]) != int(client_id):
+    if taken is not None and int(taken["telegram_id"]) != int(telegram_id):
         raise GiveawayError(_TAKEN, status=409)
     try:
         if entry is None:
+            referred_by = await _resolve_referrer(session, telegram_id=telegram_id, ref=ref)
             await session.execute(
                 text(
                     """
-                    INSERT INTO glide_giveaway_entries (client_id, telegram_id, instagram_nick, registered_at)
-                    VALUES (:cid, :tid, :nick, :now)
+                    INSERT INTO glide_giveaway_entries (
+                        client_id, telegram_id, instagram_nick, registered_at, referred_by_telegram_id
+                    )
+                    VALUES (:cid, :tid, :nick, :now, :ref)
                     """
                 ),
-                {"cid": int(client_id), "tid": int(telegram_id), "nick": nick, "now": current},
+                {
+                    "cid": int(client_id),
+                    "tid": int(telegram_id),
+                    "nick": nick,
+                    "now": current,
+                    "ref": referred_by,
+                },
             )
         else:
             if entry.get("story_confirmed_at") is not None and entry["instagram_nick"] != nick:
                 raise GiveawayError(_LOCKED, status=409)
-            await session.execute(
+            result = await session.execute(
                 text(
                     """
                     UPDATE glide_giveaway_entries
                     SET instagram_nick = :nick
-                    WHERE client_id = :cid
+                    WHERE telegram_id = :tid AND story_confirmed_at IS NULL
                     """
                 ),
-                {"nick": nick, "cid": int(client_id)},
+                {"nick": nick, "tid": int(telegram_id)},
             )
+            if int(result.rowcount or 0) == 0:
+                raise GiveawayError(_LOCKED, status=409)
         await session.commit()
     except IntegrityError as exc:
         await session.rollback()
+        existing = await _entry_by_telegram(session, telegram_id)
+        if existing is not None:
+            return await get_giveaway_state(
+                session, client_id=client_id, telegram_id=telegram_id, now=current
+            )
         raise GiveawayError(_TAKEN, status=409) from exc
     return await get_giveaway_state(session, client_id=client_id, telegram_id=telegram_id, now=current)
+
+
+async def _entry_chances(session: AsyncSession, entry: dict[str, Any]) -> int:
+    referrals = await _referral_count(session, int(entry["telegram_id"]))
+    return chances_for(
+        registered=True,
+        kk=entry.get("kk_credited_at") is not None,
+        story=entry.get("story_confirmed_at") is not None,
+        referrals=referrals,
+    )
 
 
 async def confirm_story(
@@ -327,12 +501,11 @@ async def confirm_story(
         )
         await session.commit()
         entry = await _entry_by_nick(session, nick) or entry
-    kk = entry.get("kk_credited_at") is not None
     return {
         "telegram_id": int(entry["telegram_id"]),
         "instagram": entry["instagram_nick"],
         "already": already,
-        "chances": chances_for(registered=True, kk=kk, story=True),
+        "chances": await _entry_chances(session, {**entry, "story_confirmed_at": entry.get("story_confirmed_at") or current}),
         "notify": not already,
     }
 
@@ -362,37 +535,34 @@ async def unconfirm_story(
     )
     await session.commit()
     entry = await _entry_by_nick(session, nick) or entry
-    kk = entry.get("kk_credited_at") is not None
     return {
         "telegram_id": int(entry["telegram_id"]),
         "instagram": entry["instagram_nick"],
-        "chances": chances_for(registered=True, kk=kk, story=False),
+        "chances": await _entry_chances(session, entry),
     }
 
 
 async def export_tickets(session: AsyncSession, *, now: datetime | None = None) -> dict[str, Any]:
     current = _aware(now)
-    rows = (
-        await session.execute(
-            text(
-                """
-                SELECT id, client_id, telegram_id, kk_credited_at
-                FROM glide_giveaway_entries
-                WHERE kk_credited_at IS NULL
-                """
-            )
-        )
-    ).mappings()
-    for row in rows:
-        await _credit_kk_if_needed(session, dict(row), now=current)
+    await _credit_kk_batch(session, now=current)
 
     entries = (
         await session.execute(
             text(
                 """
-                SELECT telegram_id, instagram_nick, registered_at, kk_credited_at, story_confirmed_at
-                FROM glide_giveaway_entries
-                ORDER BY registered_at ASC, id ASC
+                SELECT e.telegram_id, e.instagram_nick, e.registered_at, e.kk_credited_at,
+                       e.story_confirmed_at,
+                       inv.instagram_nick AS referred_by_nick,
+                       (
+                         SELECT COUNT(*) FROM glide_giveaway_entries r
+                         WHERE r.referred_by_telegram_id = e.telegram_id
+                           AND r.disqualified_at IS NULL
+                       ) AS referrals
+                FROM glide_giveaway_entries e
+                LEFT JOIN glide_giveaway_entries inv
+                  ON inv.telegram_id = e.referred_by_telegram_id
+                WHERE e.disqualified_at IS NULL
+                ORDER BY e.registered_at ASC, e.id ASC
                 """
             )
         )
@@ -402,10 +572,18 @@ async def export_tickets(session: AsyncSession, *, now: datetime | None = None) 
     for row in entries:
         kk = row["kk_credited_at"] is not None
         story = row["story_confirmed_at"] is not None
-        chances = chances_for(registered=True, kk=kk, story=story)
+        referrals = int(row["referrals"] or 0)
+        chances = chances_for(registered=True, kk=kk, story=story, referrals=referrals)
         ticket_from = next_ticket
         ticket_to = next_ticket + chances - 1
         next_ticket = ticket_to + 1
+        registered_at = row["registered_at"]
+        if registered_at is not None:
+            if registered_at.tzinfo is None:
+                registered_at = registered_at.replace(tzinfo=timezone.utc)
+            registered_minsk = registered_at.astimezone(MINSK).strftime("%Y-%m-%d %H:%M:%S")
+        else:
+            registered_minsk = ""
         participants.append(
             {
                 "telegram_id": int(row["telegram_id"]),
@@ -413,6 +591,9 @@ async def export_tickets(session: AsyncSession, *, now: datetime | None = None) 
                 "join": True,
                 "kk": kk,
                 "story": story,
+                "referrals": referrals,
+                "registered_at": registered_minsk,
+                "referred_by_nick": row["referred_by_nick"] or "",
                 "chances": chances,
                 "ticket_from": ticket_from,
                 "ticket_to": ticket_to,
@@ -422,7 +603,20 @@ async def export_tickets(session: AsyncSession, *, now: datetime | None = None) 
     buf = io.StringIO()
     writer = csv.writer(buf)
     writer.writerow(
-        ["telegram_id", "instagram", "join", "kk", "story", "chances", "ticket_from", "ticket_to", "tickets"]
+        [
+            "telegram_id",
+            "instagram",
+            "join",
+            "kk",
+            "story",
+            "referrals",
+            "registered_at",
+            "referred_by_nick",
+            "chances",
+            "ticket_from",
+            "ticket_to",
+            "tickets",
+        ]
     )
     for item in participants:
         writer.writerow(
@@ -432,6 +626,9 @@ async def export_tickets(session: AsyncSession, *, now: datetime | None = None) 
                 int(item["join"]),
                 int(item["kk"]),
                 int(item["story"]),
+                item["referrals"],
+                item["registered_at"],
+                item["referred_by_nick"],
                 item["chances"],
                 item["ticket_from"],
                 item["ticket_to"],
@@ -444,4 +641,64 @@ async def export_tickets(session: AsyncSession, *, now: datetime | None = None) 
         "ticket_count": ticket_count,
         "participants": participants,
         "csv": buf.getvalue(),
+    }
+
+
+async def disqualify_entry(
+    session: AsyncSession,
+    *,
+    instagram: str,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    current = _aware(now)
+    nick = normalize_instagram_nick(instagram)
+    entry = await _entry_by_nick(session, nick)
+    if entry is None:
+        raise GiveawayError(_NOT_FOUND, status=404)
+    already = entry.get("disqualified_at") is not None
+    if not already:
+        await session.execute(
+            text(
+                """
+                UPDATE glide_giveaway_entries
+                SET disqualified_at = :now
+                WHERE id = :id AND disqualified_at IS NULL
+                """
+            ),
+            {"now": current, "id": int(entry["id"])},
+        )
+        await session.commit()
+    return {
+        "telegram_id": int(entry["telegram_id"]),
+        "instagram": entry["instagram_nick"],
+        "already": already,
+    }
+
+
+async def restore_entry(
+    session: AsyncSession,
+    *,
+    instagram: str,
+) -> dict[str, Any]:
+    nick = normalize_instagram_nick(instagram)
+    entry = await _entry_by_nick(session, nick)
+    if entry is None:
+        raise GiveawayError(_NOT_FOUND, status=404)
+    already = entry.get("disqualified_at") is None
+    if not already:
+        await session.execute(
+            text(
+                """
+                UPDATE glide_giveaway_entries
+                SET disqualified_at = NULL
+                WHERE id = :id
+                """
+            ),
+            {"id": int(entry["id"])},
+        )
+        await session.commit()
+    return {
+        "telegram_id": int(entry["telegram_id"]),
+        "instagram": entry["instagram_nick"],
+        "already": already,
     }

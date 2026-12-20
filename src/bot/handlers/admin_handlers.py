@@ -3414,7 +3414,7 @@ async def cmd_giveaway_story(message: Message) -> None:
         return
     nick = _giveaway_nick_arg(message)
     if not nick:
-        await message.answer("Использование: /giveaway_story <instagram>")
+        await message.answer("Использование: /giveaway_story anna.skate")
         return
     from src.application.giveaway import GiveawayError, confirm_story
     from src.application.trainer_relay_delivery import send_client_plain_notification
@@ -3448,7 +3448,7 @@ async def cmd_giveaway_unstory(message: Message) -> None:
         return
     nick = _giveaway_nick_arg(message)
     if not nick:
-        await message.answer("Использование: /giveaway_unstory <instagram>")
+        await message.answer("Использование: /giveaway_unstory anna.skate")
         return
     from src.application.giveaway import GiveawayError, unconfirm_story
 
@@ -3477,4 +3477,54 @@ async def cmd_giveaway_export(message: Message) -> None:
     caption = f"Участников: {report['participant_count']}. Билетов: {report['ticket_count']}."
     document = BufferedInputFile(report["csv"].encode("utf-8"), filename="glide-giveaway.csv")
     await message.answer_document(document, caption=caption)
+
+
+@router.message(Command("giveaway_ban"))
+async def cmd_giveaway_ban(message: Message) -> None:
+    """Дисквалифицировать участника: /giveaway_ban @nick."""
+    user_id = message.from_user.id if message.from_user else 0
+    if not _is_admin(user_id):
+        await message.answer(msg.ADMIN_NO_ACCESS)
+        return
+    nick = _giveaway_nick_arg(message)
+    if not nick:
+        await message.answer("Использование: /giveaway_ban anna.skate")
+        return
+    from src.application.giveaway import GiveawayError, disqualify_entry
+
+    async with async_session_factory() as session:
+        try:
+            result = await disqualify_entry(session, instagram=nick)
+        except GiveawayError as exc:
+            await message.answer(str(exc))
+            return
+    already = "уже был дисквалифицирован" if result.get("already") else "дисквалифицирован"
+    await message.answer(
+        f"@{result['instagram']} {already}. Telegram {result['telegram_id']}."
+    )
+
+
+@router.message(Command("giveaway_unban"))
+async def cmd_giveaway_unban(message: Message) -> None:
+    """Вернуть участника: /giveaway_unban @nick."""
+    user_id = message.from_user.id if message.from_user else 0
+    if not _is_admin(user_id):
+        await message.answer(msg.ADMIN_NO_ACCESS)
+        return
+    nick = _giveaway_nick_arg(message)
+    if not nick:
+        await message.answer("Использование: /giveaway_unban anna.skate")
+        return
+    from src.application.giveaway import GiveawayError, restore_entry
+
+    async with async_session_factory() as session:
+        try:
+            result = await restore_entry(session, instagram=nick)
+        except GiveawayError as exc:
+            await message.answer(str(exc))
+            return
+    already = "не был дисквалифицирован" if result.get("already") else "снова в розыгрыше"
+    await message.answer(
+        f"@{result['instagram']} {already}. Telegram {result['telegram_id']}."
+    )
 

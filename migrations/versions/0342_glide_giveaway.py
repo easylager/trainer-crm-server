@@ -36,13 +36,20 @@ def upgrade() -> None:
         sa.Column("kk_credited_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("story_confirmed_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("story_confirmed_by", sa.BigInteger(), nullable=True),
-        sa.UniqueConstraint("client_id", name="uq_glide_giveaway_entries_client"),
+        sa.Column("referred_by_telegram_id", sa.BigInteger(), nullable=True),
+        sa.Column("disqualified_at", sa.DateTime(timezone=True), nullable=True),
         sa.UniqueConstraint("telegram_id", name="uq_glide_giveaway_entries_telegram"),
         sa.UniqueConstraint("instagram_nick", name="uq_glide_giveaway_entries_instagram"),
     )
     op.create_index("ix_glide_giveaway_entries_registered", "glide_giveaway_entries", ["registered_at", "id"])
+    op.create_index(
+        "ix_glide_giveaway_entries_referred_by",
+        "glide_giveaway_entries",
+        ["referred_by_telegram_id"],
+    )
 
 
 def downgrade() -> None:
+    op.drop_index("ix_glide_giveaway_entries_referred_by", table_name="glide_giveaway_entries")
     op.drop_index("ix_glide_giveaway_entries_registered", table_name="glide_giveaway_entries")
     op.drop_table("glide_giveaway_entries")

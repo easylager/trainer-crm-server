@@ -38,8 +38,26 @@ def test_normalize_instagram_nick(raw: str, want: str) -> None:
         "double..dot",
         "кириллица",
         "instagram.com/",
+        "https://instagram.com/p/AbCdEf/",
+        "https://www.instagram.com/reel/xyz/",
+        "instagram.com/reels/abc",
+        "https://instagram.com/stories/glide.by/123",
+        "instagram.com/explore",
+        "instagram.com/tv/abc",
+        "instagram.com/accounts/login",
+        "instagram.com/direct/inbox",
+        "instagram.com/about",
+        "instagram.com/legal",
+        "p",
+        "reel",
     ],
 )
 def test_normalize_instagram_nick_rejects_bad_format(raw: str) -> None:
     with pytest.raises(GiveawayError):
         normalize_instagram_nick(raw)
+
+
+def test_normalize_instagram_nick_empty_asks_for_nick() -> None:
+    with pytest.raises(GiveawayError) as err:
+        normalize_instagram_nick("   ")
+    assert str(err.value) == "Напиши свой ник в Instagram."

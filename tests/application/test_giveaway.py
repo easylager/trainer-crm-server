@@ -11,9 +11,11 @@ from sqlalchemy import text
 from src.application.giveaway import (
     GiveawayError,
     confirm_story,
+    disqualify_entry,
     export_tickets,
     get_giveaway_state,
     register_instagram,
+    restore_entry,
     unconfirm_story,
 )
 
@@ -61,6 +63,7 @@ async def _kk_pick(
     picked_at: datetime,
     status: str = "final",
     finalized_at: datetime | None = None,
+    created_at: datetime | None = None,
 ) -> None:
     await db_session.execute(
         text("INSERT INTO hockey_players (player_key, display_name) VALUES (:k, 'И') ON CONFLICT DO NOTHING"),
@@ -99,11 +102,16 @@ async def _kk_pick(
     await db_session.execute(
         text(
             """
-            INSERT INTO hockey_picks (match_id, player_key, side, picked_at)
-            VALUES (:mid, :k, 'home', :picked)
+            INSERT INTO hockey_picks (match_id, player_key, side, picked_at, created_at)
+            VALUES (:mid, :k, 'home', :picked, :created)
             """
         ),
-        {"mid": mid, "k": telegram_id, "picked": picked_at},
+        {
+            "mid": mid,
+            "k": telegram_id,
+            "picked": picked_at,
+            "created": created_at or picked_at,
+        },
     )
     await db_session.commit()
 
@@ -124,7 +132,9 @@ async def test_register_gives_one_chance(db_session, contest_window) -> None:
     assert state["registered"] is True
     assert state["instagram"] == "ice.fan"
     assert state["chances"] == 1
-    assert state["max_chances"] == 6
+    assert state["max_chances"] == 11
+    assert state["referral"]["cap"] == 5
+    assert "startapp=giveaway_ref_" in (state["referral_link"] or "")
     assert state["tasks"]["join"]["done"] is True
     assert state["tasks"]["kk"]["done"] is False
     assert state["tasks"]["story"]["done"] is False
@@ -331,3 +341,230 @@ async def test_participant_count_hidden_until_twenty(db_session, contest_window)
     )
     assert state["participant_count"] is None
     assert state["participant_count_raw"] >= 1
+
+
+@pytest.mark.asyncio
+async def test_family_members_with_same_client_register_independently(db_session, contest_window) -> None:
+    owner_tid, member_tid = _tid(), _tid()
+    cid = await _client(db_session, telegram_id=owner_tid, name="Owner")
+    owner = await register_instagram(
+        db_session, client_id=cid, telegram_id=owner_tid, raw_nick="owner.ice", now=DURING
+    )
+    member = await register_instagram(
+        db_session, client_id=cid, telegram_id=member_tid, raw_nick="member.ice", now=DURING
+    )
+    assert owner["instagram"] == "owner.ice"
+    assert member["instagram"] == "member.ice"
+    owner_state = await get_giveaway_state(db_session, client_id=cid, telegram_id=owner_tid, now=DURING)
+    member_state = await get_giveaway_state(db_session, client_id=cid, telegram_id=member_tid, now=DURING)
+    assert owner_state["instagram"] == "owner.ice"
+    assert member_state["instagram"] == "member.ice"
+
+
+@pytest.mark.asyncio
+async def test_kk_keeps_credit_when_pick_changes_after_deadline(db_session, contest_window) -> None:
+    tid = _tid()
+    cid = await _client(db_session, telegram_id=tid)
+    await register_instagram(db_session, client_id=cid, telegram_id=tid, raw_nick="repick.fan", now=DURING)
+    await _kk_pick(
+        db_session,
+        telegram_id=tid,
+        picked_at=AFTER,
+        created_at=DURING,
+        status="final",
+        finalized_at=AFTER,
+    )
+    closed = await get_giveaway_state(db_session, client_id=cid, telegram_id=tid, now=AFTER)
+    assert closed["tasks"]["kk"]["done"] is True
+    assert closed["chances"] == 3
+
+
+@pytest.mark.asyncio
+async def test_export_credits_kk_in_one_batch_after_repick(db_session, contest_window) -> None:
+    tid = _tid()
+    cid = await _client(db_session, telegram_id=tid)
+    await register_instagram(db_session, client_id=cid, telegram_id=tid, raw_nick="batch.export", now=DURING)
+    await _kk_pick(
+        db_session,
+        telegram_id=tid,
+        picked_at=AFTER,
+        created_at=DURING,
+        status="final",
+        finalized_at=AFTER,
+    )
+    report = await export_tickets(db_session, now=AFTER)
+    row = next(item for item in report["participants"] if item["instagram"] == "batch.export")
+    assert row["kk"] is True
+    assert row["chances"] == 3
+    assert "referrals" in report["csv"].splitlines()[0]
+
+
+@pytest.mark.asyncio
+async def test_story_lock_blocks_nick_change_even_if_row_races(db_session, contest_window) -> None:
+    tid = _tid()
+    cid = await _client(db_session, telegram_id=tid)
+    await register_instagram(db_session, client_id=cid, telegram_id=tid, raw_nick="locked.nick", now=DURING)
+    await confirm_story(db_session, instagram="locked.nick", admin_telegram_id=1, now=DURING)
+    with pytest.raises(GiveawayError) as err:
+        await register_instagram(db_session, client_id=cid, telegram_id=tid, raw_nick="other.nick", now=DURING)
+    assert err.value.status == 409
+    state = await get_giveaway_state(db_session, client_id=cid, telegram_id=tid, now=DURING)
+    assert state["instagram"] == "locked.nick"
+
+
+@pytest.mark.asyncio
+async def test_referral_counts_once_caps_at_five_and_rejects_self(db_session, contest_window) -> None:
+    owner_tid = _tid()
+    owner_id = await _client(db_session, telegram_id=owner_tid, name="Owner")
+    owner = await register_instagram(
+        db_session, client_id=owner_id, telegram_id=owner_tid, raw_nick="invite.owner", now=DURING
+    )
+    assert owner["chances"] == 1
+
+    self_state = await register_instagram(
+        db_session,
+        client_id=owner_id,
+        telegram_id=owner_tid,
+        raw_nick="invite.owner",
+        now=DURING,
+        ref=owner_tid,
+    )
+    assert self_state["referrals_count"] == 0
+
+    friend_tids = []
+    friend_ids = []
+    for i in range(6):
+        ftid = _tid()
+        friend_tids.append(ftid)
+        fid = await _client(db_session, telegram_id=ftid, name=f"F{i}")
+        friend_ids.append(fid)
+        await register_instagram(
+            db_session,
+            client_id=fid,
+            telegram_id=ftid,
+            raw_nick=f"friend.{i}",
+            now=DURING,
+            ref=owner_tid,
+        )
+
+    late_tid = _tid()
+    missing = await register_instagram(
+        db_session,
+        client_id=await _client(db_session, telegram_id=late_tid, name="Late"),
+        telegram_id=late_tid,
+        raw_nick="no.inviter",
+        now=DURING,
+        ref=1,
+    )
+    assert missing["registered"] is True
+
+    state = await get_giveaway_state(db_session, client_id=owner_id, telegram_id=owner_tid, now=DURING)
+    assert state["referrals_count"] == 6
+    assert state["referral_chances"] == 5
+    assert state["chances"] == 6
+    assert state["tasks"]["invite"]["done"] is True
+
+    again = await register_instagram(
+        db_session,
+        client_id=friend_ids[0],
+        telegram_id=friend_tids[0],
+        raw_nick="friend.0",
+        now=DURING,
+        ref=owner_tid,
+    )
+    assert again["instagram"] == "friend.0"
+    state2 = await get_giveaway_state(db_session, client_id=owner_id, telegram_id=owner_tid, now=DURING)
+    assert state2["referrals_count"] == 6
+
+    report = await export_tickets(db_session, now=DURING)
+    row = next(item for item in report["participants"] if item["instagram"] == "invite.owner")
+    assert row["referrals"] == 6
+    assert row["chances"] == 6
+    assert row["ticket_to"] - row["ticket_from"] + 1 == 6
+
+
+@pytest.mark.asyncio
+async def test_first_post_race_returns_own_row_or_taken_nick(db_session, contest_window, monkeypatch) -> None:
+    tid = _tid()
+    cid = await _client(db_session, telegram_id=tid)
+    await register_instagram(db_session, client_id=cid, telegram_id=tid, raw_nick="race.owner", now=DURING)
+
+    other_tid = _tid()
+    other_id = await _client(db_session, telegram_id=other_tid, name="Other")
+    await register_instagram(
+        db_session, client_id=other_id, telegram_id=other_tid, raw_nick="race.taken", now=DURING
+    )
+
+    import src.application.giveaway as gw
+
+    real_lookup = gw._entry_by_telegram
+    calls = {"n": 0}
+
+    async def _miss_once(session, telegram_id):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return None
+        return await real_lookup(session, telegram_id)
+
+    monkeypatch.setattr(gw, "_entry_by_telegram", _miss_once)
+    same = await register_instagram(
+        db_session, client_id=cid, telegram_id=tid, raw_nick="race.othernick", now=DURING
+    )
+    assert same["instagram"] == "race.owner"
+
+    calls["n"] = 0
+    newbie_tid = _tid()
+    newbie_id = await _client(db_session, telegram_id=newbie_tid, name="New")
+    with pytest.raises(GiveawayError) as err:
+        await register_instagram(
+            db_session, client_id=newbie_id, telegram_id=newbie_tid, raw_nick="race.taken", now=DURING
+        )
+    assert err.value.status == 409
+
+
+@pytest.mark.asyncio
+async def test_disqualified_excluded_from_export_and_referrals(db_session, contest_window) -> None:
+    owner_tid, friend_tid = _tid(), _tid()
+    owner_id = await _client(db_session, telegram_id=owner_tid, name="Owner")
+    friend_id = await _client(db_session, telegram_id=friend_tid, name="Friend")
+    await register_instagram(
+        db_session, client_id=owner_id, telegram_id=owner_tid, raw_nick="ban.owner", now=DURING
+    )
+    await register_instagram(
+        db_session,
+        client_id=friend_id,
+        telegram_id=friend_tid,
+        raw_nick="ban.friend",
+        now=DURING,
+        ref=owner_tid,
+    )
+    before = await get_giveaway_state(db_session, client_id=owner_id, telegram_id=owner_tid, now=DURING)
+    assert before["referrals_count"] == 1
+    assert before["chances"] == 2
+
+    banned = await disqualify_entry(db_session, instagram="@Ban.Friend", now=DURING)
+    assert banned["already"] is False
+    after = await get_giveaway_state(db_session, client_id=owner_id, telegram_id=owner_tid, now=DURING)
+    assert after["referrals_count"] == 0
+    assert after["chances"] == 1
+
+    report = await export_tickets(db_session, now=DURING)
+    nicks = {row["instagram"] for row in report["participants"]}
+    assert "ban.owner" in nicks
+    assert "ban.friend" not in nicks
+    owner_row = next(row for row in report["participants"] if row["instagram"] == "ban.owner")
+    csv_text = report["csv"]
+    assert "ban.friend" not in csv_text
+    assert owner_row["referrals"] == 0
+    header = csv_text.splitlines()[0]
+    assert "registered_at" in header
+    assert "referred_by_nick" in header
+
+    restored = await restore_entry(db_session, instagram="ban.friend")
+    assert restored["already"] is False
+    back = await get_giveaway_state(db_session, client_id=owner_id, telegram_id=owner_tid, now=DURING)
+    assert back["referrals_count"] == 1
+    report2 = await export_tickets(db_session, now=DURING)
+    friend_row = next(row for row in report2["participants"] if row["instagram"] == "ban.friend")
+    assert friend_row["referred_by_nick"] == "ban.owner"
+    assert friend_row["registered_at"]
