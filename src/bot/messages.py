@@ -40,7 +40,7 @@ CLIENT_START_ENTRY_GIVEAWAY = (
 )
 CLIENT_BUTTON_START_ENTRY_GIVEAWAY = "Участвовать"
 CLIENT_GIVEAWAY_STORY_OK = (
-    "Сторис со льда засчитали: +5 шансов в розыгрыше сертификата на коньки. Сейчас у тебя {chances} из 14."
+    "Сторис со льда засчитали: +1 билет в розыгрыше сертификата на коньки. Всего у тебя билетов: {chances}."
 )
 CLIENT_FALLBACK = "Катки, расписание и запись — в приложении."
 CLIENT_RINK_QUERY_REPLY = "Катки и расписание — в приложении."

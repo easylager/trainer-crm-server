@@ -41,7 +41,9 @@
     joinPills: document.getElementById('joinPills'),
     joinSteps: document.getElementById('joinSteps'),
     storyHint: document.getElementById('storyHint'),
-    inviteMeter: document.getElementById('inviteMeter'),
+    baseTasksLine: document.getElementById('baseTasksLine'),
+    friendsBonusLine: document.getElementById('friendsBonusLine'),
+    sumTotal: document.getElementById('sumTotal'),
     editNickBtn: document.getElementById('editNickBtn'),
     rinkSubCheck: document.getElementById('rinkSubCheck'),
     goingCheck: document.getElementById('goingCheck'),
@@ -144,25 +146,34 @@
     el.classList.toggle('is-on', !!on);
   }
 
-  function renderChances(chances, maxChances) {
-    var current = Number(chances || 0);
-    var max = Number(maxChances || 14) || 14;
-    var pct = Math.max(0, Math.min(100, (current / max) * 100));
-    if (els.chancesNum) els.chancesNum.textContent = String(current);
-    if (els.chancesOf) els.chancesOf.textContent = '/ ' + max + ' билетов';
-    if (els.chancesFill) els.chancesFill.style.width = pct + '%';
-    if (els.chancesMeter) {
-      els.chancesMeter.setAttribute('aria-valuemax', String(max));
-      els.chancesMeter.setAttribute('aria-valuenow', String(current));
-    }
+  function plural(n, one, few, many) {
+    var n10 = n % 10;
+    var n100 = n % 100;
+    if (n10 === 1 && n100 !== 11) return one;
+    if (n10 >= 2 && n10 <= 4 && (n100 < 12 || n100 > 14)) return few;
+    return many;
   }
 
-  function renderInviteDots(count, cap) {
-    if (!els.inviteMeter) return;
-    var dots = els.inviteMeter.querySelectorAll('.gw-dot');
-    var filled = Math.max(0, Math.min(Number(cap || dots.length), Number(count || 0)));
-    for (var i = 0; i < dots.length; i += 1) {
-      dots[i].classList.toggle('is-on', i < filled);
+  function renderChances(chances, baseDone, friends) {
+    var current = Math.max(0, Number(chances || 0));
+    var base = Math.max(0, Math.min(5, Number(baseDone || 0)));
+    if (els.chancesNum) els.chancesNum.textContent = String(current);
+    if (els.chancesOf) els.chancesOf.textContent = plural(current, 'билет', 'билета', 'билетов');
+    if (els.chancesFill) els.chancesFill.style.width = (base / 5 * 100) + '%';
+    if (els.chancesMeter) {
+      els.chancesMeter.setAttribute('aria-valuemax', '5');
+      els.chancesMeter.setAttribute('aria-valuenow', String(base));
+      els.chancesMeter.setAttribute('aria-label', 'Задания: ' + base + ' из 5');
+    }
+    if (els.baseTasksLine) els.baseTasksLine.textContent = 'Задания: ' + base + ' из 5';
+    if (els.friendsBonusLine) {
+      if (friends > 0) {
+        els.friendsBonusLine.hidden = false;
+        els.friendsBonusLine.textContent = '+' + friends + ' за ' + plural(friends, 'друга', 'друзей', 'друзей');
+      } else {
+        els.friendsBonusLine.hidden = true;
+        els.friendsBonusLine.textContent = '';
+      }
     }
   }
 
@@ -196,9 +207,11 @@
     var storyDone = !!(state.tasks && state.tasks.story && state.tasks.story.done);
     var invite = (state.tasks && state.tasks.invite) || {};
     var inviteCount = Number(invite.count || state.referrals_count || 0);
-    var inviteCap = Number(invite.cap || 4);
-    var inviteCredited = Math.min(inviteCount, inviteCap);
-    var inviteDone = inviteCredited >= inviteCap;
+    var inviteCredited = Math.max(0, Number(invite.credited != null ? invite.credited : inviteCount) || 0);
+    var inviteDone = inviteCredited > 0;
+    var baseDone = state.base_chances != null
+      ? Number(state.base_chances)
+      : (1 + (rinkSubDone ? 1 : 0) + (goingDone ? 1 : 0) + (kkDone ? 1 : 0) + (storyDone ? 1 : 0));
 
     els.tgGate.hidden = true;
     els.timerCard.hidden = false;
@@ -221,7 +234,7 @@
 
     if (registered) {
       els.statusBadge.textContent = ended ? 'Твой итог' : 'Ты в розыгрыше';
-      renderChances(state.chances, state.max_chances);
+      renderChances(state.chances, baseDone, inviteCredited);
       els.nickLine.textContent = '@' + state.instagram;
       if (state.participant_count) {
         els.countLine.hidden = false;
@@ -236,16 +249,15 @@
       setCheck(els.inviteCheck, inviteDone);
       if (els.rinkSubMeta) els.rinkSubMeta.textContent = '+1';
       if (els.goingMeta) els.goingMeta.textContent = '+1';
-      els.kkMeta.textContent = '+2';
-      els.storyMeta.textContent = '+5';
-      els.inviteMeta.textContent = 'до +' + inviteCap;
-      els.inviteProgress.textContent = inviteCredited + ' из ' + inviteCap;
-      renderInviteDots(inviteCount, inviteCap);
+      els.kkMeta.textContent = '+1';
+      els.storyMeta.textContent = '+1';
+      els.inviteMeta.textContent = '+1 за друга';
+      els.inviteProgress.textContent = 'Приглашено друзей: ' + inviteCredited + ' · без лимита';
       if (els.rinkSubLink) els.rinkSubLink.hidden = rinkSubDone;
       if (els.goingLink) els.goingLink.hidden = goingDone;
       if (els.kkLink) els.kkLink.hidden = kkDone;
       if (els.storyLink) els.storyLink.hidden = storyDone;
-      if (els.inviteBtn) els.inviteBtn.hidden = inviteDone;
+      if (els.inviteBtn) els.inviteBtn.hidden = false;
       if (els.rinkSubText) els.rinkSubText.hidden = ended;
       if (els.goingText) els.goingText.hidden = ended;
       els.kkText.hidden = ended;
@@ -263,7 +275,11 @@
         if (els.sumRinkSub) els.sumRinkSub.textContent = 'Подписка на каток: ' + taskDoneLabel(rinkSubDone);
         if (els.sumGoing) els.sumGoing.textContent = '«Я иду» на сеансе: ' + taskDoneLabel(goingDone);
         els.sumKk.textContent = '«Кто кого»: ' + taskDoneLabel(kkDone);
-        els.sumInvite.textContent = 'Друзья: ' + inviteCredited + ' из ' + inviteCap;
+        els.sumInvite.textContent = 'Друзья: ' + inviteCredited + (inviteCredited > 0 ? ' (+' + inviteCredited + ')' : '');
+        if (els.sumTotal) {
+          var totalTickets = Math.max(0, Number(state.chances || 0));
+          els.sumTotal.textContent = 'Всего ' + plural(totalTickets, 'билет', 'билета', 'билетов') + ': ' + totalTickets;
+        }
         els.sumStory.textContent = 'Сторис со льда: ' + taskDoneLabel(storyDone);
       }
     } else if (upcoming) {

@@ -89,8 +89,9 @@ async def test_register_via_api(app_use_test_db, db_session, contest_window) -> 
     assert body["registered"] is True
     assert body["instagram"] == "api.fan"
     assert body["chances"] == 1
-    assert body["max_chances"] == 14
-    assert body["referral"]["cap"] == 4
+    assert body["max_chances"] is None
+    assert body["base_max_chances"] == 5
+    assert body["referral"]["cap"] is None
     assert "giveaway_ref_" in (body["referral_link"] or "")
 
 

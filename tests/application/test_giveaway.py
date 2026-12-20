@@ -132,8 +132,10 @@ async def test_register_gives_one_chance(db_session, contest_window) -> None:
     assert state["registered"] is True
     assert state["instagram"] == "ice.fan"
     assert state["chances"] == 1
-    assert state["max_chances"] == 14
-    assert state["referral"]["cap"] == 4
+    assert state["max_chances"] is None
+    assert state["base_chances"] == 1
+    assert state["base_max_chances"] == 5
+    assert state["referral"]["cap"] is None
     assert "startapp=giveaway_ref_" in (state["referral_link"] or "")
     assert state["tasks"]["join"]["done"] is True
     assert state["tasks"]["kk"]["done"] is False
@@ -167,16 +169,16 @@ async def test_can_fix_nick_until_story_confirmed(db_session, contest_window) ->
 
 
 @pytest.mark.asyncio
-async def test_kk_completed_game_adds_two_chances_once(db_session, contest_window) -> None:
+async def test_kk_completed_game_adds_one_chance_once(db_session, contest_window) -> None:
     tid = _tid()
     cid = await _client(db_session, telegram_id=tid)
     await register_instagram(db_session, client_id=cid, telegram_id=tid, raw_nick="kk.player", now=DURING)
     await _kk_pick(db_session, telegram_id=tid, picked_at=DURING, status="final")
     state = await get_giveaway_state(db_session, client_id=cid, telegram_id=tid, now=DURING)
     assert state["tasks"]["kk"]["done"] is True
-    assert state["chances"] == 3
+    assert state["chances"] == 2
     again = await get_giveaway_state(db_session, client_id=cid, telegram_id=tid, now=DURING)
-    assert again["chances"] == 3
+    assert again["chances"] == 2
 
 
 @pytest.mark.asyncio
@@ -209,10 +211,10 @@ async def test_admin_story_confirm_and_unconfirm(db_session, contest_window) -> 
     await register_instagram(db_session, client_id=cid, telegram_id=tid, raw_nick="story.fan", now=DURING)
     confirmed = await confirm_story(db_session, instagram="@Story.Fan", admin_telegram_id=99, now=DURING)
     assert confirmed["telegram_id"] == tid
-    assert confirmed["chances"] == 6
+    assert confirmed["chances"] == 2
     state = await get_giveaway_state(db_session, client_id=cid, telegram_id=tid, now=DURING)
     assert state["tasks"]["story"]["done"] is True
-    assert state["chances"] == 6
+    assert state["chances"] == 2
     undone = await unconfirm_story(db_session, instagram="story.fan", now=DURING)
     assert undone["chances"] == 1
     state2 = await get_giveaway_state(db_session, client_id=cid, telegram_id=tid, now=DURING)
@@ -263,7 +265,7 @@ async def test_kk_credits_on_screen_after_deadline_if_pick_in_window(db_session,
     closed = await get_giveaway_state(db_session, client_id=cid, telegram_id=tid, now=AFTER)
     assert closed["ended"] is True
     assert closed["tasks"]["kk"]["done"] is True
-    assert closed["chances"] == 3
+    assert closed["chances"] == 2
 
 
 @pytest.mark.asyncio
@@ -281,8 +283,8 @@ async def test_kk_credits_on_export_after_deadline_if_pick_in_window(db_session,
     report = await export_tickets(db_session, now=AFTER)
     row = next(item for item in report["participants"] if item["instagram"] == "late.export")
     assert row["kk"] is True
-    assert row["chances"] == 3
-    assert row["ticket_to"] - row["ticket_from"] + 1 == 3
+    assert row["chances"] == 2
+    assert row["ticket_to"] - row["ticket_from"] + 1 == 2
 
 
 @pytest.mark.asyncio
@@ -291,7 +293,7 @@ async def test_admin_story_confirm_and_unconfirm_after_deadline(db_session, cont
     cid = await _client(db_session, telegram_id=tid)
     await register_instagram(db_session, client_id=cid, telegram_id=tid, raw_nick="late.story", now=DURING)
     confirmed = await confirm_story(db_session, instagram="late.story", admin_telegram_id=7, now=AFTER)
-    assert confirmed["chances"] == 6
+    assert confirmed["chances"] == 2
     state = await get_giveaway_state(db_session, client_id=cid, telegram_id=tid, now=AFTER)
     assert state["tasks"]["story"]["done"] is True
     undone = await unconfirm_story(db_session, instagram="late.story", now=AFTER)
@@ -319,9 +321,9 @@ async def test_ticket_export_ranges_and_totals(db_session, contest_window) -> No
     rows = {row["instagram"]: row for row in report["participants"]}
     assert rows["aaa.one"]["chances"] == 1
     assert rows["aaa.one"]["ticket_to"] - rows["aaa.one"]["ticket_from"] + 1 == 1
-    assert rows["bbb.two"]["chances"] == 8
+    assert rows["bbb.two"]["chances"] == 3
     assert rows["bbb.two"]["ticket_from"] == rows["aaa.one"]["ticket_to"] + 1
-    assert rows["bbb.two"]["ticket_to"] == rows["bbb.two"]["ticket_from"] + 7
+    assert rows["bbb.two"]["ticket_to"] == rows["bbb.two"]["ticket_from"] + 2
     assert rows["bbb.two"]["kk"] is True
     assert rows["bbb.two"]["story"] is True
     csv_text = report["csv"]
@@ -377,7 +379,7 @@ async def test_kk_keeps_credit_when_pick_changes_after_deadline(db_session, cont
     )
     closed = await get_giveaway_state(db_session, client_id=cid, telegram_id=tid, now=AFTER)
     assert closed["tasks"]["kk"]["done"] is True
-    assert closed["chances"] == 3
+    assert closed["chances"] == 2
 
 
 @pytest.mark.asyncio
@@ -396,7 +398,7 @@ async def test_export_credits_kk_in_one_batch_after_repick(db_session, contest_w
     report = await export_tickets(db_session, now=AFTER)
     row = next(item for item in report["participants"] if item["instagram"] == "batch.export")
     assert row["kk"] is True
-    assert row["chances"] == 3
+    assert row["chances"] == 2
     assert "referrals" in report["csv"].splitlines()[0]
 
 
@@ -414,7 +416,7 @@ async def test_story_lock_blocks_nick_change_even_if_row_races(db_session, conte
 
 
 @pytest.mark.asyncio
-async def test_referral_counts_once_caps_at_five_and_rejects_self(db_session, contest_window) -> None:
+async def test_referral_counts_once_without_cap_and_rejects_self(db_session, contest_window) -> None:
     owner_tid = _tid()
     owner_id = await _client(db_session, telegram_id=owner_tid, name="Owner")
     owner = await register_instagram(
@@ -461,9 +463,10 @@ async def test_referral_counts_once_caps_at_five_and_rejects_self(db_session, co
 
     state = await get_giveaway_state(db_session, client_id=owner_id, telegram_id=owner_tid, now=DURING)
     assert state["referrals_count"] == 6
-    assert state["referral_chances"] == 4
-    assert state["chances"] == 5
+    assert state["referral_chances"] == 6
+    assert state["chances"] == 7
     assert state["tasks"]["invite"]["done"] is True
+    assert state["tasks"]["invite"]["cap"] is None
 
     again = await register_instagram(
         db_session,
@@ -480,8 +483,8 @@ async def test_referral_counts_once_caps_at_five_and_rejects_self(db_session, co
     report = await export_tickets(db_session, now=DURING)
     row = next(item for item in report["participants"] if item["instagram"] == "invite.owner")
     assert row["referrals"] == 6
-    assert row["chances"] == 5
-    assert row["ticket_to"] - row["ticket_from"] + 1 == 5
+    assert row["chances"] == 7
+    assert row["ticket_to"] - row["ticket_from"] + 1 == 7
 
 
 @pytest.mark.asyncio
@@ -754,7 +757,7 @@ async def test_going_mark_adds_one_chance_once_even_for_past_session(db_session,
 
 
 @pytest.mark.asyncio
-async def test_max_fourteen_chances_and_export_columns(db_session, contest_window) -> None:
+async def test_all_base_tasks_plus_unlimited_friends_and_export_columns(db_session, contest_window) -> None:
     tid = _tid()
     cid = await _client(db_session, telegram_id=tid, name="Max")
     arena_id = await _arena(db_session)
@@ -780,10 +783,10 @@ async def test_max_fourteen_chances_and_export_columns(db_session, contest_windo
     )
     await db_session.commit()
 
-    # +2 kk
+    # +1 kk
     await _kk_pick(db_session, telegram_id=tid, picked_at=DURING, status="final")
 
-    # +4 referrals (invite 5 friends, capped at 4)
+    # +5 referrals (5 friends, no cap)
     for i in range(5):
         ftid = _tid()
         fid = await _client(db_session, telegram_id=ftid, name=f"MaxF{i}")
@@ -791,13 +794,14 @@ async def test_max_fourteen_chances_and_export_columns(db_session, contest_windo
             db_session, client_id=fid, telegram_id=ftid, raw_nick=f"max.f{i}", now=DURING, ref=tid
         )
 
-    # +5 story
+    # +1 story
     story_res = await confirm_story(db_session, instagram="max.fourteen", admin_telegram_id=1, now=DURING)
-    assert story_res["chances"] == 14
+    assert story_res["chances"] == 10
 
     state = await get_giveaway_state(db_session, client_id=cid, telegram_id=tid, now=DURING)
-    assert state["chances"] == 14
-    assert state["max_chances"] == 14
+    assert state["chances"] == 10
+    assert state["max_chances"] is None
+    assert state["base_chances"] == 5
     assert state["rink_subscribed"] is True
     assert state["going_done"] is True
     assert state["tasks"]["kk"]["done"] is True
@@ -811,8 +815,8 @@ async def test_max_fourteen_chances_and_export_columns(db_session, contest_windo
     assert row["kk"] is True
     assert row["story"] is True
     assert row["referrals"] == 5
-    assert row["chances"] == 14
-    assert row["ticket_to"] - row["ticket_from"] + 1 == 14
+    assert row["chances"] == 10
+    assert row["ticket_to"] - row["ticket_from"] + 1 == 10
 
 
 @pytest.mark.asyncio

@@ -21,18 +21,12 @@ MINSK = timezone(timedelta(hours=3))
 JOIN_CHANCES = 1
 RINK_SUB_CHANCES = 1
 GOING_CHANCES = 1
-KK_CHANCES = 2
-STORY_CHANCES = 5
+KK_CHANCES = 1
+STORY_CHANCES = 1
 REFERRAL_CHANCES = 1
-REFERRAL_CAP = 4
-MAX_CHANCES = (
-    JOIN_CHANCES
-    + RINK_SUB_CHANCES
-    + GOING_CHANCES
-    + KK_CHANCES
-    + STORY_CHANCES
-    + REFERRAL_CAP * REFERRAL_CHANCES
-)
+# Друзей можно приглашать сколько угодно: потолка нет, поэтому и общего максимума билетов нет.
+REFERRAL_CAP = None
+BASE_MAX_CHANCES = JOIN_CHANCES + RINK_SUB_CHANCES + GOING_CHANCES + KK_CHANCES + STORY_CHANCES
 PARTICIPANT_COUNT_VISIBLE_FROM = 20
 NICK_POST_LIMIT = 5
 NICK_POST_WINDOW_SEC = 60.0
@@ -147,7 +141,7 @@ def chances_for(
         total += KK_CHANCES
     if story:
         total += STORY_CHANCES
-    total += min(max(int(referrals), 0), REFERRAL_CAP) * REFERRAL_CHANCES
+    total += max(int(referrals), 0) * REFERRAL_CHANCES
     return total
 
 
@@ -372,7 +366,7 @@ async def _credit_kk_batch(session: AsyncSession, *, now: datetime) -> None:
 
 
 def _referral_payload(*, telegram_id: int, registered: bool, referrals: int) -> dict[str, Any]:
-    credited = min(referrals, REFERRAL_CAP) if registered else 0
+    credited = max(int(referrals), 0) if registered else 0
     return {
         "count": referrals if registered else 0,
         "credited": credited,
@@ -399,6 +393,15 @@ def _state_payload(
     visible_count = participant_count if participant_count >= PARTICIPANT_COUNT_VISIBLE_FROM else None
     can_edit = bool(registered and phase == "open" and not story)
     referral = _referral_payload(telegram_id=telegram_id, registered=registered, referrals=referrals)
+    base_done = 0
+    if registered:
+        base_done = (
+            JOIN_CHANCES
+            + (RINK_SUB_CHANCES if rink_subscribed else 0)
+            + (GOING_CHANCES if going_done else 0)
+            + (KK_CHANCES if kk else 0)
+            + (STORY_CHANCES if story else 0)
+        )
     return {
         "phase": phase,
         "open": phase == "open",
@@ -416,7 +419,9 @@ def _state_payload(
             story=story,
             referrals=referrals,
         ),
-        "max_chances": MAX_CHANCES,
+        "max_chances": None,
+        "base_chances": base_done,
+        "base_max_chances": BASE_MAX_CHANCES,
         "participant_count": visible_count,
         "participant_count_raw": participant_count,
         "referral": referral,
@@ -433,8 +438,9 @@ def _state_payload(
             "kk": {"done": kk, "chances": KK_CHANCES},
             "story": {"done": story, "chances": STORY_CHANCES},
             "invite": {
-                "done": registered and referral["credited"] >= REFERRAL_CAP,
-                "chances": REFERRAL_CAP * REFERRAL_CHANCES,
+                "done": registered and referral["credited"] > 0,
+                "chances": referral["credited"] * REFERRAL_CHANCES,
+                "per_friend": REFERRAL_CHANCES,
                 "count": referral["count"],
                 "credited": referral["credited"],
                 "cap": REFERRAL_CAP,

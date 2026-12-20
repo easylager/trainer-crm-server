@@ -11,7 +11,7 @@
   <link rel="stylesheet" href="/static/shared/glide-tokens.css" />
   <link rel="stylesheet" href="theme.css" />
   <link rel="stylesheet" href="mini-app-client-theme.css" />
-  <link rel="stylesheet" href="giveaway.css?v=4" />
+  <link rel="stylesheet" href="giveaway.css?v=5" />
   <script src="mini-app-telegram-chrome.js"><\/script>
 </head>
 <body class="gw-body">
@@ -61,11 +61,15 @@
       <p class="gw-badge" id="statusBadge">Ты в розыгрыше</p>
       <p class="gw-chances" id="chancesLine">
         <span class="gw-chances-num" id="chancesNum">1</span>
-        <span class="gw-chances-of" id="chancesOf">/ 14 билетов</span>
+        <span class="gw-chances-of" id="chancesOf">билет</span>
       </p>
       <div class="gw-meter" id="chancesMeter" role="progressbar" aria-valuemin="0" aria-valuemax="14" aria-valuenow="1" aria-label="Билеты в розыгрыше">
         <span class="gw-meter-fill" id="chancesFill"></span>
       </div>
+      <p class="gw-meter-caption">
+        <span id="baseTasksLine">Задания: 1 из 5</span>
+        <span class="gw-meter-friends" id="friendsBonusLine" hidden></span>
+      </p>
       <div class="gw-nick-row">
         <p class="gw-nick" id="nickLine"></p>
         <button type="button" class="gw-linkish" id="editNickBtn">Изменить</button>
@@ -102,7 +106,7 @@
         <div class="gw-task-top">
           <span class="gw-check" id="kkCheck" aria-hidden="true"></span>
           <p class="gw-task-title">Сыграть в «Кто кого»</p>
-          <span class="gw-plus" id="kkMeta">+2</span>
+          <span class="gw-plus" id="kkMeta">+1</span>
         </div>
         <p class="gw-task-text" id="kkText">Сделай 1 прогноз до матча</p>
         <a class="gw-btn gw-btn-secondary gw-btn-compact" id="kkLink" href="/webapp/kto-kogo">Играть</a>
@@ -111,17 +115,9 @@
         <div class="gw-task-top">
           <span class="gw-check" id="inviteCheck" aria-hidden="true"></span>
           <p class="gw-task-title">Пригласить друзей</p>
-          <span class="gw-plus" id="inviteMeta">до +4</span>
+          <span class="gw-plus" id="inviteMeta">+1 за друга</span>
         </div>
-        <div class="gw-invite-row">
-          <div class="gw-invite-progress" id="inviteMeter" aria-hidden="true">
-            <span class="gw-dot"></span>
-            <span class="gw-dot"></span>
-            <span class="gw-dot"></span>
-            <span class="gw-dot"></span>
-          </div>
-          <p class="gw-task-text" id="inviteProgress">0 из 4</p>
-        </div>
+        <p class="gw-task-text" id="inviteProgress">Приглашено друзей: 0 · без лимита</p>
         <button type="button" class="gw-btn gw-btn-compact" id="inviteBtn">Позвать друга</button>
         <p class="gw-status" id="inviteStatus" role="status"></p>
       </article>
@@ -129,7 +125,7 @@
         <div class="gw-task-top">
           <span class="gw-check" id="storyCheck" aria-hidden="true"></span>
           <p class="gw-task-title">Сторис со льда с @glide.by</p>
-          <span class="gw-plus gw-plus-hot" id="storyMeta">+5</span>
+          <span class="gw-plus" id="storyMeta">+1</span>
         </div>
         <p class="gw-task-text" id="storyText">Выложи фото или видео с катка с отметкой @glide.by, проверим вручную</p>
         <a class="gw-btn gw-btn-secondary gw-btn-compact" id="storyLink" href="https://instagram.com/glide.by" target="_blank" rel="noopener">Открыть Instagram</a>
@@ -146,8 +142,9 @@
       <p class="gw-summary-line" id="sumRinkSub">Подписка на каток: Не засчитано</p>
       <p class="gw-summary-line" id="sumGoing">«Я иду» на сеансе: Не засчитано</p>
       <p class="gw-summary-line" id="sumKk">«Кто кого»: Не засчитано</p>
-      <p class="gw-summary-line" id="sumInvite">Друзья: 0 из 4</p>
+      <p class="gw-summary-line" id="sumInvite">Друзья: 0</p>
       <p class="gw-summary-line" id="sumStory">Сторис со льда: Не засчитано</p>
+      <p class="gw-summary-line gw-summary-total" id="sumTotal">Всего билетов: 1</p>
     </section>
 
     <details class="gw-rules">
@@ -160,6 +157,6 @@
       </ul>
     </details>
   </main>
-  <script src="giveaway.js?v=4"><\/script>
+  <script src="giveaway.js?v=5"><\/script>
 </body>
 </html>
