@@ -17,7 +17,6 @@
     timerLabel: document.getElementById('timerLabel'),
     joinCard: document.getElementById('joinCard'),
     joinTitle: document.getElementById('joinTitle'),
-    joinSteps: document.getElementById('joinSteps'),
     playCard: document.getElementById('playCard'),
     tasksCard: document.getElementById('tasksCard'),
     tasksTitle: document.getElementById('tasksTitle'),
@@ -31,9 +30,18 @@
     formStatus: document.getElementById('formStatus'),
     statusBadge: document.getElementById('statusBadge'),
     chancesLine: document.getElementById('chancesLine'),
+    chancesNum: document.getElementById('chancesNum'),
+    chancesOf: document.getElementById('chancesOf'),
+    chancesMeter: document.getElementById('chancesMeter'),
+    chancesFill: document.getElementById('chancesFill'),
     nickLine: document.getElementById('nickLine'),
     countLine: document.getElementById('countLine'),
     followNote: document.getElementById('followNote'),
+    followPills: document.getElementById('followPills'),
+    joinPills: document.getElementById('joinPills'),
+    joinSteps: document.getElementById('joinSteps'),
+    storyHint: document.getElementById('storyHint'),
+    inviteMeter: document.getElementById('inviteMeter'),
     editNickBtn: document.getElementById('editNickBtn'),
     kkCheck: document.getElementById('kkCheck'),
     storyCheck: document.getElementById('storyCheck'),
@@ -101,7 +109,7 @@
     if (!state || !els.timer || outsideTelegram) return;
     if (state.phase === 'ended') {
       els.timerLabel.textContent = 'Розыгрыш закрыт';
-      els.timer.textContent = 'Розыгрыш закрыт';
+      els.timer.textContent = '';
       return;
     }
     var end = Date.parse(state.ends_at);
@@ -126,6 +134,28 @@
     el.classList.toggle('is-on', !!on);
   }
 
+  function renderChances(chances, maxChances) {
+    var current = Number(chances || 0);
+    var max = Number(maxChances || 11) || 11;
+    var pct = Math.max(0, Math.min(100, (current / max) * 100));
+    if (els.chancesNum) els.chancesNum.textContent = String(current);
+    if (els.chancesOf) els.chancesOf.textContent = '/ ' + max + ' билетов';
+    if (els.chancesFill) els.chancesFill.style.width = pct + '%';
+    if (els.chancesMeter) {
+      els.chancesMeter.setAttribute('aria-valuemax', String(max));
+      els.chancesMeter.setAttribute('aria-valuenow', String(current));
+    }
+  }
+
+  function renderInviteDots(count, cap) {
+    if (!els.inviteMeter) return;
+    var dots = els.inviteMeter.querySelectorAll('.gw-dot');
+    var filled = Math.max(0, Math.min(Number(cap || dots.length), Number(count || 0)));
+    for (var i = 0; i < dots.length; i += 1) {
+      dots[i].classList.toggle('is-on', i < filled);
+    }
+  }
+
   function taskDoneLabel(done) {
     return done ? 'Засчитано' : 'Не засчитано';
   }
@@ -142,6 +172,7 @@
       els.nickSubmit.disabled = true;
       els.nickInput.disabled = true;
       els.cancelEditBtn.hidden = true;
+      if (els.followPills) els.followPills.hidden = true;
       return;
     }
     if (!state) return;
@@ -169,14 +200,16 @@
     els.nickSubmit.textContent = registered ? 'Сохранить ник' : 'Участвовать';
     els.joinTitle.textContent = editing ? 'Исправь ник' : 'Как войти';
     els.joinSteps.hidden = !!editing;
+    if (els.joinPills) els.joinPills.hidden = !!editing;
     els.cancelEditBtn.hidden = !editing;
     els.followNote.hidden = !registered;
+    if (els.followPills) els.followPills.hidden = !registered;
     document.body.classList.toggle('gw-in', registered);
 
     if (registered) {
       els.statusBadge.textContent = ended ? 'Твой итог' : 'Ты в розыгрыше';
-      els.chancesLine.textContent = 'У тебя ' + state.chances + ' из ' + state.max_chances + ' шансов. Каждый шанс это отдельный билет в розыгрыше.';
-      els.nickLine.textContent = 'Instagram: @' + state.instagram;
+      renderChances(state.chances, state.max_chances);
+      els.nickLine.textContent = '@' + state.instagram;
       if (state.participant_count) {
         els.countLine.hidden = false;
         els.countLine.textContent = 'Уже участвуют: ' + state.participant_count;
@@ -186,15 +219,17 @@
       setCheck(els.kkCheck, kkDone);
       setCheck(els.storyCheck, storyDone);
       setCheck(els.inviteCheck, inviteDone);
-      els.kkMeta.textContent = kkDone ? 'Засчитано' : '+2 шанса, один раз';
-      els.storyMeta.textContent = storyDone ? 'Засчитано' : '+3 шанса, один раз';
-      els.inviteMeta.textContent = inviteDone ? 'Засчитано' : '+1 шанс за друга, до +5';
+      els.kkMeta.textContent = '+2';
+      els.storyMeta.textContent = '+3';
+      els.inviteMeta.textContent = 'до +5';
       els.inviteProgress.textContent = inviteCount + ' из ' + inviteCap;
+      renderInviteDots(inviteCount, inviteCap);
       if (els.kkLink) els.kkLink.hidden = kkDone;
       if (els.storyLink) els.storyLink.hidden = storyDone;
       if (els.inviteBtn) els.inviteBtn.hidden = inviteDone;
       els.kkText.hidden = ended;
       els.storyText.hidden = ended;
+      if (els.storyHint) els.storyHint.hidden = ended || storyDone;
     }
 
     if (ended) {

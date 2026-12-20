@@ -1,8 +1,14 @@
+html,
+html.trainer-theme-dark,
+html.trainer-theme-light {
+  background: #F3F5F6 !important;
+}
+
 html body.gw-body,
 html.trainer-theme-dark body.gw-body,
 html.trainer-theme-light body.gw-body {
   margin: 0;
-  background: #ffffff !important;
+  background: #F3F5F6 !important;
   color: #111111 !important;
   font-family: "Golos Text", var(--g-font), sans-serif;
 }
@@ -14,75 +20,106 @@ html.trainer-theme-light body.gw-body {
 .gw-wrap {
   max-width: 560px;
   margin: 0 auto;
-  padding: 20px 16px 40px;
+  padding: 16px 16px 40px;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
+}
+
+.gw-hero {
+  background: #111111;
+  color: #ffffff !important;
+  border-radius: 20px;
+  padding: 18px 16px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-shadow: 0 10px 28px rgba(17, 17, 17, 0.16);
 }
 
 .gw-kicker {
   margin: 0;
-  color: #0B6E70;
-  font: 700 13px/1.2 "Golos Text", sans-serif;
-  letter-spacing: 0.04em;
+  color: #45B9BB !important;
+  font: 700 11px/1.2 "Golos Text", sans-serif;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
 }
 
 .gw-title {
   margin: 0;
-  font: 400 32px/1.05 "Dela Gothic One", var(--g-font-display), sans-serif;
-  color: #111111 !important;
+  font: 400 28px/1.05 "Dela Gothic One", var(--g-font-display), sans-serif;
+  color: #ffffff !important;
+}
+
+.gw-hero .gw-lead {
+  color: rgba(255, 255, 255, 0.72) !important;
+  font-size: 14px;
 }
 
 .gw-lead,
-.gw-rules p,
 .gw-task-text,
 .gw-hint,
 .gw-nick,
 .gw-count,
 .gw-follow,
-.gw-summary-line {
+.gw-summary-line,
+.gw-rules-list,
+.gw-story-help p {
   margin: 0;
-  font-size: 15px;
-  line-height: 1.45;
+  font: 400 15px/1.4 "Golos Text", sans-serif;
   color: #222222 !important;
 }
 
 .gw-card,
 .gw-rules {
   background: #ffffff;
-  border: 1px solid #111111;
+  border: 1px solid rgba(17, 17, 17, 0.07);
   border-radius: 20px;
   padding: 16px;
   display: flex;
   flex-direction: column;
   gap: 10px;
+  box-shadow: 0 1px 2px rgba(17, 17, 17, 0.04), 0 8px 20px rgba(17, 17, 17, 0.04);
 }
 
 .gw-timer-card {
-  background: #45B9BB;
-  border-color: #45B9BB;
-  color: #04262A !important;
+  margin-top: 6px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(69, 185, 187, 0.28);
+  border-radius: 14px;
+  padding: 10px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
 }
 
 .gw-timer-label {
   margin: 0;
-  font-size: 13px;
-  font-weight: 700;
-  color: #04262A !important;
+  font: 600 12px/1.2 "Golos Text", sans-serif;
+  color: rgba(255, 255, 255, 0.7) !important;
+  white-space: nowrap;
 }
 
 .gw-timer {
   margin: 0;
-  font: 400 28px/1 "Dela Gothic One", sans-serif;
-  color: #04262A !important;
+  font: 400 20px/1 "Dela Gothic One", sans-serif;
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+  letter-spacing: 0.02em;
+  color: #45B9BB !important;
+  white-space: nowrap;
+}
+
+.gw-timer:empty {
+  display: none;
 }
 
 .gw-h2,
 .gw-rules .gw-h2 {
   margin: 0;
-  font: 400 20px/1.15 "Dela Gothic One", sans-serif;
+  font: 700 17px/1.2 "Golos Text", sans-serif;
   color: #111111 !important;
 }
 
@@ -91,24 +128,30 @@ html.trainer-theme-light body.gw-body {
   padding-left: 18px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  font-size: 15px;
-  line-height: 1.45;
+  gap: 6px;
+  font: 400 15px/1.4 "Golos Text", sans-serif;
   color: #111111 !important;
 }
 
-.gw-ig {
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
-  padding: 0 4px;
-  color: #0B6E70 !important;
-  font-weight: 700;
+.gw-pills {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 8px;
 }
 
-.gw-linkish {
+.gw-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1 1 0;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: #E7F7F7;
   color: #0B6E70 !important;
-  font-weight: 700;
+  font: 700 14px/1 "Golos Text", sans-serif;
+  text-decoration: none;
+  white-space: nowrap;
 }
 
 .gw-form {
@@ -118,28 +161,27 @@ html.trainer-theme-light body.gw-body {
 }
 
 .gw-label {
-  font-size: 14px;
-  font-weight: 700;
+  font: 700 14px/1.2 "Golos Text", sans-serif;
   color: #111111 !important;
 }
 
 .gw-input {
   min-height: 48px;
-  border: 1px solid #111111;
+  border: 1px solid rgba(17, 17, 17, 0.1);
   border-radius: 14px;
   padding: 0 14px;
   font: 400 16px/1 "Golos Text", sans-serif;
-  background: #ffffff;
+  background: #F7F9F9;
   color: #111111 !important;
 }
 
 .gw-btn {
-  min-height: 48px;
+  min-height: 44px;
   border: 0;
   border-radius: 14px;
   background: #45B9BB;
-  color: #04262A !important;
-  font: 700 16px/1 "Golos Text", sans-serif;
+  color: #082426 !important;
+  font: 700 15px/1 "Golos Text", sans-serif;
   text-decoration: none;
   display: inline-flex;
   align-items: center;
@@ -147,23 +189,32 @@ html.trainer-theme-light body.gw-body {
   cursor: pointer;
 }
 
+.gw-btn-compact {
+  min-height: 40px;
+  font-size: 14px;
+}
+
 .gw-btn-secondary {
-  background: #111111;
-  color: #ffffff !important;
+  background: #EEF2F3;
+  color: #111111 !important;
 }
 
 .gw-btn:disabled {
   background: #D7EEEF;
-  color: #04262A !important;
+  color: #082426 !important;
   opacity: 1;
   cursor: default;
 }
 
 .gw-status {
   margin: 0;
-  min-height: 18px;
-  font-size: 14px;
+  min-height: 0;
+  font: 400 13px/1.3 "Golos Text", sans-serif;
   color: #0B6E70 !important;
+}
+
+.gw-status:empty {
+  display: none;
 }
 
 .gw-status.is-err {
@@ -174,84 +225,219 @@ html.trainer-theme-light body.gw-body {
   margin: 0;
   display: inline-flex;
   align-self: flex-start;
-  background: #45B9BB;
-  color: #04262A !important;
+  background: #E7F7F7;
+  color: #0B6E70 !important;
   border-radius: 999px;
   padding: 6px 10px;
-  font-weight: 700;
-  font-size: 13px;
+  font: 700 12px/1 "Golos Text", sans-serif;
 }
 
 .gw-chances {
   margin: 0;
-  font: 400 22px/1.15 "Dela Gothic One", sans-serif;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  color: #111111 !important;
+}
+
+.gw-chances-num {
+  font: 400 42px/1 "Dela Gothic One", sans-serif;
+  font-variant-numeric: tabular-nums;
+  color: #111111 !important;
+}
+
+.gw-chances-of {
+  font: 600 16px/1.2 "Golos Text", sans-serif;
+  color: #5b6566 !important;
+}
+
+.gw-meter {
+  height: 8px;
+  border-radius: 999px;
+  background: #E7F7F7;
+  overflow: hidden;
+}
+
+.gw-meter-fill {
+  display: block;
+  height: 100%;
+  width: 9%;
+  border-radius: inherit;
+  background: #45B9BB;
+}
+
+.gw-nick-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.gw-nick {
+  font-weight: 700;
   color: #111111 !important;
 }
 
 .gw-linkish {
-  align-self: flex-start;
+  flex: 0 0 auto;
   border: 0;
   background: none;
   min-height: 44px;
   padding: 8px 0;
+  color: #0B6E70 !important;
   font: 700 14px/1.2 "Golos Text", sans-serif;
   cursor: pointer;
+}
+
+.gw-follow {
+  font-size: 13px;
+  color: #5b6566 !important;
 }
 
 .gw-task {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding-top: 8px;
-  border-top: 1px solid #e6e6e6;
+  padding: 12px;
+  border: 1px solid rgba(17, 17, 17, 0.07);
+  border-radius: 16px;
+  background: #ffffff;
 }
 
 .gw-task-top {
   display: flex;
   gap: 10px;
-  align-items: flex-start;
+  align-items: center;
+}
+
+.gw-task-title {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.gw-invite-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-left: 32px;
 }
 
 .gw-check {
   width: 22px;
   height: 22px;
-  border: 2px solid #111111;
-  border-radius: 6px;
+  border: 2px solid rgba(17, 17, 17, 0.16);
+  border-radius: 50%;
   flex: 0 0 22px;
-  margin-top: 2px;
+  margin-top: 1px;
   box-sizing: border-box;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font: 700 14px/1 "Golos Text", sans-serif;
-  color: #04262A;
+  background: #ffffff;
+  font: 700 12px/1 "Golos Text", sans-serif;
+  color: #ffffff;
 }
 
 .gw-check.is-on {
   background: #45B9BB;
   border-color: #45B9BB;
-  color: #04262A;
+  color: #ffffff;
 }
 
 .gw-check.is-on::before {
   content: "✓";
 }
 
+.gw-plus {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: #45B9BB;
+  color: #082426 !important;
+  font: 700 12px/1 "Golos Text", sans-serif;
+}
+
 .gw-task-title {
   margin: 0;
-  font-weight: 700;
+  font: 700 15px/1.25 "Golos Text", sans-serif;
   color: #111111 !important;
 }
 
-.gw-task-meta,
-.gw-hint {
+.gw-task-text {
   margin: 0;
-  color: #444444 !important;
+  padding-left: 32px;
   font-size: 13px;
+  line-height: 1.3;
+  color: #5b6566 !important;
 }
 
-body.gw-in .gw-lead {
+.gw-invite-row .gw-task-text {
+  padding-left: 0;
+}
+
+.gw-invite-progress {
+  display: flex;
+  gap: 6px;
+  margin: 4px 0 0;
+}
+
+.gw-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #D5DEE1;
+  box-sizing: border-box;
+}
+
+.gw-dot.is-on {
+  background: #45B9BB;
+}
+
+.gw-story-help {
+  margin: 0;
+}
+
+.gw-story-help > summary {
+  list-style: none;
+  cursor: pointer;
+  color: #6b7576 !important;
+  font: 600 12px/1.3 "Golos Text", sans-serif;
+}
+
+.gw-story-help > summary::-webkit-details-marker {
   display: none;
+}
+
+.gw-story-help p {
+  margin-top: 6px;
+  font-size: 12px;
+  color: #6b7576 !important;
+}
+
+.gw-rules {
+  padding: 0;
+}
+
+.gw-rules > summary {
+  list-style: none;
+  cursor: pointer;
+  padding: 14px 16px;
+}
+
+.gw-rules > summary::-webkit-details-marker {
+  display: none;
+}
+
+.gw-rules-list {
+  margin: 0;
+  padding: 0 16px 16px 34px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 14px;
 }
 
 @media (max-width: 360px) {
@@ -261,47 +447,60 @@ body.gw-in .gw-lead {
   }
 
   .gw-title {
-    font-size: 26px;
-  }
-
-  body.gw-in .gw-title {
-    font-size: 20px;
-    line-height: 1.05;
-  }
-
-  body.gw-in .gw-wrap {
-    gap: 8px;
-  }
-
-  body.gw-in .gw-card {
-    padding: 10px;
-  }
-
-  body.gw-in .gw-timer {
-    font-size: 22px;
-  }
-
-  body.gw-in .gw-follow {
-    font-size: 13px;
-  }
-
-  .gw-lead,
-  .gw-follow {
-    font-size: 14px;
-  }
-
-  .gw-card,
-  .gw-rules {
-    padding: 12px;
-    gap: 8px;
-    border-radius: 16px;
-  }
-
-  .gw-timer {
     font-size: 24px;
   }
 
-  .gw-chances {
+  .gw-pills {
+    flex-wrap: wrap;
+  }
+
+  .gw-pill {
+    flex: 1 1 calc(50% - 4px);
+  }
+
+  .gw-timer {
     font-size: 18px;
   }
+
+  .gw-chances-num {
+    font-size: 36px;
+  }
+}
+
+html.trainer-theme-dark .gw-hero,
+html.trainer-theme-dark .gw-hero .gw-title {
+  color: #ffffff !important;
+}
+
+html.trainer-theme-dark .gw-card,
+html.trainer-theme-dark .gw-rules,
+html.trainer-theme-dark .gw-task,
+html.trainer-theme-dark .gw-h2,
+html.trainer-theme-dark .gw-task-title,
+html.trainer-theme-dark .gw-chances-num,
+html.trainer-theme-dark .gw-nick,
+html.trainer-theme-dark .gw-input,
+html.trainer-theme-dark .gw-btn-secondary {
+  color: #111111 !important;
+}
+
+html.trainer-theme-dark .gw-card,
+html.trainer-theme-dark .gw-rules,
+html.trainer-theme-dark .gw-task {
+  background: #ffffff !important;
+}
+
+html.trainer-theme-dark .gw-lead,
+html.trainer-theme-dark .gw-task-text,
+html.trainer-theme-dark .gw-follow,
+html.trainer-theme-dark .gw-count,
+html.trainer-theme-dark .gw-summary-line,
+html.trainer-theme-dark .gw-rules-list,
+html.trainer-theme-dark .gw-story-help p,
+html.trainer-theme-dark .gw-story-help > summary {
+  color: #5b6566 !important;
+}
+
+html.trainer-theme-dark .gw-hero .gw-lead {
+  color: rgba(255, 255, 255, 0.72) !important;
 }
