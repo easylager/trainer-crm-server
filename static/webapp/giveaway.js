@@ -197,7 +197,8 @@
     var invite = (state.tasks && state.tasks.invite) || {};
     var inviteCount = Number(invite.count || state.referrals_count || 0);
     var inviteCap = Number(invite.cap || 4);
-    var inviteDone = inviteCount >= inviteCap;
+    var inviteCredited = Math.min(inviteCount, inviteCap);
+    var inviteDone = inviteCredited >= inviteCap;
 
     els.tgGate.hidden = true;
     els.timerCard.hidden = false;
@@ -238,7 +239,7 @@
       els.kkMeta.textContent = '+2';
       els.storyMeta.textContent = '+5';
       els.inviteMeta.textContent = 'до +' + inviteCap;
-      els.inviteProgress.textContent = inviteCount + ' из ' + inviteCap;
+      els.inviteProgress.textContent = inviteCredited + ' из ' + inviteCap;
       renderInviteDots(inviteCount, inviteCap);
       if (els.rinkSubLink) els.rinkSubLink.hidden = rinkSubDone;
       if (els.goingLink) els.goingLink.hidden = goingDone;
@@ -262,7 +263,7 @@
         if (els.sumRinkSub) els.sumRinkSub.textContent = 'Подписка на каток: ' + taskDoneLabel(rinkSubDone);
         if (els.sumGoing) els.sumGoing.textContent = '«Я иду» на сеансе: ' + taskDoneLabel(goingDone);
         els.sumKk.textContent = '«Кто кого»: ' + taskDoneLabel(kkDone);
-        els.sumInvite.textContent = 'Друзья: ' + inviteCount + ' из ' + inviteCap;
+        els.sumInvite.textContent = 'Друзья: ' + inviteCredited + ' из ' + inviteCap;
         els.sumStory.textContent = 'Сторис со льда: ' + taskDoneLabel(storyDone);
       }
     } else if (upcoming) {

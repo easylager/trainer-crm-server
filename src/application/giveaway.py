@@ -266,19 +266,31 @@ async def _has_rink_subscription(session: AsyncSession, telegram_id: int, ends: 
     return row is not None
 
 
-async def _has_going_mark(session: AsyncSession, client_id: int, ends: datetime) -> bool:
+async def _has_going_mark(
+    session: AsyncSession,
+    client_id: int,
+    telegram_id: int,
+    ends: datetime,
+) -> bool:
     row = (
         await session.execute(
             text(
                 """
                 SELECT 1
-                FROM ice_session_goings
-                WHERE client_id = :cid
-                  AND created_at <= :ends
+                FROM ice_session_goings g
+                WHERE g.created_at <= :ends
+                  AND (
+                    g.client_id = :cid
+                    OR g.client_id IN (
+                      SELECT l.profile_client_id
+                      FROM client_profile_links l
+                      WHERE l.account_telegram_id = :tid
+                    )
+                  )
                 LIMIT 1
                 """
             ),
-            {"cid": int(client_id), "ends": ends},
+            {"cid": int(client_id), "tid": int(telegram_id), "ends": ends},
         )
     ).first()
     return row is not None
@@ -450,7 +462,7 @@ async def get_giveaway_state(
         await _has_rink_subscription(session, telegram_id, ends) if entry is not None else False
     )
     going_done = (
-        await _has_going_mark(session, effective_client_id, ends) if entry is not None else False
+        await _has_going_mark(session, effective_client_id, telegram_id, ends) if entry is not None else False
     )
     payload = _state_payload(
         entry,
@@ -549,7 +561,7 @@ async def _entry_chances(session: AsyncSession, entry: dict[str, Any]) -> int:
     cid = int(entry["client_id"])
     referrals = await _referral_count(session, tid)
     rink_subscribed = await _has_rink_subscription(session, tid, ends)
-    going_done = await _has_going_mark(session, cid, ends)
+    going_done = await _has_going_mark(session, cid, tid, ends)
     return chances_for(
         registered=True,
         rink_subscribed=rink_subscribed,
@@ -649,8 +661,15 @@ async def export_tickets(session: AsyncSession, *, now: datetime | None = None) 
                        ) AS rink_subscribed,
                        EXISTS (
                          SELECT 1 FROM ice_session_goings g
-                         WHERE g.client_id = e.client_id
-                           AND g.created_at <= :ends
+                         WHERE g.created_at <= :ends
+                           AND (
+                             g.client_id = e.client_id
+                             OR g.client_id IN (
+                               SELECT l.profile_client_id
+                               FROM client_profile_links l
+                               WHERE l.account_telegram_id = e.telegram_id
+                             )
+                           )
                        ) AS going_done,
                        (
                          SELECT COUNT(*) FROM glide_giveaway_entries r

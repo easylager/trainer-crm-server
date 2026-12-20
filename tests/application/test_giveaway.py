@@ -813,3 +813,49 @@ async def test_max_fourteen_chances_and_export_columns(db_session, contest_windo
     assert row["referrals"] == 5
     assert row["chances"] == 14
     assert row["ticket_to"] - row["ticket_from"] + 1 == 14
+
+
+@pytest.mark.asyncio
+async def test_going_mark_counts_for_linked_family_profile(db_session, contest_window) -> None:
+    parent_tid = _tid()
+    parent_cid = await _client(db_session, telegram_id=parent_tid)
+    child_row = await db_session.execute(
+        text(
+            """
+            INSERT INTO clients (first_name, telegram_id, is_sandbox)
+            VALUES ('ChildProfile', NULL, false)
+            RETURNING id
+            """
+        )
+    )
+    child_cid = int(child_row.scalar_one())
+    await db_session.execute(
+        text(
+            """
+            INSERT INTO client_profile_links (account_telegram_id, profile_client_id, role, is_default)
+            VALUES (:tid, :child_cid, 'child', false)
+            """
+        ),
+        {"tid": parent_tid, "child_cid": child_cid},
+    )
+    arena_id = await _arena(db_session)
+    sid = await _ice_session(db_session, arena_id=arena_id, starts_at=DURING)
+    await db_session.commit()
+
+    await register_instagram(
+        db_session, client_id=parent_cid, telegram_id=parent_tid, raw_nick="@family.skate", now=DURING
+    )
+    await db_session.execute(
+        text("INSERT INTO ice_session_goings (client_id, ice_session_id, created_at) VALUES (:cid, :sid, :ts)"),
+        {"cid": child_cid, "sid": sid, "ts": DURING},
+    )
+    await db_session.commit()
+
+    state = await get_giveaway_state(db_session, client_id=parent_cid, telegram_id=parent_tid, now=DURING)
+    assert state["going_done"] is True
+    assert state["chances"] == 2
+
+    report = await export_tickets(db_session, now=DURING)
+    row = next(item for item in report["participants"] if item["instagram"] == "family.skate")
+    assert row["going_done"] is True
+    assert row["chances"] == 2
