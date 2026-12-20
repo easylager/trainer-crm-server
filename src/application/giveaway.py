@@ -455,7 +455,7 @@ async def register_instagram(
     except IntegrityError as exc:
         await session.rollback()
         existing = await _entry_by_telegram(session, telegram_id)
-        if existing is not None:
+        if entry is None and existing is not None:
             return await get_giveaway_state(
                 session, client_id=client_id, telegram_id=telegram_id, now=current
             )

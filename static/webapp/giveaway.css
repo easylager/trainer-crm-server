@@ -504,3 +504,111 @@ html.trainer-theme-dark .gw-story-help > summary {
 html.trainer-theme-dark .gw-hero .gw-lead {
   color: rgba(255, 255, 255, 0.72) !important;
 }
+
+/* Постер конкурса в верхней карточке: белый фон постера сливается с белой карточкой. */
+.gw-hero {
+  position: relative;
+  background: #ffffff;
+  color: #111111 !important;
+  border: 1px solid rgba(17, 17, 17, 0.07);
+  padding: 6px 12px 12px;
+  gap: 0;
+  overflow: hidden;
+  box-shadow: 0 1px 2px rgba(17, 17, 17, 0.04), 0 8px 20px rgba(17, 17, 17, 0.04);
+}
+
+.gw-hero::before,
+.gw-hero::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 4px;
+  pointer-events: none;
+}
+
+.gw-hero::before {
+  top: 0;
+  background: linear-gradient(90deg, #3DB7B9 0 62%, #FFB400 62% 100%);
+}
+
+.gw-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.gw-poster {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 250px;
+  object-fit: contain;
+  object-position: center;
+  margin: 0 auto;
+}
+
+.gw-hero-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 2px;
+  padding: 10px 4px 0;
+  border-top: 1px solid rgba(17, 17, 17, 0.07);
+}
+
+.gw-hero .gw-lead {
+  color: #111111 !important;
+  font-weight: 700;
+  font-size: 14px;
+  line-height: 1.25;
+}
+
+.gw-hero .gw-timer-card {
+  flex: 0 0 auto;
+  margin-top: 0;
+  background: #E7F7F7;
+  border: 0;
+  border-radius: 999px;
+  padding: 8px 12px;
+  gap: 8px;
+}
+
+.gw-hero .gw-timer-label {
+  color: #0B6E70 !important;
+}
+
+.gw-hero .gw-timer {
+  font-size: 16px;
+  color: #0B6E70 !important;
+}
+
+.gw-hero .gw-timer:empty {
+  display: none;
+}
+
+@media (max-width: 360px) {
+  .gw-hero-foot {
+    flex-wrap: wrap;
+  }
+
+  .gw-hero .gw-timer {
+    font-size: 15px;
+  }
+}
+
+html.trainer-theme-dark .gw-hero {
+  background: #ffffff !important;
+  color: #111111 !important;
+}
+
+html.trainer-theme-dark .gw-hero .gw-lead {
+  color: #111111 !important;
+}

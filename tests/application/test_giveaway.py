@@ -568,3 +568,32 @@ async def test_disqualified_excluded_from_export_and_referrals(db_session, conte
     friend_row = next(row for row in report2["participants"] if row["instagram"] == "ban.friend")
     assert friend_row["referred_by_nick"] == "ban.owner"
     assert friend_row["registered_at"]
+
+
+@pytest.mark.asyncio
+async def test_nick_change_race_on_taken_nick_returns_conflict(db_session, contest_window, monkeypatch) -> None:
+    """Участник меняет ник на чужой, и чужая запись появилась уже после проверки: это конфликт, а не успех."""
+    tid = _tid()
+    cid = await _client(db_session, telegram_id=tid)
+    await register_instagram(db_session, client_id=cid, telegram_id=tid, raw_nick="edit.owner", now=DURING)
+
+    other_tid = _tid()
+    other_id = await _client(db_session, telegram_id=other_tid, name="Other")
+    await register_instagram(
+        db_session, client_id=other_id, telegram_id=other_tid, raw_nick="edit.taken", now=DURING
+    )
+
+    import src.application.giveaway as gw
+
+    real_by_nick = gw._entry_by_nick
+
+    async def _miss_nick(session, nick):
+        return None
+
+    monkeypatch.setattr(gw, "_entry_by_nick", _miss_nick)
+    with pytest.raises(GiveawayError) as err:
+        await register_instagram(db_session, client_id=cid, telegram_id=tid, raw_nick="edit.taken", now=DURING)
+    assert err.value.status == 409
+    monkeypatch.setattr(gw, "_entry_by_nick", real_by_nick)
+    state = await get_giveaway_state(db_session, client_id=cid, telegram_id=tid, now=DURING)
+    assert state["instagram"] == "edit.owner"

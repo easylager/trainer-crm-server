@@ -11,18 +11,20 @@
   <link rel="stylesheet" href="/static/shared/glide-tokens.css" />
   <link rel="stylesheet" href="theme.css" />
   <link rel="stylesheet" href="mini-app-client-theme.css" />
-  <link rel="stylesheet" href="giveaway.css" />
+  <link rel="stylesheet" href="giveaway.css?v=2" />
   <script src="mini-app-telegram-chrome.js"></script>
 </head>
 <body class="gw-body">
   <main class="gw-wrap">
     <section class="gw-hero">
-      <p class="gw-kicker">GLIDE × JUSTSKATE.BY</p>
-      <h1 class="gw-title">Выиграй коньки от JUSTSKATE.BY</h1>
-      <p class="gw-lead">Сертификат на новые коньки</p>
-      <div class="gw-timer-card" id="timerCard" aria-live="polite">
-        <p class="gw-timer-label" id="timerLabel">До конца конкурса</p>
-        <p class="gw-timer" id="timer">--:--:--:--</p>
+      <h1 class="gw-sr">Розыгрыш коньков Glide × JUSTSKATE.BY</h1>
+      <img class="gw-poster" src="/static/webapp/giveaway-banner.jpg?v=1" width="970" height="1280" alt="Розыгрыш коньков: Glide × JUSTSKATE.BY" decoding="async" fetchpriority="high">
+      <div class="gw-hero-foot">
+        <p class="gw-lead">Сертификат на новые коньки</p>
+        <div class="gw-timer-card" id="timerCard" aria-live="polite">
+          <p class="gw-timer-label" id="timerLabel">До конца конкурса</p>
+          <p class="gw-timer" id="timer">--:--:--:--</p>
+        </div>
       </div>
     </section>
 
@@ -139,6 +141,6 @@
       </ul>
     </details>
   </main>
-  <script src="giveaway.js"></script>
+  <script src="giveaway.js?v=2"></script>
 </body>
 </html>

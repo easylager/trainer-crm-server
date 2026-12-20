@@ -44,7 +44,10 @@ def fill_placeholders(template: str, values: Mapping[str, str]) -> str:
         key = match.group(0)
         return merged[key] if key in merged else key
 
-    return inject_lcp_preload(_PLACEHOLDER_RE.sub(_sub, template))
+    rendered = _PLACEHOLDER_RE.sub(_sub, template)
+    from src.application.giveaway_site_banner import inject_giveaway_banner
+
+    return inject_lcp_preload(inject_giveaway_banner(rendered))
 
 
 _LCP_IMG_RE = re.compile(r'<img\b(?=[^>]*\bfetchpriority="high")[^>]*>', re.IGNORECASE)
