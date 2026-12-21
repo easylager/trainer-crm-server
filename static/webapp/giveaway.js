@@ -406,6 +406,16 @@
     });
   }
 
+  /* Пришли с баннера на главной (?from=home): нативная стрелка «назад» Telegram возвращает на главную. */
+  (function setupBackFromHome() {
+    var from = new URLSearchParams(location.search || '').get('from');
+    if (from !== 'home' || !window.MiniAppBack) return;
+    window.MiniAppBack.set(function () {
+      if (history.length > 1) history.back();
+      else location.href = '/webapp/client-home';
+    });
+  })();
+
   load();
   timerId = setInterval(renderTimer, 1000);
   document.addEventListener('visibilitychange', function () {

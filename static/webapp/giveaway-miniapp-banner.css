@@ -9,7 +9,8 @@
   margin: 0;
   padding: 0;
 }
-#giveawayMiniappBannerMount.gwm-mount--home { margin: 0 0 -14px; }
+/* Главная: баннер стоит сразу под слотом «сейчас» (#hubNow). Отступы между блоками даёт gap 28px у main.hm. */
+#giveawayMiniappBannerMount.gwm-mount--home { margin: 0; }
 #giveawayMiniappBannerMount .gwm-in {
   display: flex;
   align-items: center;
@@ -63,7 +64,7 @@
 #giveawayMiniappBannerMount .gwm-sub {
   font-weight: 600;
   font-size: 11px;
-  letter-spacing: .02em;
+  letter-spacing: 0; /* long joined subtitle fits one line at 360px */
   color: #0B6E70;
   white-space: nowrap;
   overflow: hidden;

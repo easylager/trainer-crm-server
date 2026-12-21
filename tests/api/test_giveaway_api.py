@@ -118,3 +118,62 @@ async def test_instagram_post_rate_limit(app_use_test_db, db_session, contest_wi
             )
     assert blocked.status_code == 429
     assert blocked.json()["detail"] == "Слишком много попыток, подожди минуту"
+
+
+@pytest.mark.asyncio
+async def test_miniapp_banner_participation(app_use_test_db, db_session, contest_window) -> None:
+    """Баннер на главной: без initData и для неучастника joined=false, для участника его билеты."""
+    url = "/api/webapp/client/giveaway/banner"
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        anon = await client.get(url)
+        bad = await client.get(url, headers={"X-Telegram-Init-Data": "not-valid-init-data"})
+    assert anon.status_code == 200
+    assert anon.json()["visible"] is True
+    assert anon.json()["joined"] is False
+    assert anon.json()["tickets_count"] is None
+    assert bad.status_code == 200
+    assert bad.json()["joined"] is False
+    assert bad.json()["tickets_count"] is None
+
+    newcomer = _tid()
+    await _client_row(db_session, telegram_id=newcomer)
+    with patch_client_init_auth(newcomer):
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            fresh = await client.get(url, headers=_client_auth_headers())
+    assert fresh.status_code == 200
+    assert fresh.json()["joined"] is False
+    assert fresh.json()["tickets_count"] is None
+
+    member = _tid()
+    await _client_row(db_session, telegram_id=member)
+    with patch_client_init_auth(member):
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            saved = await client.post(
+                "/api/webapp/client/giveaway/instagram",
+                headers=_client_auth_headers(),
+                json={"instagram": "banner.member" + str(member % 100000)},
+            )
+            assert saved.status_code == 200
+    for _ in range(2):
+        friend = _tid()
+        friend_client = await _client_row(db_session, telegram_id=friend)
+        await db_session.execute(
+            text(
+                """
+                INSERT INTO glide_giveaway_entries (client_id, telegram_id, instagram_nick, referred_by_telegram_id)
+                VALUES (:cid, :tid, :nick, :ref)
+                """
+            ),
+            {"cid": friend_client, "tid": friend, "nick": "banner.friend" + str(friend), "ref": member},
+        )
+    await db_session.commit()
+    with patch_client_init_auth(member):
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            joined = await client.get(url, headers=_client_auth_headers())
+            page = await client.get("/api/webapp/client/giveaway", headers=_client_auth_headers())
+    assert joined.status_code == 200
+    body = joined.json()
+    assert body["visible"] is True
+    assert body["joined"] is True
+    assert body["tickets_count"] == 3
+    assert body["tickets_count"] == page.json()["chances"]
