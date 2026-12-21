@@ -29,7 +29,7 @@ def test_banner_links_to_client_bot_giveaway() -> None:
     assert 'target="_blank" rel="noopener"' in html
     assert "Розыгрыш коньков" in html
     assert "glide_giveaway_banner_dismissed_v1" in html
-    assert "/static/webapp/giveaway-banner.jpg" in html
+    assert "/static/webapp/giveaway-thumb.jpg?v=1" in html
     assert "—" not in html
 
 
