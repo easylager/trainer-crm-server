@@ -226,7 +226,31 @@
         clearTimeout(timer);
         timer = setTimeout(load, 250);
       });
+      function csvAbsoluteUrl() {
+        var url = new URL(A.apiUrl('/admin/giveaway/export.csv'), window.location.href).href;
+        if (A.initData) url += (url.indexOf('?') >= 0 ? '&' : '?') + 'init_data=' + encodeURIComponent(A.initData);
+        return url;
+      }
       document.getElementById('csv').addEventListener('click', function () {
+        var tg = window.Telegram && window.Telegram.WebApp;
+        if (tg) {
+          var csvUrl = csvAbsoluteUrl();
+          var https = /^https:\/\//i.test(csvUrl);
+          if (https && typeof tg.downloadFile === 'function' && (!tg.isVersionAtLeast || tg.isVersionAtLeast('8.0'))) {
+            try {
+              tg.downloadFile({ url: csvUrl, file_name: 'glide-giveaway.csv' });
+              note('Файл передан на скачивание.');
+              return;
+            } catch (e) {}
+          }
+          if (https && typeof tg.openLink === 'function') {
+            try {
+              tg.openLink(csvUrl);
+              note('Открыли выгрузку в браузере.');
+              return;
+            } catch (e) {}
+          }
+        }
         note('Готовим CSV…');
         send('GET', '/admin/giveaway/export.csv').then(function (r) { return r.blob(); }).then(function (blob) {
           var a = document.createElement('a');
