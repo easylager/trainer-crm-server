@@ -1477,8 +1477,28 @@ async def cmd_start(message: Message) -> None:
 
     # Универсальный вход с публичной страницы (public_entry_via_start): параметр, который не
     # забрала ни одна ветка выше, открывает тот же экран Mini App кнопкой. Строго последняя ветка.
-    entry = start_entry_reply(payload, webapp_base_url=Settings().webapp_base_url)
+    settings = Settings()
+    entry = start_entry_reply(payload, webapp_base_url=settings.webapp_base_url)
     if entry is not None:
+        if entry.get("photo") == "giveaway":
+            # Как /giveaway: смотрим фазу розыгрыша, а не видимость баннера.
+            from src.application.giveaway import contest_phase
+
+            base = (settings.webapp_base_url or "").strip().rstrip("/")
+            try:
+                phase = contest_phase(datetime.now(timezone.utc), settings)
+            except Exception:
+                phase = "ended"
+            if phase != "open" or not base.lower().startswith("https://"):
+                try:
+                    await message.answer(
+                        msg.CLIENT_GIVEAWAY_UPCOMING if phase == "upcoming" else msg.CLIENT_GIVEAWAY_CLOSED
+                    )
+                except TelegramAPIError:
+                    logger.warning(
+                        "start entry reply failed telegram_id=%s payload=%s", telegram_id, payload, exc_info=True
+                    )
+                return
         markup = InlineKeyboardMarkup(
             inline_keyboard=[
                 [InlineKeyboardButton(text=entry["button_text"], web_app=WebAppInfo(url=entry["url"]))]

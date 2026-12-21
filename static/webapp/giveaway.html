@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-  <title>Розыгрыш Glide x JUSTSKATE.BY</title>
+  <title>Розыгрыш коньков Glide × JUSTSKATE.BY</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <script src="glide-deeplink.js"></script>
   <script src="client-mini-app-theme.js"></script>
@@ -20,9 +20,9 @@
       <h1 class="gw-sr">Розыгрыш коньков Glide × JUSTSKATE.BY</h1>
       <img class="gw-poster" src="/static/webapp/giveaway-banner.jpg?v=2" width="1280" height="720" alt="Розыгрыш коньков: Glide × JUSTSKATE.BY" decoding="async" fetchpriority="high">
       <div class="gw-hero-foot">
-        <p class="gw-lead">Сертификат на новые коньки</p>
+        <p class="gw-lead">Сертификат на 400 BYN на новые коньки</p>
         <div class="gw-timer-card" id="timerCard" aria-live="polite">
-          <p class="gw-timer-label" id="timerLabel">До конца конкурса</p>
+          <p class="gw-timer-label" id="timerLabel">До конца розыгрыша</p>
           <p class="gw-timer" id="timer">--:--:--:--</p>
         </div>
       </div>
@@ -31,6 +31,11 @@
     <section class="gw-card" id="endCard" hidden>
       <h2 class="gw-h2" id="endTitle">Вход закрыт</h2>
       <p class="gw-lead" id="endText"></p>
+    </section>
+
+    <section class="gw-card" id="banCard" hidden>
+      <h2 class="gw-h2">Участие приостановлено</h2>
+      <p class="gw-lead">Этот аккаунт снят с розыгрыша. Если думаешь, что это ошибка, напиши нам в <a class="gw-ban-link" href="https://instagram.com/glide.by" target="_blank" rel="noopener">@glide.by</a>.</p>
     </section>
 
     <section class="gw-card" id="tgGate" hidden>
@@ -75,7 +80,7 @@
         <button type="button" class="gw-linkish" id="editNickBtn">Изменить</button>
       </div>
       <p class="gw-count" id="countLine" hidden></p>
-      <p class="gw-follow" id="followNote">Подпишись на оба для приза</p>
+      <p class="gw-follow" id="followNote">Чтобы получить приз, подпишись на оба аккаунта</p>
       <div class="gw-pills" id="followPills">
         <a class="gw-pill" href="https://instagram.com/glide.by" target="_blank" rel="noopener">@glide.by ↗</a>
         <a class="gw-pill" href="https://instagram.com/justskate.by" target="_blank" rel="noopener">@justskate.by ↗</a>
@@ -83,7 +88,7 @@
     </section>
 
     <section class="gw-card" id="tasksCard" hidden>
-      <h2 class="gw-h2" id="tasksTitle">Больше шансов</h2>
+      <h2 class="gw-h2" id="tasksTitle">Больше билетов</h2>
       <article class="gw-task" id="taskRinkSub">
         <div class="gw-task-top">
           <span class="gw-check" id="rinkSubCheck" aria-hidden="true"></span>
@@ -99,7 +104,7 @@
           <p class="gw-task-title">Нажать «Я иду» на сеансе</p>
           <span class="gw-plus" id="goingMeta">+1</span>
         </div>
-        <p class="gw-task-text" id="goingText">Отметься на любом сеансе, один раз</p>
+        <p class="gw-task-text" id="goingText">Отметься «Я иду» на любом сеансе и не снимай отметку</p>
         <a class="gw-btn gw-btn-secondary gw-btn-compact" id="goingLink" href="/webapp/client-home">Открыть расписание</a>
       </article>
       <article class="gw-task" id="taskKk">
@@ -108,7 +113,7 @@
           <p class="gw-task-title">Сыграть в «Кто кого»</p>
           <span class="gw-plus" id="kkMeta">+1</span>
         </div>
-        <p class="gw-task-text" id="kkText">Сделай 1 прогноз до матча</p>
+        <p class="gw-task-text" id="kkText">Сделай прогноз до начала матча. Билет придёт, когда матч закончится</p>
         <a class="gw-btn gw-btn-secondary gw-btn-compact" id="kkLink" href="/webapp/kto-kogo">Играть</a>
       </article>
       <article class="gw-task" id="taskInvite">
@@ -127,7 +132,7 @@
           <p class="gw-task-title">Сторис со льда с @glide.by</p>
           <span class="gw-plus" id="storyMeta">+1</span>
         </div>
-        <p class="gw-task-text" id="storyText">Выложи фото или видео с катка с отметкой @glide.by, проверим вручную</p>
+        <p class="gw-task-text" id="storyText">Выложи в сторис фото или видео с катка и отметь @glide.by. Мы проверим вручную</p>
         <a class="gw-btn gw-btn-secondary gw-btn-compact" id="storyLink" href="https://instagram.com/glide.by" target="_blank" rel="noopener">Открыть Instagram</a>
         <details class="gw-story-help" id="storyHint">
           <summary>Закрытый профиль?</summary>
@@ -138,12 +143,12 @@
 
     <section class="gw-card" id="summaryCard" hidden>
       <h2 class="gw-h2">Итог</h2>
-      <p class="gw-summary-line" id="sumJoin">Вход: Засчитано</p>
-      <p class="gw-summary-line" id="sumRinkSub">Подписка на каток: Не засчитано</p>
-      <p class="gw-summary-line" id="sumGoing">«Я иду» на сеансе: Не засчитано</p>
-      <p class="gw-summary-line" id="sumKk">«Кто кого»: Не засчитано</p>
+      <p class="gw-summary-line" id="sumJoin">Вход: засчитано</p>
+      <p class="gw-summary-line" id="sumRinkSub">Подписка на каток: не засчитано</p>
+      <p class="gw-summary-line" id="sumGoing">«Я иду» на сеансе: не засчитано</p>
+      <p class="gw-summary-line" id="sumKk">«Кто кого»: не засчитано</p>
       <p class="gw-summary-line" id="sumInvite">Друзья: 0</p>
-      <p class="gw-summary-line" id="sumStory">Сторис со льда: Не засчитано</p>
+      <p class="gw-summary-line" id="sumStory">Сторис со льда: не засчитано</p>
       <p class="gw-summary-line gw-summary-total" id="sumTotal">Всего билетов: 1</p>
     </section>
 

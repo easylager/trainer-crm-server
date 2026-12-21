@@ -3455,7 +3455,7 @@ async def cmd_giveaway_story(message: Message) -> None:
             logging.getLogger(__name__).exception("giveaway story notify failed")
     already = "уже была засчитана" if result.get("already") else "засчитана"
     await message.answer(
-        f"Сторис @{result['instagram']} {already}. Telegram {result['telegram_id']}, шансов: {result['chances']}."
+        f"Сторис @{result['instagram']} {already}. Telegram {result['telegram_id']}, билетов: {result['chances']}."
     )
 
 
@@ -3479,7 +3479,7 @@ async def cmd_giveaway_unstory(message: Message) -> None:
             await message.answer(str(exc))
             return
     await message.answer(
-        f"Сторис @{result['instagram']} снята. Telegram {result['telegram_id']}, шансов: {result['chances']}."
+        f"Сторис @{result['instagram']} снята. Telegram {result['telegram_id']}, билетов: {result['chances']}."
     )
 
 
@@ -3518,7 +3518,7 @@ async def cmd_giveaway_ban(message: Message) -> None:
         except GiveawayError as exc:
             await message.answer(str(exc))
             return
-    already = "уже был дисквалифицирован" if result.get("already") else "дисквалифицирован"
+    already = "уже был в бане" if result.get("already") else "в бане"
     await message.answer(
         f"@{result['instagram']} {already}. Telegram {result['telegram_id']}."
     )
@@ -3543,7 +3543,7 @@ async def cmd_giveaway_unban(message: Message) -> None:
         except GiveawayError as exc:
             await message.answer(str(exc))
             return
-    already = "не был дисквалифицирован" if result.get("already") else "снова в розыгрыше"
+    already = "не был в бане" if result.get("already") else "снова в розыгрыше"
     await message.answer(
         f"@{result['instagram']} {already}. Telegram {result['telegram_id']}."
     )

@@ -102,6 +102,7 @@ def start_entry_reply(payload: str | None, *, webapp_base_url: str | None) -> di
             if giveaway_ref
             else f"{base}/webapp/giveaway?{query}"
         )
+        # Фазу розыгрыша (upcoming/ended) проверяет cmd_start перед отправкой этого ответа.
         return {
             "text": msg.CLIENT_START_ENTRY_GIVEAWAY,
             "button_text": msg.CLIENT_BUTTON_START_ENTRY_GIVEAWAY,

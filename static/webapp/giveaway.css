@@ -644,3 +644,9 @@ html.trainer-theme-dark .gw-hero .gw-lead {
 #inviteMeta {
   white-space: nowrap;
 }
+
+.gw-ban-link {
+  color: #0B6E70 !important;
+  font-weight: 700;
+  text-decoration: none;
+}

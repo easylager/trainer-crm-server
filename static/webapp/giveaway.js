@@ -23,6 +23,7 @@
     summaryCard: document.getElementById('summaryCard'),
     endCard: document.getElementById('endCard'),
     tgGate: document.getElementById('tgGate'),
+    banCard: document.getElementById('banCard'),
     nickForm: document.getElementById('nickForm'),
     nickInput: document.getElementById('nickInput'),
     nickSubmit: document.getElementById('nickSubmit'),
@@ -117,6 +118,30 @@
     return matched ? matched[1] : '';
   }
 
+  var REF_KEY = 'glide_giveaway_ref_v1';
+
+  function readStoredRef() {
+    try {
+      var saved = window.localStorage.getItem(REF_KEY) || '';
+      return /^[1-9][0-9]{0,15}$/.test(saved) ? saved : '';
+    } catch (e) {
+      return '';
+    }
+  }
+
+  function rememberRef() {
+    var ref = referralRef();
+    if (!ref) return;
+    try { window.localStorage.setItem(REF_KEY, ref); } catch (e) { /* хранилище недоступно */ }
+  }
+
+  function forgetRef() {
+    try { window.localStorage.removeItem(REF_KEY); } catch (e) { /* хранилище недоступно */ }
+  }
+
+  /* Друг мог открыть ссылку-приглашение, закрыть экран и вступить позже с главной: ref запоминаем. */
+  rememberRef();
+
   function renderTimer() {
     if (!state || !els.timer || outsideTelegram) return;
     if (state.phase === 'ended') {
@@ -129,8 +154,8 @@
     var now = Date.now();
     var target = state.phase === 'upcoming' ? start : end;
     var diff = Math.max(0, target - now);
-    if (state.phase === 'upcoming') els.timerLabel.textContent = 'До старта конкурса';
-    else els.timerLabel.textContent = 'До конца конкурса';
+    if (state.phase === 'upcoming') els.timerLabel.textContent = 'До старта розыгрыша';
+    else els.timerLabel.textContent = 'До конца розыгрыша';
     var sec = Math.floor(diff / 1000);
     var days = Math.floor(sec / 86400);
     sec -= days * 86400;
@@ -178,7 +203,7 @@
   }
 
   function taskDoneLabel(done) {
-    return done ? 'Засчитано' : 'Не засчитано';
+    return done ? 'засчитано' : 'не засчитано';
   }
 
   function render() {
@@ -189,6 +214,7 @@
       els.tasksCard.hidden = true;
       els.summaryCard.hidden = true;
       els.endCard.hidden = true;
+      if (els.banCard) els.banCard.hidden = true;
       els.tgGate.hidden = false;
       els.nickSubmit.disabled = true;
       els.nickInput.disabled = true;
@@ -198,7 +224,9 @@
     }
     if (!state) return;
     renderTimer();
+    var banned = state.disqualified === true;
     var registered = !!state.registered;
+    if (registered) forgetRef();
     var ended = !!state.ended;
     var upcoming = state.phase === 'upcoming';
     var rinkSubDone = !!(state.rink_subscribed || (state.tasks && state.tasks.rink_sub && state.tasks.rink_sub.done));
@@ -231,6 +259,17 @@
     els.followNote.hidden = !registered;
     if (els.followPills) els.followPills.hidden = !registered;
     document.body.classList.toggle('gw-in', registered);
+    if (els.banCard) els.banCard.hidden = !banned;
+    if (banned) {
+      els.joinCard.hidden = true;
+      els.playCard.hidden = true;
+      els.tasksCard.hidden = true;
+      els.summaryCard.hidden = true;
+      els.endCard.hidden = true;
+      els.cancelEditBtn.hidden = true;
+      document.body.classList.remove('gw-in');
+      return;
+    }
 
     if (registered) {
       els.statusBadge.textContent = ended ? 'Твой итог' : 'Ты в розыгрыше';
@@ -266,12 +305,12 @@
     }
 
     if (ended) {
-      els.endTitle.textContent = registered ? 'Конкурс закончился' : 'Вход закрыт';
+      els.endTitle.textContent = registered ? 'Розыгрыш закончился' : 'Вход закрыт';
       els.endText.textContent = registered
-        ? 'Новые входы и новые ходы уже не принимаем. Если матч или сторис были до конца конкурса, шансы ещё могут досчитаться.'
+        ? 'Новых участников и заданий больше не принимаем. Билеты за матч или сторис, которые были до конца розыгрыша, ещё могут добавиться.'
         : 'Розыгрыш уже закрыт, войти больше нельзя.';
       if (registered) {
-        els.sumJoin.textContent = 'Вход: Засчитано';
+        els.sumJoin.textContent = 'Вход: засчитано';
         if (els.sumRinkSub) els.sumRinkSub.textContent = 'Подписка на каток: ' + taskDoneLabel(rinkSubDone);
         if (els.sumGoing) els.sumGoing.textContent = '«Я иду» на сеансе: ' + taskDoneLabel(goingDone);
         els.sumKk.textContent = '«Кто кого»: ' + taskDoneLabel(kkDone);
@@ -283,7 +322,7 @@
         els.sumStory.textContent = 'Сторис со льда: ' + taskDoneLabel(storyDone);
       }
     } else if (upcoming) {
-      els.formStatus.textContent = 'Конкурс ещё не начался.';
+      els.formStatus.textContent = 'Розыгрыш ещё не начался.';
     }
   }
 
@@ -296,6 +335,7 @@
     return api('/api/webapp/client/giveaway').then(function (data) {
       outsideTelegram = false;
       state = data;
+      if (state.registered || state.joined) forgetRef();
       if (state.instagram && !editing) els.nickInput.value = state.instagram;
       render();
     }).catch(function (err) {
@@ -321,7 +361,7 @@
     els.nickSubmit.disabled = true;
     els.formStatus.textContent = '';
     var body = { instagram: nick };
-    var ref = referralRef();
+    var ref = referralRef() || (state && state.registered ? '' : readStoredRef());
     if (ref) body.ref = ref;
     api('/api/webapp/client/giveaway/instagram', {
       method: 'POST',
@@ -329,8 +369,9 @@
     }).then(function (data) {
       state = data;
       editing = false;
+      forgetRef();
       els.nickInput.value = data.instagram || '';
-      els.formStatus.textContent = 'Готово';
+      els.formStatus.textContent = '';
       render();
     }).catch(function (err) {
       els.formStatus.textContent = err.message;
@@ -391,7 +432,7 @@
         return;
       }
       var share = 'https://t.me/share/url?url=' + encodeURIComponent(link) +
-        '&text=' + encodeURIComponent('Заходи в розыгрыш Glide x JUSTSKATE.BY');
+        '&text=' + encodeURIComponent('Заходи в розыгрыш коньков Glide × JUSTSKATE.BY');
       if (tg && typeof tg.openTelegramLink === 'function') {
         try {
           tg.openTelegramLink(share);

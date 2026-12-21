@@ -106,7 +106,7 @@ def _start_message(payload: str) -> MagicMock:
 async def test_cmd_start_giveaway_sends_poster(monkeypatch: pytest.MonkeyPatch, payload: str) -> None:
     from src.bot.handlers import client_handlers
 
-    monkeypatch.setattr(client_handlers, "Settings", lambda: SimpleNamespace(webapp_base_url=BASE))
+    monkeypatch.setattr(client_handlers, "Settings", lambda: _giveaway_settings())
     message = _start_message(payload)
     await client_handlers.cmd_start(message)
     message.answer_photo.assert_awaited_once()
@@ -124,7 +124,7 @@ async def test_cmd_start_giveaway_sends_poster(monkeypatch: pytest.MonkeyPatch, 
 async def test_cmd_start_giveaway_falls_back_to_text_when_photo_fails(monkeypatch: pytest.MonkeyPatch) -> None:
     from src.bot.handlers import client_handlers
 
-    monkeypatch.setattr(client_handlers, "Settings", lambda: SimpleNamespace(webapp_base_url=BASE))
+    monkeypatch.setattr(client_handlers, "Settings", lambda: _giveaway_settings())
     message = _start_message("giveaway")
     message.answer_photo = AsyncMock(side_effect=RuntimeError("upload failed"))
     await client_handlers.cmd_start(message)
@@ -138,7 +138,7 @@ async def test_cmd_start_giveaway_falls_back_to_text_when_photo_fails(monkeypatc
 async def test_cmd_start_giveaway_falls_back_to_text_without_poster(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
     from src.bot.handlers import client_handlers
 
-    monkeypatch.setattr(client_handlers, "Settings", lambda: SimpleNamespace(webapp_base_url=BASE))
+    monkeypatch.setattr(client_handlers, "Settings", lambda: _giveaway_settings())
     monkeypatch.setattr(client_handlers, "_GIVEAWAY_POSTER_PATH", tmp_path / "missing.jpg")
     message = _start_message("giveaway")
     await client_handlers.cmd_start(message)
@@ -151,7 +151,7 @@ async def test_cmd_start_giveaway_falls_back_to_text_without_poster(monkeypatch:
 async def test_cmd_start_other_entry_has_no_poster(monkeypatch: pytest.MonkeyPatch) -> None:
     from src.bot.handlers import client_handlers
 
-    monkeypatch.setattr(client_handlers, "Settings", lambda: SimpleNamespace(webapp_base_url=BASE))
+    monkeypatch.setattr(client_handlers, "Settings", lambda: _giveaway_settings())
     message = _start_message("unknown_thing")
     await client_handlers.cmd_start(message)
     message.answer_photo.assert_not_awaited()
@@ -287,3 +287,45 @@ async def test_client_giveaway_command_upcoming_says_soon(monkeypatch: pytest.Mo
     message.answer_photo.assert_not_awaited()
     message.answer.assert_awaited_once_with(msg.CLIENT_GIVEAWAY_UPCOMING)
     assert "—" not in msg.CLIENT_GIVEAWAY_UPCOMING
+
+
+_PHASE_WINDOWS = {
+    "upcoming": {
+        "giveaway_starts_at": "2099-01-01T00:00:00+03:00",
+        "giveaway_ends_at": "2099-02-01T00:00:00+03:00",
+    },
+    "ended": {"giveaway_ends_at": "2026-12-20T12:00:00+03:00"},
+    "open": {},
+    "open_banner_off": {"giveaway_banner_enabled": False},
+}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("payload", ["giveaway", "giveaway_ref_7820123456"])
+@pytest.mark.parametrize("phase", list(_PHASE_WINDOWS))
+async def test_cmd_start_giveaway_respects_phase(
+    monkeypatch: pytest.MonkeyPatch, payload: str, phase: str
+) -> None:
+    """/start giveaway и реферальная ссылка отвечают по фазе розыгрыша, как /giveaway."""
+    from src.bot.handlers import client_handlers
+
+    monkeypatch.setattr(
+        client_handlers, "Settings", lambda: _giveaway_settings(**_PHASE_WINDOWS[phase])
+    )
+    message = _start_message(payload)
+    await client_handlers.cmd_start(message)
+    if phase == "upcoming":
+        message.answer_photo.assert_not_awaited()
+        message.answer.assert_awaited_once_with(msg.CLIENT_GIVEAWAY_UPCOMING)
+    elif phase == "ended":
+        message.answer_photo.assert_not_awaited()
+        message.answer.assert_awaited_once_with(msg.CLIENT_GIVEAWAY_CLOSED)
+    else:
+        message.answer.assert_not_awaited()
+        message.answer_photo.assert_awaited_once()
+        kwargs = message.answer_photo.await_args.kwargs
+        assert kwargs["caption"] == msg.CLIENT_START_ENTRY_GIVEAWAY
+        button = kwargs["reply_markup"].inline_keyboard[0][0]
+        assert button.text == msg.CLIENT_BUTTON_START_ENTRY_GIVEAWAY
+        if payload.startswith("giveaway_ref_"):
+            assert button.web_app.url == f"{BASE}/webapp/giveaway?ref=7820123456"
