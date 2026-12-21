@@ -36,7 +36,10 @@ CLIENT_BUTTON_START_ENTRY_GAME = "Играть"
 CLIENT_START_ENTRY_APP = "Откройте Glide, чтобы продолжить."
 CLIENT_BUTTON_START_ENTRY_APP = "Открыть"
 CLIENT_START_ENTRY_GIVEAWAY = (
-    "Разыгрываем сертификат на 400 BYN на коньки. Открой экран, подпишись на @glide.by и @justskate.by и напиши свой ник в Instagram."
+    "<b>Розыгрыш коньков: сертификат на 400 BYN</b>\n\n"
+    'Подпишись на <a href="https://instagram.com/glide.by">glide.by</a> и '
+    '<a href="https://instagram.com/justskate.by">justskate.by</a> в Instagram, '
+    "открой экран розыгрыша и укажи свой ник. Выполняй задания и собирай билеты до 22 января."
 )
 CLIENT_BUTTON_START_ENTRY_GIVEAWAY = "Участвовать"
 CLIENT_GIVEAWAY_STORY_OK = (

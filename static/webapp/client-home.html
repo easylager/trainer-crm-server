@@ -62,6 +62,8 @@
   <!-- TASK-094: не снимать переход по пустой странице. -->
   <link rel="expect" href="#hubShell" blocking="render" />
   <script defer src="/static/webapp/ga-press.js?v=202611231"></script>
+  <link rel="stylesheet" href="giveaway-miniapp-banner.css?v=202611231" />
+  <script defer src="giveaway-miniapp-banner.js?v=202611231"></script>
 </head>
 <body class="hub-body hh-body hub-body--loading ar-pilot ar-pilot--client-home" data-client-shell="tabs">
   <div class="hub-shell" id="hubShell">
@@ -91,6 +93,7 @@
     </header>
 
     <main class="hm">
+      <div id="giveawayMiniappBannerMount" class="gwm-mount--home" hidden></div>
       <div id="stateMessage" class="state-panel loading" style="display:none;" role="status"></div>
 
       <!-- Слот «сейчас»: одна карточка по приоритету (лист «Слот» в макете). -->

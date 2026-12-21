@@ -16,6 +16,7 @@ ADMIN_BOT_COMMANDS: list[BotCommand] = [
     BotCommand(command="support", description="Обращения в поддержку"),
     BotCommand(command="dicts", description="Города и арены"),
     BotCommand(command="hockey", description="Матчи «КТО КОГО»: итоги и счёт"),
+    BotCommand(command="giveaway", description="Розыгрыш коньков: участники и сторис"),
     BotCommand(command="giveaway_story", description="Засчитать сторис конкурса по Instagram"),
     BotCommand(command="giveaway_unstory", description="Снять зачёт сторис конкурса"),
     BotCommand(command="giveaway_export", description="Выгрузка участников и билетов конкурса"),

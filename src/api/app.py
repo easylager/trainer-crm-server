@@ -580,6 +580,15 @@ def webapp_giveaway_page():
     return _webapp_file_response(path)
 
 
+@app.get("/webapp/admin-giveaway")
+def webapp_admin_giveaway_page():
+    """Админ: участники розыгрыша коньков, сторис, бан и выгрузка."""
+    path = _WEBAPP_DIR / "admin-giveaway.html"
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="Web App not found")
+    return _webapp_file_response(path)
+
+
 @app.get("/webapp/giveaway.js")
 def webapp_giveaway_js(request: Request):
     path = _WEBAPP_DIR / "giveaway.js"
@@ -588,6 +597,30 @@ def webapp_giveaway_js(request: Request):
     return FileResponse(
         path,
         media_type="application/javascript",
+        headers=_webapp_versioned_asset_cache_headers(request),
+    )
+
+
+@app.get("/webapp/giveaway-miniapp-banner.js")
+def webapp_giveaway_miniapp_banner_js(request: Request):
+    path = _WEBAPP_DIR / "giveaway-miniapp-banner.js"
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="JS file not found")
+    return FileResponse(
+        path,
+        media_type="application/javascript",
+        headers=_webapp_versioned_asset_cache_headers(request),
+    )
+
+
+@app.get("/webapp/giveaway-miniapp-banner.css")
+def webapp_giveaway_miniapp_banner_css(request: Request):
+    path = _WEBAPP_DIR / "giveaway-miniapp-banner.css"
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="CSS file not found")
+    return FileResponse(
+        path,
+        media_type="text/css",
         headers=_webapp_versioned_asset_cache_headers(request),
     )
 

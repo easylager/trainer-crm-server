@@ -1,0 +1,227 @@
+"""Админка розыгрыша коньков: API и баннер Mini App."""
+
+from __future__ import annotations
+
+import time
+import uuid
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
+
+import pytest
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy import text
+
+from src.api.app import app
+from src.application.giveaway_miniapp_banner import miniapp_giveaway_banner_state
+from tests.api.test_city_picks_api import patch_admin_principal
+from tests.shared.test_telegram_webapp import _build_signed_init_data
+
+URL = "/api/webapp/admin/giveaway"
+TOKEN = "123456:ADMIN-TEST"
+MINSK = timezone(timedelta(hours=3))
+
+
+def _tid() -> int:
+    return 7_840_000_000 + (uuid.uuid4().int % 1_000_000_000)
+
+
+def _nick(prefix: str) -> str:
+    return f"{prefix}.{uuid.uuid4().hex[:8]}"
+
+
+async def _entry(
+    db_session,
+    *,
+    nick: str,
+    name: str = "Админ",
+    username: str | None = None,
+    story=False,
+    banned=False,
+    referred_by=None,
+) -> tuple[int, int]:
+    tid = _tid()
+    await db_session.execute(
+        text(
+            "INSERT INTO client_sessions (telegram_id, state) VALUES (:tid, 'idle') ON CONFLICT (telegram_id) DO NOTHING"
+        ),
+        {"tid": tid},
+    )
+    cid = int(
+        (
+            await db_session.execute(
+                text(
+                    "INSERT INTO clients (first_name, telegram_id, telegram_username, is_sandbox)"
+                    " VALUES (:n, :tid, :u, false) RETURNING id"
+                ),
+                {"n": name, "tid": tid, "u": username},
+            )
+        ).scalar_one()
+    )
+    eid = int(
+        (
+            await db_session.execute(
+                text(
+                    """
+                    INSERT INTO glide_giveaway_entries
+                      (client_id, telegram_id, instagram_nick, story_confirmed_at, disqualified_at, referred_by_telegram_id)
+                    VALUES (:cid, :tid, :nick, :story, :banned, :ref)
+                    RETURNING id
+                    """
+                ),
+                {
+                    "cid": cid,
+                    "tid": tid,
+                    "nick": nick,
+                    "story": datetime.now(timezone.utc) if story else None,
+                    "banned": datetime.now(timezone.utc) if banned else None,
+                    "ref": referred_by,
+                },
+            )
+        ).scalar_one()
+    )
+    await db_session.commit()
+    return eid, tid
+
+
+@pytest.fixture
+def window(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("GIVEAWAY_STARTS_AT", "2026-12-20T00:00:00+03:00")
+    monkeypatch.setenv("GIVEAWAY_ENDS_AT", "2099-01-22T23:59:59+03:00")
+    monkeypatch.delenv("GIVEAWAY_BANNER_ENABLED", raising=False)
+
+
+@pytest.fixture
+def no_notify(monkeypatch: pytest.MonkeyPatch) -> list[dict]:
+    sent: list[dict] = []
+
+    async def _fake(**kw):
+        sent.append(kw)
+
+    monkeypatch.setattr("src.application.trainer_relay_delivery.send_client_plain_notification", _fake)
+    return sent
+
+
+@pytest.mark.asyncio
+async def test_admin_giveaway_requires_admin(monkeypatch) -> None:
+    monkeypatch.setattr(
+        "src.api.miniapp_auth.deps.Settings",
+        lambda: SimpleNamespace(telegram_bot_token_admin=TOKEN, admin_telegram_ids=[1]),
+    )
+    raw = _build_signed_init_data(TOKEN, user_id=999_001, auth_date=int(time.time()))
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        anon = await client.get(URL)
+        listing = await client.get(URL, headers={"X-Telegram-Init-Data": raw})
+        story = await client.post(f"{URL}/1/story", headers={"X-Telegram-Init-Data": raw})
+        csv = await client.get(f"{URL}/export.csv", headers={"X-Telegram-Init-Data": raw})
+    assert anon.status_code in (401, 403)
+    assert listing.status_code == 403
+    assert story.status_code == 403
+    assert csv.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_admin_giveaway_list_search_and_filters(app_use_test_db, db_session, window) -> None:
+    tag = uuid.uuid4().hex[:6]
+    plain, _ = await _entry(db_session, nick=f"aa{tag}.plain", username=f"user{tag}")
+    story, _ = await _entry(db_session, nick=f"bb{tag}.story", story=True)
+    banned, _ = await _entry(db_session, nick=f"cc{tag}.banned", banned=True)
+    with patch_admin_principal(user_id=4242):
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            found = (await client.get(URL, params={"q": tag})).json()
+            no_story = (await client.get(URL, params={"q": tag, "status": "no_story"})).json()
+            with_story = (await client.get(URL, params={"q": tag, "status": "story"})).json()
+            banned_list = (await client.get(URL, params={"q": tag, "status": "banned"})).json()
+            by_username = (await client.get(URL, params={"q": "@user" + tag})).json()
+            bad = await client.get(URL, params={"status": "weird"})
+            page = await client.get("/webapp/admin-giveaway")
+    ids = {i["id"] for i in found["items"]}
+    assert ids == {plain, story, banned}
+    assert [i["id"] for i in no_story["items"]] == [plain]
+    assert [i["id"] for i in with_story["items"]] == [story]
+    assert [i["id"] for i in banned_list["items"]] == [banned]
+    assert [i["id"] for i in by_username["items"]] == [plain]
+    item = next(i for i in found["items"] if i["id"] == plain)
+    assert item["instagram_url"] == f"https://instagram.com/aa{tag}.plain"
+    assert item["telegram_username"] == "user" + tag
+    assert item["tasks"]["join"] == 1
+    assert item["chances"] == 1
+    assert {"participants", "tickets", "stories", "invited", "banned"} <= set(found["summary"])
+    assert bad.status_code == 400
+    assert page.status_code == 200 and "giveawayMiniapp" not in page.text
+
+
+@pytest.mark.asyncio
+async def test_admin_giveaway_story_toggle_and_ban(app_use_test_db, db_session, window, no_notify) -> None:
+    eid, tid = await _entry(db_session, nick=_nick("tap"))
+    with patch_admin_principal(user_id=4242):
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            on = await client.post(f"{URL}/{eid}/story")
+            again = await client.post(f"{URL}/{eid}/story")
+            off = await client.post(f"{URL}/{eid}/unstory")
+            ban = await client.post(f"{URL}/{eid}/ban")
+            unban = await client.post(f"{URL}/{eid}/unban")
+            missing = await client.post(f"{URL}/999999999/ban")
+    assert on.status_code == 200, on.text
+    assert on.json()["item"]["story"] is True
+    assert on.json()["item"]["chances"] == 2
+    assert on.json()["notified"] is True
+    assert again.json()["already"] is True
+    assert len(no_notify) == 1
+    assert no_notify[0]["telegram_chat_id"] == tid
+    assert off.json()["item"]["story"] is False
+    assert ban.json()["item"]["banned"] is True
+    assert unban.json()["item"]["banned"] is False
+    assert missing.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_admin_giveaway_csv(app_use_test_db, db_session, window) -> None:
+    nick = _nick("csv")
+    await _entry(db_session, nick=nick)
+    with patch_admin_principal(user_id=4242):
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            resp = await client.get(f"{URL}/export.csv")
+    assert resp.status_code == 200
+    assert "text/csv" in resp.headers["content-type"]
+    assert "glide-giveaway.csv" in resp.headers["content-disposition"]
+    assert "telegram_id,instagram" in resp.text
+    assert nick in resp.text
+
+
+@pytest.mark.asyncio
+async def test_miniapp_banner_endpoint_and_mounts(window) -> None:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        banner = await client.get("/api/webapp/client/giveaway/banner")
+        home = await client.get("/webapp/client-home")
+        ice = await client.get("/webapp/ice")
+        js = await client.get("/static/webapp/giveaway-miniapp-banner.js")
+    assert banner.status_code == 200
+    assert banner.json()["visible"] is True
+    for page in (home, ice):
+        assert page.status_code == 200
+        assert page.text.count('id="giveawayMiniappBannerMount"') == 1
+        assert 'id="giveawayMiniappBannerMount"' in page.text
+        assert "giveaway-miniapp-banner.js" in page.text
+    assert 'class="gwm-mount--home" hidden' in home.text
+    assert 'class="gwm-mount--ice" hidden' in ice.text
+    assert js.status_code == 200
+
+
+def test_miniapp_banner_state_respects_flag_and_window() -> None:
+    base = {
+        "giveaway_banner_enabled": True,
+        "giveaway_starts_at": "2026-12-20T00:00:00+03:00",
+        "giveaway_ends_at": "2027-01-22T23:59:59+03:00",
+    }
+    during = datetime(2026, 12, 25, 12, 0, tzinfo=MINSK)
+    last_day = datetime(2027, 1, 22, 20, 0, tzinfo=MINSK)
+    after = datetime(2027, 1, 23, 0, 0, tzinfo=MINSK)
+    before = datetime(2026, 12, 19, 12, 0, tzinfo=MINSK)
+    from src.shared.config import Settings
+
+    assert miniapp_giveaway_banner_state(now=during, settings=Settings(**base))["visible"] is True
+    assert miniapp_giveaway_banner_state(now=last_day, settings=Settings(**base))["visible"] is True
+    assert miniapp_giveaway_banner_state(now=after, settings=Settings(**base))["visible"] is False
+    assert miniapp_giveaway_banner_state(now=before, settings=Settings(**base))["visible"] is False
+    off = Settings(**{**base, "giveaway_banner_enabled": False})
+    assert miniapp_giveaway_banner_state(now=during, settings=off)["visible"] is False

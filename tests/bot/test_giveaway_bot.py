@@ -21,7 +21,12 @@ def test_start_giveaway_opens_contest_screen() -> None:
     assert reply["text"] == msg.CLIENT_START_ENTRY_GIVEAWAY
     assert reply["button_text"] == msg.CLIENT_BUTTON_START_ENTRY_GIVEAWAY
     assert "—" not in reply["text"]
-    assert "Разыгрываем сертификат на 400 BYN на коньки." in reply["text"]
+    assert "Розыгрыш коньков: сертификат на 400 BYN" in reply["text"]
+    assert '<a href="https://instagram.com/glide.by">glide.by</a>' in reply["text"]
+    assert '<a href="https://instagram.com/justskate.by">justskate.by</a>' in reply["text"]
+    assert "@glide" not in reply["text"] and "@justskate" not in reply["text"]
+    assert "22 января" in reply["text"] and "21 января" not in reply["text"]
+    assert reply["photo"] == "giveaway"
 
 
 def test_start_giveaway_ref_opens_contest_with_ref() -> None:
@@ -85,3 +90,97 @@ async def test_admin_ban_requires_admin(monkeypatch: pytest.MonkeyPatch) -> None
     await admin_handlers.cmd_giveaway_ban(message)
     message.answer.assert_awaited()
     assert message.answer.await_args.args[0] == msg.ADMIN_NO_ACCESS
+
+
+def _start_message(payload: str) -> MagicMock:
+    message = MagicMock()
+    message.text = f"/start {payload}"
+    message.from_user = MagicMock(id=7_500_000_123, username="giveaway_user")
+    message.answer = AsyncMock()
+    message.answer_photo = AsyncMock()
+    return message
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("payload", ["giveaway", "giveaway_ref_7820123456"])
+async def test_cmd_start_giveaway_sends_poster(monkeypatch: pytest.MonkeyPatch, payload: str) -> None:
+    from src.bot.handlers import client_handlers
+
+    monkeypatch.setattr(client_handlers, "Settings", lambda: SimpleNamespace(webapp_base_url=BASE))
+    message = _start_message(payload)
+    await client_handlers.cmd_start(message)
+    message.answer_photo.assert_awaited_once()
+    message.answer.assert_not_awaited()
+    kwargs = message.answer_photo.await_args.kwargs
+    assert kwargs["caption"] == msg.CLIENT_START_ENTRY_GIVEAWAY
+    assert kwargs["parse_mode"] == "HTML"
+    assert str(kwargs["photo"].path).endswith("static/webapp/giveaway-banner.jpg")
+    button = kwargs["reply_markup"].inline_keyboard[0][0]
+    assert button.text == msg.CLIENT_BUTTON_START_ENTRY_GIVEAWAY
+    assert "/webapp/giveaway" in button.web_app.url
+
+
+@pytest.mark.asyncio
+async def test_cmd_start_giveaway_falls_back_to_text_when_photo_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+    from src.bot.handlers import client_handlers
+
+    monkeypatch.setattr(client_handlers, "Settings", lambda: SimpleNamespace(webapp_base_url=BASE))
+    message = _start_message("giveaway")
+    message.answer_photo = AsyncMock(side_effect=RuntimeError("upload failed"))
+    await client_handlers.cmd_start(message)
+    message.answer.assert_awaited_once()
+    assert message.answer.await_args.args[0] == msg.CLIENT_START_ENTRY_GIVEAWAY
+    assert message.answer.await_args.kwargs["disable_web_page_preview"] is True
+    assert message.answer.await_args.kwargs["parse_mode"] == "HTML"
+
+
+@pytest.mark.asyncio
+async def test_cmd_start_giveaway_falls_back_to_text_without_poster(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    from src.bot.handlers import client_handlers
+
+    monkeypatch.setattr(client_handlers, "Settings", lambda: SimpleNamespace(webapp_base_url=BASE))
+    monkeypatch.setattr(client_handlers, "_GIVEAWAY_POSTER_PATH", tmp_path / "missing.jpg")
+    message = _start_message("giveaway")
+    await client_handlers.cmd_start(message)
+    message.answer_photo.assert_not_awaited()
+    message.answer.assert_awaited_once()
+    assert message.answer.await_args.args[0] == msg.CLIENT_START_ENTRY_GIVEAWAY
+
+
+@pytest.mark.asyncio
+async def test_cmd_start_other_entry_has_no_poster(monkeypatch: pytest.MonkeyPatch) -> None:
+    from src.bot.handlers import client_handlers
+
+    monkeypatch.setattr(client_handlers, "Settings", lambda: SimpleNamespace(webapp_base_url=BASE))
+    message = _start_message("unknown_thing")
+    await client_handlers.cmd_start(message)
+    message.answer_photo.assert_not_awaited()
+    message.answer.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_admin_giveaway_command_opens_admin_page(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(admin_handlers, "_is_admin", lambda _uid: True)
+    monkeypatch.setattr(admin_handlers, "Settings", lambda: SimpleNamespace(webapp_base_url=BASE + "/"))
+    message = MagicMock()
+    message.from_user = SimpleNamespace(id=42)
+    message.answer = AsyncMock()
+    await admin_handlers.cmd_giveaway(message)
+    button = message.answer.await_args.kwargs["reply_markup"].inline_keyboard[0][0]
+    assert button.web_app.url == f"{BASE}/webapp/admin-giveaway"
+
+
+@pytest.mark.asyncio
+async def test_admin_giveaway_command_requires_admin(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(admin_handlers, "_is_admin", lambda _uid: False)
+    message = MagicMock()
+    message.from_user = SimpleNamespace(id=1)
+    message.answer = AsyncMock()
+    await admin_handlers.cmd_giveaway(message)
+    assert message.answer.await_args.args[0] == msg.ADMIN_NO_ACCESS
+
+
+def test_admin_menu_lists_giveaway_page() -> None:
+    from src.bot.admin_bot_commands import ADMIN_BOT_COMMANDS
+
+    assert "giveaway" in [c.command for c in ADMIN_BOT_COMMANDS]

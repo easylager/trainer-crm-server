@@ -9,7 +9,7 @@ from src.shared.config import Settings
 
 MINSK = timezone(timedelta(hours=3))
 DURING = datetime(2026, 12, 25, 12, 0, tzinfo=MINSK)
-AFTER = datetime(2027, 1, 22, 0, 0, tzinfo=MINSK)
+AFTER = datetime(2027, 1, 23, 0, 0, tzinfo=MINSK)
 
 
 def _settings(**kw) -> Settings:
@@ -17,7 +17,7 @@ def _settings(**kw) -> Settings:
         "client_bot_username": "glide_client_bot",
         "giveaway_banner_enabled": True,
         "giveaway_starts_at": "2026-12-20T00:00:00+03:00",
-        "giveaway_ends_at": "2027-01-21T23:59:59+03:00",
+        "giveaway_ends_at": "2027-01-22T23:59:59+03:00",
     }
     base.update(kw)
     return Settings(**base)

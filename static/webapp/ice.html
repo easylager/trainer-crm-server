@@ -41,6 +41,8 @@
   <!-- TASK-094: не снимать переход по пустой странице. -->
   <link rel="expect" href="#iceRoot" blocking="render" />
   <script defer src="/static/webapp/ga-press.js?v=202611231"></script>
+  <link rel="stylesheet" href="giveaway-miniapp-banner.css?v=202611231" />
+  <script defer src="giveaway-miniapp-banner.js?v=202611231"></script>
 </head>
 <body class="ar-pilot ar-pilot--ice ice-hub ice-booting" data-client-shell="tabs">
   <script>
@@ -55,6 +57,7 @@
     </div>
   </div>
 
+  <div id="giveawayMiniappBannerMount" class="gwm-mount--ice" hidden></div>
   <div id="iceRoot" class="ice-tab">
     <div class="ice-sec ice-sec--hero">
       <!-- Поле ищет по названию. Подпись меняет setSearchPlaceholder вместе с намерением. -->

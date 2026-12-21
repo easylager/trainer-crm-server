@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -71,3 +71,12 @@ async def post_client_giveaway_instagram(
         )
     except GiveawayError as exc:
         raise _http(exc) from exc
+
+
+@router.get("/client/giveaway/banner")
+async def get_client_giveaway_banner(response: Response):
+    """Показывать ли баннер розыгрыша на главной и катках Mini App. Без авторизации и без БД."""
+    from src.application.giveaway_miniapp_banner import miniapp_giveaway_banner_state
+
+    response.headers["Cache-Control"] = "no-store"
+    return miniapp_giveaway_banner_state()
