@@ -21,9 +21,9 @@ from src.application.giveaway import (
 
 MINSK = timezone(timedelta(hours=3))
 START = datetime(2026, 12, 20, 0, 0, tzinfo=MINSK)
-END = datetime(2027, 1, 21, 23, 59, 59, tzinfo=MINSK)
+END = datetime(2027, 1, 22, 23, 59, 59, tzinfo=MINSK)
 DURING = datetime(2026, 12, 25, 12, 0, tzinfo=MINSK)
-AFTER = datetime(2027, 1, 22, 0, 0, tzinfo=MINSK)
+AFTER = datetime(2027, 1, 23, 0, 0, tzinfo=MINSK)
 
 
 def _tid() -> int:

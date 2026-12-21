@@ -591,6 +591,8 @@ async def confirm_story(
     entry = await _entry_by_nick(session, nick)
     if entry is None:
         raise GiveawayError(_NOT_FOUND, status=404)
+    if entry.get("disqualified_at") is not None:
+        raise GiveawayError("Участник в бане: сначала разбаньте, чтобы засчитать сторис", status=409)
     entry = await _credit_kk_if_needed(session, entry, now=current)
     already = entry.get("story_confirmed_at") is not None
     if not already:
@@ -842,3 +844,202 @@ async def restore_entry(
         "instagram": entry["instagram_nick"],
         "already": already,
     }
+
+
+ADMIN_FILTERS = ("all", "no_story", "story", "banned")
+_ADMIN_LIST_LIMIT = 1000
+
+
+def _iso(value: Any) -> str | None:
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        if value.tzinfo is None:
+            value = value.replace(tzinfo=timezone.utc)
+        return value.isoformat()
+    return str(value)
+
+
+def _admin_item(row: dict[str, Any]) -> dict[str, Any]:
+    rink = bool(row["rink_subscribed"])
+    going = bool(row["going_done"])
+    kk = row["kk_credited_at"] is not None
+    story = row["story_confirmed_at"] is not None
+    referrals = int(row["referrals"] or 0)
+    chances = chances_for(
+        registered=True,
+        rink_subscribed=rink,
+        going_done=going,
+        kk=kk,
+        story=story,
+        referrals=referrals,
+    )
+    name = " ".join(
+        part.strip()
+        for part in (row.get("first_name") or "", row.get("last_name") or "")
+        if part and part.strip()
+    )
+    return {
+        "id": int(row["id"]),
+        "telegram_id": int(row["telegram_id"]),
+        "instagram": row["instagram_nick"],
+        "instagram_url": f"https://instagram.com/{row['instagram_nick']}",
+        "name": name or None,
+        "telegram_username": (row.get("telegram_username") or "").lstrip("@") or None,
+        "registered_at": _iso(row["registered_at"]),
+        "story_confirmed_at": _iso(row["story_confirmed_at"]),
+        "disqualified_at": _iso(row["disqualified_at"]),
+        "story": story,
+        "banned": row["disqualified_at"] is not None,
+        "chances": chances,
+        "tasks": {
+            "join": JOIN_CHANCES,
+            "rink_sub": RINK_SUB_CHANCES if rink else 0,
+            "going": GOING_CHANCES if going else 0,
+            "kk": KK_CHANCES if kk else 0,
+            "story": STORY_CHANCES if story else 0,
+            "referrals": referrals,
+        },
+        "referred_by_nick": row.get("referred_by_nick") or None,
+    }
+
+
+_ADMIN_SELECT = """
+    SELECT e.id, e.client_id, e.telegram_id, e.instagram_nick, e.registered_at,
+           e.kk_credited_at, e.story_confirmed_at, e.disqualified_at,
+           c.first_name, c.last_name, c.telegram_username,
+           inv.instagram_nick AS referred_by_nick,
+           EXISTS (
+             SELECT 1 FROM client_ice_watches w
+             WHERE w.telegram_id = e.telegram_id
+               AND w.active = true
+               AND w.created_at <= :ends
+           ) AS rink_subscribed,
+           EXISTS (
+             SELECT 1 FROM ice_session_goings g
+             WHERE g.created_at <= :ends
+               AND (
+                 g.client_id = e.client_id
+                 OR g.client_id IN (
+                   SELECT l.profile_client_id
+                   FROM client_profile_links l
+                   WHERE l.account_telegram_id = e.telegram_id
+                 )
+               )
+           ) AS going_done,
+           (
+             SELECT COUNT(*) FROM glide_giveaway_entries r
+             WHERE r.referred_by_telegram_id = e.telegram_id
+               AND r.disqualified_at IS NULL
+           ) AS referrals
+    FROM glide_giveaway_entries e
+    LEFT JOIN clients c ON c.id = e.client_id
+    LEFT JOIN glide_giveaway_entries inv ON inv.telegram_id = e.referred_by_telegram_id
+"""
+
+
+async def admin_summary(session: AsyncSession, *, now: datetime | None = None) -> dict[str, Any]:
+    current = _aware(now)
+    await _credit_kk_batch(session, now=current)
+    report = await export_tickets(session, now=current)
+    row = (
+        await session.execute(
+            text(
+                """
+                SELECT COUNT(*) AS total,
+                       COUNT(*) FILTER (WHERE disqualified_at IS NOT NULL) AS banned,
+                       COUNT(*) FILTER (WHERE disqualified_at IS NULL AND story_confirmed_at IS NOT NULL) AS stories,
+                       COUNT(*) FILTER (WHERE disqualified_at IS NULL AND referred_by_telegram_id IS NOT NULL) AS invited
+                FROM glide_giveaway_entries
+                """
+            )
+        )
+    ).mappings().one()
+    starts, ends = contest_window()
+    return {
+        "entries_total": int(row["total"] or 0),
+        "participants": int(report["participant_count"]),
+        "tickets": int(report["ticket_count"]),
+        "stories": int(row["stories"] or 0),
+        "invited": int(row["invited"] or 0),
+        "banned": int(row["banned"] or 0),
+        "phase": contest_phase(current),
+        "starts_at": starts.isoformat(),
+        "ends_at": ends.isoformat(),
+    }
+
+
+async def admin_list_entries(
+    session: AsyncSession,
+    *,
+    query: str | None = None,
+    status: str = "all",
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Участники для админки: поиск и фильтр, плюс сводка."""
+    current = _aware(now)
+    if status not in ADMIN_FILTERS:
+        raise GiveawayError("Неизвестный фильтр", status=400)
+    await _credit_kk_batch(session, now=current)
+    _, ends = contest_window()
+    where: list[str] = []
+    params: dict[str, Any] = {"ends": ends, "limit": _ADMIN_LIST_LIMIT}
+    if status == "no_story":
+        where.append("e.disqualified_at IS NULL AND e.story_confirmed_at IS NULL")
+    elif status == "story":
+        where.append("e.disqualified_at IS NULL AND e.story_confirmed_at IS NOT NULL")
+    elif status == "banned":
+        where.append("e.disqualified_at IS NOT NULL")
+    q = (query or "").strip().lstrip("@").lower()
+    if q:
+        q = q.replace("https://", "").replace("http://", "")
+        if "instagram.com/" in q:
+            q = q.split("instagram.com/", 1)[1]
+        q = q.split("?", 1)[0].strip("/")
+        escaped = q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        params["like"] = f"%{escaped}%"
+        clause = (
+            "LOWER(e.instagram_nick) LIKE :like ESCAPE '\\'"
+            " OR LOWER(COALESCE(c.telegram_username, '')) LIKE :like ESCAPE '\\'"
+            " OR LOWER(COALESCE(c.first_name, '') || ' ' || COALESCE(c.last_name, '')) LIKE :like ESCAPE '\\'"
+        )
+        if q.isdigit():
+            params["tid"] = int(q) if len(q) < 19 else -1
+            clause += " OR e.telegram_id = :tid"
+        where.append("(" + clause + ")")
+    sql = _ADMIN_SELECT
+    if where:
+        sql += " WHERE " + " AND ".join(where)
+    sql += " ORDER BY e.registered_at DESC, e.id DESC LIMIT :limit"
+    rows = (await session.execute(text(sql), params)).mappings().all()
+    return {
+        "items": [_admin_item(dict(r)) for r in rows],
+        "filter": status,
+        "query": query or "",
+        "summary": await admin_summary(session, now=current),
+    }
+
+
+async def admin_entry(session: AsyncSession, entry_id: int) -> dict[str, Any]:
+    _, ends = contest_window()
+    row = (
+        await session.execute(
+            text(_ADMIN_SELECT + " WHERE e.id = :id"),
+            {"ends": ends, "id": int(entry_id)},
+        )
+    ).mappings().first()
+    if row is None:
+        raise GiveawayError(_NOT_FOUND, status=404)
+    return _admin_item(dict(row))
+
+
+async def admin_entry_instagram(session: AsyncSession, entry_id: int) -> str:
+    nick = (
+        await session.execute(
+            text("SELECT instagram_nick FROM glide_giveaway_entries WHERE id = :id"),
+            {"id": int(entry_id)},
+        )
+    ).scalar_one_or_none()
+    if nick is None:
+        raise GiveawayError(_NOT_FOUND, status=404)
+    return str(nick)

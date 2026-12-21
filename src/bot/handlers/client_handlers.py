@@ -4,6 +4,7 @@ Client bot handlers: /start and catalog. Public entry; no auth.
 import asyncio
 import html
 import logging
+from pathlib import Path
 import re
 import uuid
 from collections import defaultdict
@@ -17,6 +18,7 @@ from aiogram.exceptions import TelegramAPIError
 from aiogram.filters import Command, CommandStart
 from aiogram.types import (
     BufferedInputFile,
+    FSInputFile,
     CallbackQuery,
     InlineKeyboardButton,
     InlineKeyboardMarkup,
@@ -1477,15 +1479,19 @@ async def cmd_start(message: Message) -> None:
     # забрала ни одна ветка выше, открывает тот же экран Mini App кнопкой. Строго последняя ветка.
     entry = start_entry_reply(payload, webapp_base_url=Settings().webapp_base_url)
     if entry is not None:
+        markup = InlineKeyboardMarkup(
+            inline_keyboard=[
+                [InlineKeyboardButton(text=entry["button_text"], web_app=WebAppInfo(url=entry["url"]))]
+            ]
+        )
         try:
+            if entry.get("photo") == "giveaway" and await _answer_giveaway_poster(message, entry["text"], markup):
+                return
             await message.answer(
                 entry["text"],
                 parse_mode=ParseMode.HTML,
-                reply_markup=InlineKeyboardMarkup(
-                    inline_keyboard=[
-                        [InlineKeyboardButton(text=entry["button_text"], web_app=WebAppInfo(url=entry["url"]))]
-                    ]
-                ),
+                disable_web_page_preview=entry.get("photo") == "giveaway",
+                reply_markup=markup,
             )
         except TelegramAPIError:
             # Бот заблокирован или чат недоступен: ответить некому, вход не роняем.
@@ -1493,6 +1499,64 @@ async def cmd_start(message: Message) -> None:
         return
     await message.answer(msg.CLIENT_START_WELCOME)
 
+
+
+_GIVEAWAY_POSTER_PATH = Path(__file__).resolve().parents[3] / "static" / "webapp" / "giveaway-banner.jpg"
+
+
+async def _answer_giveaway_poster(message: Message, caption: str, markup: InlineKeyboardMarkup) -> bool:
+    """Постер розыгрыша с подписью. False — файла нет или фото не ушло, тогда отвечаем текстом."""
+    if not _GIVEAWAY_POSTER_PATH.is_file():
+        return False
+    try:
+        await message.answer_photo(
+            photo=FSInputFile(_GIVEAWAY_POSTER_PATH),
+            caption=caption,
+            parse_mode=ParseMode.HTML,
+            reply_markup=markup,
+        )
+    except Exception:
+        logger.warning("giveaway poster send failed, falling back to text", exc_info=True)
+        return False
+    return True
+
+
+@router.message(Command("giveaway"))
+async def cmd_giveaway(message: Message) -> None:
+    """/giveaway в клиентском боте: та же карточка розыгрыша, что и /start giveaway."""
+    settings = Settings()
+    from src.application.giveaway import contest_phase
+
+    # Фаза конкурса, а не видимость баннера: выключенный баннер не закрывает розыгрыш.
+    base = (settings.webapp_base_url or "").strip().rstrip("/")
+    try:
+        phase = contest_phase(datetime.now(timezone.utc), settings)
+    except Exception:
+        phase = "ended"
+    if phase == "upcoming":
+        await message.answer(msg.CLIENT_GIVEAWAY_UPCOMING)
+        return
+    if phase != "open" or not base.lower().startswith("https://"):
+        await message.answer(msg.CLIENT_GIVEAWAY_CLOSED)
+        return
+    markup = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text=msg.CLIENT_BUTTON_START_ENTRY_GIVEAWAY,
+                    web_app=WebAppInfo(url=f"{base}/webapp/giveaway"),
+                )
+            ]
+        ]
+    )
+    if await _answer_giveaway_poster(message, msg.CLIENT_START_ENTRY_GIVEAWAY, markup):
+        return
+    await message.answer(
+        msg.CLIENT_START_ENTRY_GIVEAWAY,
+        parse_mode=ParseMode.HTML,
+        disable_web_page_preview=True,
+        reply_markup=markup,
+    )
 
 async def _send_client_home_webapp_offer(message: Message) -> None:
     """Открыть клиентский хаб в Mini App или сообщить, что нужен HTTPS (как /home)."""

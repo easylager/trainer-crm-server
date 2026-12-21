@@ -1,0 +1,82 @@
+/* Баннер «Розыгрыш коньков» в Mini App. Все правила только про #giveawayMiniappBannerMount и .gwm-*. */
+#giveawayMiniappBannerMount[hidden] { display: none !important; }
+#giveawayMiniappBannerMount {
+  display: block;
+  box-sizing: border-box;
+  width: auto;
+  max-width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+}
+/* Главная: баннер стоит сразу под слотом «сейчас» (#hubNow). Отступы между блоками даёт gap 28px у main.hm. */
+#giveawayMiniappBannerMount.gwm-mount--home { margin: 0; }
+#giveawayMiniappBannerMount .gwm-in {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 56px;
+  padding: 6px 8px;
+  box-sizing: border-box;
+  background: #fff;
+  border: 1px solid rgba(17, 17, 17, .08);
+  border-radius: 16px;
+  box-shadow: 0 1px 2px rgba(17, 17, 17, .04), 0 6px 16px rgba(17, 17, 17, .05);
+  font-family: "Golos Text", var(--g-font, system-ui), sans-serif;
+}
+#giveawayMiniappBannerMount .gwm-link {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #111;
+  text-decoration: none;
+  border-radius: 12px;
+}
+#giveawayMiniappBannerMount .gwm-thumb {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  object-fit: cover;
+  object-position: center;
+  background: #fff;
+  border: 1px solid rgba(17, 17, 17, .06);
+  box-sizing: border-box;
+}
+#giveawayMiniappBannerMount .gwm-txt {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  line-height: 1.15;
+}
+#giveawayMiniappBannerMount .gwm-title {
+  font-weight: 700;
+  font-size: 14px;
+  color: #111;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#giveawayMiniappBannerMount .gwm-sub {
+  font-weight: 600;
+  font-size: 11px;
+  letter-spacing: 0; /* long joined subtitle fits one line at 360px */
+  color: #0B6E70;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#giveawayMiniappBannerMount .gwm-arrow {
+  flex: none;
+  color: #9aa5a6;
+  font-size: 22px;
+  line-height: 1;
+  padding: 0 4px;
+}
+@media (max-width: 340px) {
+  #giveawayMiniappBannerMount .gwm-thumb { width: 36px; height: 36px; }
+}

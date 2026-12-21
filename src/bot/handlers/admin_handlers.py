@@ -3398,6 +3398,26 @@ async def cmd_referral_adjust(message: Message) -> None:
     )
 
 
+@router.message(Command("giveaway"))
+async def cmd_giveaway(message: Message) -> None:
+    """Админка розыгрыша коньков: участники, сторис, бан и выгрузка."""
+    if not _is_admin(message.from_user.id if message.from_user else 0):
+        await message.answer(msg.ADMIN_NO_ACCESS)
+        return
+    base = (Settings().webapp_base_url or "").rstrip("/")
+    if not base:
+        await message.answer("WEBAPP_BASE_URL не задан, админка розыгрыша недоступна.")
+        return
+    keyboard = InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text="Открыть розыгрыш", web_app=WebAppInfo(url=f"{base}/webapp/admin-giveaway"))
+    ]])
+    await message.answer(
+        "⛸ <b>Розыгрыш коньков</b>\nУчастники, билеты, зачёт сторис и бан.",
+        parse_mode=ParseMode.HTML,
+        reply_markup=keyboard,
+    )
+
+
 def _giveaway_nick_arg(message: Message) -> str | None:
     parts = (message.text or "").split(maxsplit=1)
     if len(parts) < 2 or not parts[1].strip():
