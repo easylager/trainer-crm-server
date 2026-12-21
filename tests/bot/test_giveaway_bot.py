@@ -184,3 +184,76 @@ def test_admin_menu_lists_giveaway_page() -> None:
     from src.bot.admin_bot_commands import ADMIN_BOT_COMMANDS
 
     assert "giveaway" in [c.command for c in ADMIN_BOT_COMMANDS]
+
+
+def _giveaway_settings(**over) -> SimpleNamespace:
+    base = {
+        "webapp_base_url": BASE + "/",
+        "giveaway_banner_enabled": True,
+        "giveaway_starts_at": "2026-12-20T00:00:00+03:00",
+        "giveaway_ends_at": "2027-01-22T23:59:59+03:00",
+    }
+    base.update(over)
+    return SimpleNamespace(**base)
+
+
+def _giveaway_command_message() -> MagicMock:
+    message = MagicMock()
+    message.text = "/giveaway"
+    message.from_user = MagicMock(id=7_500_000_123, username="giveaway_user")
+    message.answer = AsyncMock()
+    message.answer_photo = AsyncMock()
+    return message
+
+
+@pytest.mark.asyncio
+async def test_client_giveaway_command_sends_poster_while_active(monkeypatch: pytest.MonkeyPatch) -> None:
+    from src.bot.handlers import client_handlers
+
+    monkeypatch.setattr(client_handlers, "Settings", lambda: _giveaway_settings())
+    message = _giveaway_command_message()
+    await client_handlers.cmd_giveaway(message)
+    message.answer_photo.assert_awaited_once()
+    message.answer.assert_not_awaited()
+    kwargs = message.answer_photo.await_args.kwargs
+    assert kwargs["caption"] == msg.CLIENT_START_ENTRY_GIVEAWAY
+    assert str(kwargs["photo"].path).endswith("static/webapp/giveaway-banner.jpg")
+    button = kwargs["reply_markup"].inline_keyboard[0][0]
+    assert button.text == msg.CLIENT_BUTTON_START_ENTRY_GIVEAWAY
+    assert button.web_app.url == f"{BASE}/webapp/giveaway"
+
+
+@pytest.mark.asyncio
+async def test_client_giveaway_command_falls_back_to_text_when_photo_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+    from src.bot.handlers import client_handlers
+
+    monkeypatch.setattr(client_handlers, "Settings", lambda: _giveaway_settings())
+    message = _giveaway_command_message()
+    message.answer_photo = AsyncMock(side_effect=RuntimeError("upload failed"))
+    await client_handlers.cmd_giveaway(message)
+    message.answer.assert_awaited_once()
+    assert message.answer.await_args.args[0] == msg.CLIENT_START_ENTRY_GIVEAWAY
+    assert message.answer.await_args.kwargs["disable_web_page_preview"] is True
+    button = message.answer.await_args.kwargs["reply_markup"].inline_keyboard[0][0]
+    assert button.web_app.url == f"{BASE}/webapp/giveaway"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "over",
+    [
+        {"giveaway_ends_at": "2026-12-20T12:00:00+03:00"},
+        {"giveaway_banner_enabled": False},
+        {"giveaway_starts_at": "2099-01-01T00:00:00+03:00", "giveaway_ends_at": "2099-02-01T00:00:00+03:00"},
+        {"webapp_base_url": "http://glide.test"},
+    ],
+)
+async def test_client_giveaway_command_closed_when_inactive(monkeypatch: pytest.MonkeyPatch, over: dict) -> None:
+    from src.bot.handlers import client_handlers
+
+    monkeypatch.setattr(client_handlers, "Settings", lambda: _giveaway_settings(**over))
+    message = _giveaway_command_message()
+    await client_handlers.cmd_giveaway(message)
+    message.answer_photo.assert_not_awaited()
+    message.answer.assert_awaited_once_with(msg.CLIENT_GIVEAWAY_CLOSED)
+    assert "—" not in msg.CLIENT_GIVEAWAY_CLOSED

@@ -1520,6 +1520,37 @@ async def _answer_giveaway_poster(message: Message, caption: str, markup: Inline
         return False
     return True
 
+
+@router.message(Command("giveaway"))
+async def cmd_giveaway(message: Message) -> None:
+    """/giveaway в клиентском боте: та же карточка розыгрыша, что и /start giveaway."""
+    settings = Settings()
+    from src.application.giveaway_miniapp_banner import miniapp_giveaway_banner_state
+
+    base = (settings.webapp_base_url or "").strip().rstrip("/")
+    active = bool(miniapp_giveaway_banner_state(settings=settings).get("visible"))
+    if not active or not base.lower().startswith("https://"):
+        await message.answer(msg.CLIENT_GIVEAWAY_CLOSED)
+        return
+    markup = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text=msg.CLIENT_BUTTON_START_ENTRY_GIVEAWAY,
+                    web_app=WebAppInfo(url=f"{base}/webapp/giveaway"),
+                )
+            ]
+        ]
+    )
+    if await _answer_giveaway_poster(message, msg.CLIENT_START_ENTRY_GIVEAWAY, markup):
+        return
+    await message.answer(
+        msg.CLIENT_START_ENTRY_GIVEAWAY,
+        parse_mode=ParseMode.HTML,
+        disable_web_page_preview=True,
+        reply_markup=markup,
+    )
+
 async def _send_client_home_webapp_offer(message: Message) -> None:
     """Открыть клиентский хаб в Mini App или сообщить, что нужен HTTPS (как /home)."""
     base, _ = mini_app_https_base(Settings())

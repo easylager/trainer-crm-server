@@ -2,14 +2,8 @@
    Грузится с defer после основного экрана. Любая ошибка: блок остаётся hidden. */
 (function () {
   'use strict';
-  var DISMISS_KEY = 'glide_giveaway_miniapp_banner_dismissed_v1';
   var mount = document.getElementById('giveawayMiniappBannerMount');
   if (!mount) return;
-
-  function dismissed() {
-    try { return localStorage.getItem(DISMISS_KEY) === '1'; } catch (e) { return false; }
-  }
-  if (dismissed()) return;
 
   function render(endsAt) {
     mount.innerHTML =
@@ -22,17 +16,7 @@
           '</span>' +
           '<span class="gwm-arrow" aria-hidden="true">›</span>' +
         '</a>' +
-        '<button type="button" class="gwm-x" aria-label="Скрыть розыгрыш">×</button>' +
       '</div>';
-    var x = mount.querySelector('.gwm-x');
-    if (x) {
-      x.addEventListener('click', function (ev) {
-        ev.preventDefault();
-        ev.stopPropagation();
-        mount.hidden = true;
-        try { localStorage.setItem(DISMISS_KEY, '1'); } catch (e) { /* без памяти скроется до перезагрузки */ }
-      });
-    }
     var end = Date.parse(endsAt || '');
     if (end && Date.now() > end) return;
     mount.hidden = false;
