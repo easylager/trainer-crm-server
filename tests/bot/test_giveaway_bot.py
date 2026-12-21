@@ -21,7 +21,7 @@ def test_start_giveaway_opens_contest_screen() -> None:
     assert reply["text"] == msg.CLIENT_START_ENTRY_GIVEAWAY
     assert reply["button_text"] == msg.CLIENT_BUTTON_START_ENTRY_GIVEAWAY
     assert "—" not in reply["text"]
-    assert "Разыгрываем сертификат JUSTSKATE.BY на коньки." in reply["text"]
+    assert "Разыгрываем сертификат на 400 BYN на коньки." in reply["text"]
 
 
 def test_start_giveaway_ref_opens_contest_with_ref() -> None:
