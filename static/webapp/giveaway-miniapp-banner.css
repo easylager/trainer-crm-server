@@ -9,11 +9,6 @@
   margin: 0;
   padding: 0;
 }
-#giveawayMiniappBannerMount.gwm-mount--ice {
-  max-width: 480px;
-  margin: 0 auto 12px;
-  padding: 0 16px;
-}
 #giveawayMiniappBannerMount.gwm-mount--home { margin: 0 0 -14px; }
 #giveawayMiniappBannerMount .gwm-in {
   display: flex;

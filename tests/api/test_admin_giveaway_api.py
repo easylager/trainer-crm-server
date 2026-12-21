@@ -197,13 +197,13 @@ async def test_miniapp_banner_endpoint_and_mounts(window) -> None:
         js = await client.get("/static/webapp/giveaway-miniapp-banner.js")
     assert banner.status_code == 200
     assert banner.json()["visible"] is True
-    for page in (home, ice):
-        assert page.status_code == 200
-        assert page.text.count('id="giveawayMiniappBannerMount"') == 1
-        assert 'id="giveawayMiniappBannerMount"' in page.text
-        assert "giveaway-miniapp-banner.js" in page.text
+    assert home.status_code == 200
+    assert home.text.count('id="giveawayMiniappBannerMount"') == 1
+    assert "giveaway-miniapp-banner.js" in home.text
     assert 'class="gwm-mount--home" hidden' in home.text
-    assert 'class="gwm-mount--ice" hidden' in ice.text
+    assert ice.status_code == 200
+    assert "giveawayMiniappBannerMount" not in ice.text
+    assert "giveaway-miniapp-banner" not in ice.text
     assert js.status_code == 200
 
 
