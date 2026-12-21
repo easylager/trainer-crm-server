@@ -184,6 +184,7 @@ def test_admin_menu_lists_giveaway_page() -> None:
     from src.bot.admin_bot_commands import ADMIN_BOT_COMMANDS
 
     assert "giveaway" in [c.command for c in ADMIN_BOT_COMMANDS]
+    assert ADMIN_BOT_COMMANDS[0].command == "giveaway"
 
 
 def _giveaway_settings(**over) -> SimpleNamespace:
@@ -243,8 +244,6 @@ async def test_client_giveaway_command_falls_back_to_text_when_photo_fails(monke
     "over",
     [
         {"giveaway_ends_at": "2026-12-20T12:00:00+03:00"},
-        {"giveaway_banner_enabled": False},
-        {"giveaway_starts_at": "2099-01-01T00:00:00+03:00", "giveaway_ends_at": "2099-02-01T00:00:00+03:00"},
         {"webapp_base_url": "http://glide.test"},
     ],
 )
@@ -257,3 +256,34 @@ async def test_client_giveaway_command_closed_when_inactive(monkeypatch: pytest.
     message.answer_photo.assert_not_awaited()
     message.answer.assert_awaited_once_with(msg.CLIENT_GIVEAWAY_CLOSED)
     assert "—" not in msg.CLIENT_GIVEAWAY_CLOSED
+
+
+@pytest.mark.asyncio
+async def test_client_giveaway_command_ignores_banner_flag(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Выключенный баннер Mini App не закрывает розыгрыш: /giveaway шлёт карточку, пока конкурс идёт."""
+    from src.bot.handlers import client_handlers
+
+    monkeypatch.setattr(client_handlers, "Settings", lambda: _giveaway_settings(giveaway_banner_enabled=False))
+    message = _giveaway_command_message()
+    await client_handlers.cmd_giveaway(message)
+    message.answer.assert_not_awaited()
+    message.answer_photo.assert_awaited_once()
+    assert message.answer_photo.await_args.kwargs["caption"] == msg.CLIENT_START_ENTRY_GIVEAWAY
+
+
+@pytest.mark.asyncio
+async def test_client_giveaway_command_upcoming_says_soon(monkeypatch: pytest.MonkeyPatch) -> None:
+    from src.bot.handlers import client_handlers
+
+    monkeypatch.setattr(
+        client_handlers,
+        "Settings",
+        lambda: _giveaway_settings(
+            giveaway_starts_at="2099-01-01T00:00:00+03:00", giveaway_ends_at="2099-02-01T00:00:00+03:00"
+        ),
+    )
+    message = _giveaway_command_message()
+    await client_handlers.cmd_giveaway(message)
+    message.answer_photo.assert_not_awaited()
+    message.answer.assert_awaited_once_with(msg.CLIENT_GIVEAWAY_UPCOMING)
+    assert "—" not in msg.CLIENT_GIVEAWAY_UPCOMING

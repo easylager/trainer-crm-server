@@ -1525,11 +1525,18 @@ async def _answer_giveaway_poster(message: Message, caption: str, markup: Inline
 async def cmd_giveaway(message: Message) -> None:
     """/giveaway в клиентском боте: та же карточка розыгрыша, что и /start giveaway."""
     settings = Settings()
-    from src.application.giveaway_miniapp_banner import miniapp_giveaway_banner_state
+    from src.application.giveaway import contest_phase
 
+    # Фаза конкурса, а не видимость баннера: выключенный баннер не закрывает розыгрыш.
     base = (settings.webapp_base_url or "").strip().rstrip("/")
-    active = bool(miniapp_giveaway_banner_state(settings=settings).get("visible"))
-    if not active or not base.lower().startswith("https://"):
+    try:
+        phase = contest_phase(datetime.now(timezone.utc), settings)
+    except Exception:
+        phase = "ended"
+    if phase == "upcoming":
+        await message.answer(msg.CLIENT_GIVEAWAY_UPCOMING)
+        return
+    if phase != "open" or not base.lower().startswith("https://"):
         await message.answer(msg.CLIENT_GIVEAWAY_CLOSED)
         return
     markup = InlineKeyboardMarkup(

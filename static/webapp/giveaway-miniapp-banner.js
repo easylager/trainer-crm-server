@@ -36,12 +36,19 @@
       '</div>';
     mount.querySelector('.gwm-sub').textContent = subtitle(data);
     var end = Date.parse(data.ends_at || '');
-    if (end && Date.now() > end) return;
+    if (end && Date.now() > end) { mount.hidden = true; return; }
     mount.hidden = false;
   }
 
+  var pending = null;
+  var seq = 0;
+
   function start() {
+    // Новый запрос отменяет предыдущий незавершённый: поздний старый ответ не перетрёт свежий статус.
+    if (pending) { try { pending.abort(); } catch (e) { /* уже завершён */ } }
+    var mine = ++seq;
     var ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+    pending = ctrl;
     var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 6000) : null;
     var headers = {};
     try {
@@ -58,13 +65,38 @@
       return r.json();
     }).then(function (data) {
       if (timer) clearTimeout(timer);
-      if (!data || data.visible !== true) return;
+      if (mine !== seq) return;
+      pending = null;
+      if (!data || data.visible !== true) {
+        mount.hidden = true;
+        return;
+      }
       render(data);
     }).catch(function () {
       if (timer) clearTimeout(timer);
+      if (mine === seq) pending = null;
     });
+  }
+
+  /* Главная корень: своей стрелки «назад» у неё нет. После возврата из bfcache нативная стрелка
+     Telegram могла остаться от экрана розыгрыша, поэтому прячем её, если экран её не просил. */
+  function dropLeftoverBack() {
+    try {
+      var Back = window.MiniAppBack;
+      if (Back && typeof Back.clear === 'function' && !(typeof Back.isSet === 'function' && Back.isSet())) Back.clear();
+    } catch (e) { /* без Telegram */ }
   }
 
   if (document.readyState === 'complete') start();
   else window.addEventListener('load', start, { once: true });
+
+  /* Возврат с экрана розыгрыша (bfcache) или из фона: статус участия и билеты могли измениться. */
+  window.addEventListener('pageshow', function (ev) {
+    if (!ev || !ev.persisted) return;
+    dropLeftoverBack();
+    start();
+  });
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden) start();
+  });
 })();

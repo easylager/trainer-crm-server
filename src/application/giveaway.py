@@ -591,6 +591,8 @@ async def confirm_story(
     entry = await _entry_by_nick(session, nick)
     if entry is None:
         raise GiveawayError(_NOT_FOUND, status=404)
+    if entry.get("disqualified_at") is not None:
+        raise GiveawayError("Участник в бане: сначала разбаньте, чтобы засчитать сторис", status=409)
     entry = await _credit_kk_if_needed(session, entry, now=current)
     already = entry.get("story_confirmed_at") is not None
     if not already:

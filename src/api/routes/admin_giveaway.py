@@ -37,12 +37,14 @@ def _http(exc: GiveawayError):
 
 @router.get(_PREFIX)
 async def get_admin_giveaway(
+    response: Response,
     q: str | None = Query(None, max_length=200),
     status: str = Query("all"),
     principal: MiniAppPrincipal = Depends(get_admin_miniapp_principal),
     session: AsyncSession = Depends(get_session),
 ):
     del principal
+    response.headers["Cache-Control"] = "no-store"
     try:
         return await admin_list_entries(session, query=q, status=status)
     except GiveawayError as exc:
@@ -60,7 +62,10 @@ async def get_admin_giveaway_csv(
     return Response(
         content=body.encode("utf-8"),
         media_type="text/csv; charset=utf-8",
-        headers={"Content-Disposition": 'attachment; filename="glide-giveaway.csv"'},
+        headers={
+            "Content-Disposition": 'attachment; filename="glide-giveaway.csv"',
+            "Cache-Control": "no-store",
+        },
     )
 
 

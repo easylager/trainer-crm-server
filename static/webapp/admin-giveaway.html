@@ -135,8 +135,8 @@
           '</div>' +
           '<div class="gw-actions">' +
             (it.story
-              ? '<button type="button" class="gw-btn" data-act="unstory"' + (busy ? ' disabled' : '') + '>Снять сторис</button>'
-              : '<button type="button" class="gw-btn primary" data-act="story"' + (busy ? ' disabled' : '') + '>Засчитать сторис</button>') +
+              ? '<button type="button" class="gw-btn" data-act="unstory"' + (busy || it.banned ? ' disabled' : '') + '>Снять сторис</button>'
+              : '<button type="button" class="gw-btn primary" data-act="story"' + (busy || it.banned ? ' disabled' : '') + '>Засчитать сторис</button>') +
             (it.banned
               ? '<button type="button" class="gw-btn" data-act="unban"' + (busy ? ' disabled' : '') + '>Разбан</button>'
               : '<button type="button" class="gw-btn danger" data-act="ban"' + (busy ? ' disabled' : '') + '>Бан</button>') +
@@ -172,12 +172,37 @@
         if (state.filter === 'no_story') return !it.banned && !it.story;
         return true;
       }
+      /* Подтверждение: в Telegram штатный диалог (window.confirm в WebView бывает молча заблокирован). */
+      function askConfirm(message, done) {
+        var tg = window.Telegram && window.Telegram.WebApp;
+        if (tg && typeof tg.showConfirm === 'function') {
+          try {
+            tg.showConfirm(message, function (ok) { done(ok === true); });
+            return;
+          } catch (e) { /* старый клиент: спросим обычным способом */ }
+        }
+        done(window.confirm(message) === true);
+      }
       function act(id, action) {
         if (state.busy[id]) return;
         if (action === 'ban') {
           var it = state.items.filter(function (x) { return x.id === id; })[0];
-          if (!window.confirm('Забанить @' + (it ? it.instagram : '') + '? Билеты участника не попадут в розыгрыш.')) return;
+          // Пока открыт диалог, кнопки карточки выключены: второй тап не откроет второй диалог.
+          state.busy[id] = true;
+          drawList();
+          askConfirm('Забанить @' + (it ? it.instagram : '') + '? Билеты участника не попадут в розыгрыш.', function (ok) {
+            if (!ok) {
+              state.busy[id] = false;
+              drawList();
+              return;
+            }
+            runAct(id, action);
+          });
+          return;
         }
+        runAct(id, action);
+      }
+      function runAct(id, action) {
         state.busy[id] = true;
         drawList();
         send('POST', '/admin/giveaway/' + id + '/' + action).then(function (r) { return r.json(); }).then(function (data) {

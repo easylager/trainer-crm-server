@@ -43,6 +43,7 @@ CLIENT_START_ENTRY_GIVEAWAY = (
 )
 CLIENT_BUTTON_START_ENTRY_GIVEAWAY = "Участвовать"
 CLIENT_GIVEAWAY_CLOSED = "Розыгрыш коньков уже завершён."
+CLIENT_GIVEAWAY_UPCOMING = "Розыгрыш коньков скоро начнётся."
 CLIENT_GIVEAWAY_STORY_OK = (
     "Сторис со льда засчитали: +1 билет в розыгрыше сертификата на коньки. Всего у тебя билетов: {chances}."
 )

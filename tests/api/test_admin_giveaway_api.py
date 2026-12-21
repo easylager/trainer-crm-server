@@ -175,6 +175,28 @@ async def test_admin_giveaway_story_toggle_and_ban(app_use_test_db, db_session, 
 
 
 @pytest.mark.asyncio
+async def test_admin_giveaway_story_rejected_for_banned(app_use_test_db, db_session, window, no_notify) -> None:
+    eid, _ = await _entry(db_session, nick=_nick("ban.story"), banned=True)
+    with_story, _ = await _entry(db_session, nick=_nick("ban.unstory"), banned=True, story=True)
+    with patch_admin_principal(user_id=4242):
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            story = await client.post(f"{URL}/{eid}/story")
+            again = await client.post(f"{URL}/{eid}/story")
+            unstory = await client.post(f"{URL}/{with_story}/unstory")
+            await client.post(f"{URL}/{eid}/unban")
+            after_unban = await client.post(f"{URL}/{eid}/story")
+            listing = await client.get(URL)
+    assert story.status_code == 409, story.text
+    assert "разбаньте" in story.json()["detail"]
+    assert again.status_code == 409
+    assert unstory.status_code == 200, unstory.text
+    assert after_unban.status_code == 200, after_unban.text
+    assert after_unban.json()["item"]["story"] is True
+    assert len(no_notify) == 1
+    assert listing.headers["cache-control"] == "no-store"
+
+
+@pytest.mark.asyncio
 async def test_admin_giveaway_csv(app_use_test_db, db_session, window) -> None:
     nick = _nick("csv")
     await _entry(db_session, nick=nick)
@@ -184,6 +206,7 @@ async def test_admin_giveaway_csv(app_use_test_db, db_session, window) -> None:
     assert resp.status_code == 200
     assert "text/csv" in resp.headers["content-type"]
     assert "glide-giveaway.csv" in resp.headers["content-disposition"]
+    assert resp.headers["cache-control"] == "no-store"
     assert "telegram_id,instagram" in resp.text
     assert nick in resp.text
 
