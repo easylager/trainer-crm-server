@@ -479,6 +479,12 @@ class Settings(BaseSettings, metaclass=_SettingsMeta):
     # FOR_YOU_CITY_IDS=2,12
     for_you_city_ids: str = ""
 
+    # Конкурс Glide x JUSTSKATE.BY. Даты в ISO, по умолчанию Минск (UTC+3).
+    giveaway_starts_at: str = "2026-12-20T00:00:00+03:00"
+    giveaway_ends_at: str = "2027-01-21T23:59:59+03:00"
+    # Полоска «Розыгрыш коньков» на публичных страницах сайта. Выключить: GIVEAWAY_BANNER_ENABLED=false.
+    giveaway_banner_enabled: bool = True
+
     def resolved_trainer_subscription_checkout_mode(self) -> Literal["sandbox", "invoice"]:
         """How trainer-subscription Mini App should behave for paid checkout."""
         m = (self.trainer_subscription_checkout_mode or "auto").strip().lower()

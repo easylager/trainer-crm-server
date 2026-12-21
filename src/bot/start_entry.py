@@ -34,6 +34,7 @@ _GAME_PAGE_RE = re.compile(
 _GAME_VIA_HOME_RE = re.compile(
     r"^(?:kkn(?:_[1-9][0-9]*(?:_[ha](?:_[A-Za-z0-9]{2,16})?)?)?|kkmo_[1-9][0-9]*|kkoff|kkml|kktb)$"
 )
+_GIVEAWAY_REF_RE = re.compile(r"^giveaway_ref_([1-9][0-9]{0,15})$")
 
 
 #: Параметры, которые разбирает сам бот (особые ветки ``cmd_start``), а не Mini App. Если такая
@@ -94,6 +95,18 @@ def start_entry_reply(payload: str | None, *, webapp_base_url: str | None) -> di
                 "url": url,
             }
     query = urlencode({"startapp": value})
+    giveaway_ref = _GIVEAWAY_REF_RE.match(value)
+    if value == "giveaway" or giveaway_ref:
+        url = (
+            f"{base}/webapp/giveaway?ref={giveaway_ref.group(1)}"
+            if giveaway_ref
+            else f"{base}/webapp/giveaway?{query}"
+        )
+        return {
+            "text": msg.CLIENT_START_ENTRY_GIVEAWAY,
+            "button_text": msg.CLIENT_BUTTON_START_ENTRY_GIVEAWAY,
+            "url": url,
+        }
     if _GAME_PAGE_RE.match(value):
         url = f"{base}/webapp/kto-kogo?{query}"
     else:

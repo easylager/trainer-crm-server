@@ -96,6 +96,19 @@ describe('Кнопка бота на главную с ?startapp= открыва
     assert.equal(r.replaced, '/webapp/ice-company?s=9&startapp=company_9#tgWebAppData=signed');
   });
 
+  it('конкурс (giveaway) → экран розыгрыша', () => {
+    const r = openFromButton(G, 'giveaway');
+    assert.equal(r.replaced, '/webapp/giveaway?startapp=giveaway#tgWebAppData=signed');
+  });
+
+  it('рефералка конкурса (giveaway_ref_) → экран розыгрыша с ref', () => {
+    const r = openFromButton(G, 'giveaway_ref_7820123456');
+    assert.equal(
+      r.replaced,
+      '/webapp/giveaway?ref=7820123456&startapp=giveaway_ref_7820123456#tgWebAppData=signed'
+    );
+  });
+
   it('место (arena_) не уходит из head — его открывает шелл после /client/session', () => {
     const r = openFromButton(G, 'arena_42_s_7');
     assert.equal(r.ok, false);

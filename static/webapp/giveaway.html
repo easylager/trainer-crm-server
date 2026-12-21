@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="ru" data-force-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>Розыгрыш Glide x JUSTSKATE.BY</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script src="glide-deeplink.js"></script>
+  <script src="client-mini-app-theme.js"></script>
+  <link rel="stylesheet" href="/static/shared/glide-public-fonts.css" />
+  <link rel="stylesheet" href="/static/shared/glide-tokens.css" />
+  <link rel="stylesheet" href="theme.css" />
+  <link rel="stylesheet" href="mini-app-client-theme.css" />
+  <link rel="stylesheet" href="giveaway.css?v=5" />
+  <script src="mini-app-telegram-chrome.js"></script>
+</head>
+<body class="gw-body">
+  <main class="gw-wrap">
+    <section class="gw-hero">
+      <h1 class="gw-sr">Розыгрыш коньков Glide × JUSTSKATE.BY</h1>
+      <img class="gw-poster" src="/static/webapp/giveaway-banner.jpg?v=2" width="1280" height="720" alt="Розыгрыш коньков: Glide × JUSTSKATE.BY" decoding="async" fetchpriority="high">
+      <div class="gw-hero-foot">
+        <p class="gw-lead">Сертификат на новые коньки</p>
+        <div class="gw-timer-card" id="timerCard" aria-live="polite">
+          <p class="gw-timer-label" id="timerLabel">До конца конкурса</p>
+          <p class="gw-timer" id="timer">--:--:--:--</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="gw-card" id="endCard" hidden>
+      <h2 class="gw-h2" id="endTitle">Вход закрыт</h2>
+      <p class="gw-lead" id="endText"></p>
+    </section>
+
+    <section class="gw-card" id="tgGate" hidden>
+      <h2 class="gw-h2">Открой этот экран из Telegram</h2>
+      <p class="gw-lead">Розыгрыш открывается из чата с ботом Glide.</p>
+    </section>
+
+    <section class="gw-card" id="joinCard">
+      <h2 class="gw-h2" id="joinTitle">Как войти</h2>
+      <ol class="gw-steps" id="joinSteps">
+        <li>Подпишись на оба аккаунта.</li>
+        <li>Напиши свой ник в Instagram.</li>
+      </ol>
+      <div class="gw-pills" id="joinPills">
+        <a class="gw-pill" href="https://instagram.com/glide.by" target="_blank" rel="noopener">@glide.by ↗</a>
+        <a class="gw-pill" href="https://instagram.com/justskate.by" target="_blank" rel="noopener">@justskate.by ↗</a>
+      </div>
+      <form id="nickForm" class="gw-form" autocomplete="off">
+        <label class="gw-label" for="nickInput">Твой Instagram</label>
+        <input id="nickInput" class="gw-input" name="instagram" maxlength="80" placeholder="@твой.ник" inputmode="text" autocapitalize="off" spellcheck="false">
+        <button type="submit" class="gw-btn" id="nickSubmit">Участвовать</button>
+        <button type="button" class="gw-btn gw-btn-secondary" id="cancelEditBtn" hidden>Отмена</button>
+        <p class="gw-status" id="formStatus" role="status"></p>
+      </form>
+    </section>
+
+    <section class="gw-card gw-play" id="playCard" hidden>
+      <p class="gw-badge" id="statusBadge">Ты в розыгрыше</p>
+      <p class="gw-chances" id="chancesLine">
+        <span class="gw-chances-num" id="chancesNum">1</span>
+        <span class="gw-chances-of" id="chancesOf">билет</span>
+      </p>
+      <div class="gw-meter" id="chancesMeter" role="progressbar" aria-valuemin="0" aria-valuemax="14" aria-valuenow="1" aria-label="Билеты в розыгрыше">
+        <span class="gw-meter-fill" id="chancesFill"></span>
+      </div>
+      <p class="gw-meter-caption">
+        <span id="baseTasksLine">Задания: 1 из 5</span>
+        <span class="gw-meter-friends" id="friendsBonusLine" hidden></span>
+      </p>
+      <div class="gw-nick-row">
+        <p class="gw-nick" id="nickLine"></p>
+        <button type="button" class="gw-linkish" id="editNickBtn">Изменить</button>
+      </div>
+      <p class="gw-count" id="countLine" hidden></p>
+      <p class="gw-follow" id="followNote">Подпишись на оба для приза</p>
+      <div class="gw-pills" id="followPills">
+        <a class="gw-pill" href="https://instagram.com/glide.by" target="_blank" rel="noopener">@glide.by ↗</a>
+        <a class="gw-pill" href="https://instagram.com/justskate.by" target="_blank" rel="noopener">@justskate.by ↗</a>
+      </div>
+    </section>
+
+    <section class="gw-card" id="tasksCard" hidden>
+      <h2 class="gw-h2" id="tasksTitle">Больше шансов</h2>
+      <article class="gw-task" id="taskRinkSub">
+        <div class="gw-task-top">
+          <span class="gw-check" id="rinkSubCheck" aria-hidden="true"></span>
+          <p class="gw-task-title">Подписаться на каток</p>
+          <span class="gw-plus" id="rinkSubMeta">+1</span>
+        </div>
+        <p class="gw-task-text" id="rinkSubText">Выбери любимый каток в Glide</p>
+        <a class="gw-btn gw-btn-secondary gw-btn-compact" id="rinkSubLink" href="/webapp/ice">Выбрать каток</a>
+      </article>
+      <article class="gw-task" id="taskGoing">
+        <div class="gw-task-top">
+          <span class="gw-check" id="goingCheck" aria-hidden="true"></span>
+          <p class="gw-task-title">Нажать «Я иду» на сеансе</p>
+          <span class="gw-plus" id="goingMeta">+1</span>
+        </div>
+        <p class="gw-task-text" id="goingText">Отметься на любом сеансе, один раз</p>
+        <a class="gw-btn gw-btn-secondary gw-btn-compact" id="goingLink" href="/webapp/client-home">Открыть расписание</a>
+      </article>
+      <article class="gw-task" id="taskKk">
+        <div class="gw-task-top">
+          <span class="gw-check" id="kkCheck" aria-hidden="true"></span>
+          <p class="gw-task-title">Сыграть в «Кто кого»</p>
+          <span class="gw-plus" id="kkMeta">+1</span>
+        </div>
+        <p class="gw-task-text" id="kkText">Сделай 1 прогноз до матча</p>
+        <a class="gw-btn gw-btn-secondary gw-btn-compact" id="kkLink" href="/webapp/kto-kogo">Играть</a>
+      </article>
+      <article class="gw-task" id="taskInvite">
+        <div class="gw-task-top">
+          <span class="gw-check" id="inviteCheck" aria-hidden="true"></span>
+          <p class="gw-task-title">Пригласить друзей</p>
+          <span class="gw-plus" id="inviteMeta">+1 за друга</span>
+        </div>
+        <p class="gw-task-text" id="inviteProgress">Приглашено друзей: 0 · без лимита</p>
+        <button type="button" class="gw-btn gw-btn-compact" id="inviteBtn">Позвать друга</button>
+        <p class="gw-status" id="inviteStatus" role="status"></p>
+      </article>
+      <article class="gw-task" id="taskStory">
+        <div class="gw-task-top">
+          <span class="gw-check" id="storyCheck" aria-hidden="true"></span>
+          <p class="gw-task-title">Сторис со льда с @glide.by</p>
+          <span class="gw-plus" id="storyMeta">+1</span>
+        </div>
+        <p class="gw-task-text" id="storyText">Выложи фото или видео с катка с отметкой @glide.by, проверим вручную</p>
+        <a class="gw-btn gw-btn-secondary gw-btn-compact" id="storyLink" href="https://instagram.com/glide.by" target="_blank" rel="noopener">Открыть Instagram</a>
+        <details class="gw-story-help" id="storyHint">
+          <summary>Закрытый профиль?</summary>
+          <p>Пришли в Директ @glide.by 3-секундную запись экрана с переходом из профиля в сторис со льда.</p>
+        </details>
+      </article>
+    </section>
+
+    <section class="gw-card" id="summaryCard" hidden>
+      <h2 class="gw-h2">Итог</h2>
+      <p class="gw-summary-line" id="sumJoin">Вход: Засчитано</p>
+      <p class="gw-summary-line" id="sumRinkSub">Подписка на каток: Не засчитано</p>
+      <p class="gw-summary-line" id="sumGoing">«Я иду» на сеансе: Не засчитано</p>
+      <p class="gw-summary-line" id="sumKk">«Кто кого»: Не засчитано</p>
+      <p class="gw-summary-line" id="sumInvite">Друзья: 0</p>
+      <p class="gw-summary-line" id="sumStory">Сторис со льда: Не засчитано</p>
+      <p class="gw-summary-line gw-summary-total" id="sumTotal">Всего билетов: 1</p>
+    </section>
+
+    <details class="gw-rules">
+      <summary class="gw-h2">Правила розыгрыша ▾</summary>
+      <ul class="gw-rules-list">
+        <li>Приз: сертификат на 400 BYN на коньки.</li>
+        <li>До 21 января, 23:59 по Минску.</li>
+        <li>Случайно выберем один билет.</li>
+        <li>Напишем в Instagram и проверим обе подписки.</li>
+        <li>Только живые личные аккаунты.</li>
+      </ul>
+    </details>
+  </main>
+  <script src="giveaway.js?v=5"></script>
+</body>
+</html>

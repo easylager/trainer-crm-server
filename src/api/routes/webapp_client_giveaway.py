@@ -1,0 +1,73 @@
+"""Mini App: конкурс Glide x JUSTSKATE.BY."""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, Header, HTTPException
+from pydantic import BaseModel, Field
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from src.api.client_bootstrap import ensure_acting_client_id
+from src.api.deps import get_session
+from src.api.miniapp_auth import MiniAppPrincipal, client_catalog_telegram_key, get_client_miniapp_principal
+from src.api.miniapp_auth.deps import MiniappCredentialIn, require_miniapp_credential_in
+from src.api.routes.webapp_client_trainer_edges import _parse_profile_id_header
+from src.application.giveaway import (
+    GiveawayError,
+    get_giveaway_state,
+    nick_post_allowed,
+    register_instagram,
+)
+
+router = APIRouter(tags=["webapp"])
+
+
+class GiveawayNickBody(BaseModel):
+    instagram: str = Field(..., min_length=0, max_length=200)
+    ref: int | str | None = None
+
+
+def _http(exc: GiveawayError) -> HTTPException:
+    return HTTPException(status_code=exc.status, detail=str(exc))
+
+
+@router.get("/client/giveaway")
+async def get_client_giveaway(
+    x_profile_id: str | None = Header(None),
+    session: AsyncSession = Depends(get_session),
+    principal: MiniAppPrincipal = Depends(get_client_miniapp_principal),
+    cred: MiniappCredentialIn = Depends(require_miniapp_credential_in),
+):
+    client_id = await ensure_acting_client_id(
+        session, principal, cred.raw, _parse_profile_id_header(x_profile_id)
+    )
+    return await get_giveaway_state(
+        session,
+        client_id=client_id,
+        telegram_id=int(client_catalog_telegram_key(principal)),
+    )
+
+
+@router.post("/client/giveaway/instagram")
+async def post_client_giveaway_instagram(
+    body: GiveawayNickBody,
+    x_profile_id: str | None = Header(None),
+    session: AsyncSession = Depends(get_session),
+    principal: MiniAppPrincipal = Depends(get_client_miniapp_principal),
+    cred: MiniappCredentialIn = Depends(require_miniapp_credential_in),
+):
+    client_id = await ensure_acting_client_id(
+        session, principal, cred.raw, _parse_profile_id_header(x_profile_id)
+    )
+    telegram_id = int(client_catalog_telegram_key(principal))
+    if not nick_post_allowed(telegram_id):
+        raise HTTPException(status_code=429, detail="Слишком много попыток, подожди минуту")
+    try:
+        return await register_instagram(
+            session,
+            client_id=client_id,
+            telegram_id=telegram_id,
+            raw_nick=body.instagram,
+            ref=body.ref,
+        )
+    except GiveawayError as exc:
+        raise _http(exc) from exc
