@@ -271,17 +271,30 @@ async def _has_going_mark(
             text(
                 """
                 SELECT 1
-                FROM ice_session_goings g
-                WHERE g.created_at <= :ends
-                  AND (
-                    g.client_id = :cid
-                    OR g.client_id IN (
-                      SELECT l.profile_client_id
-                      FROM client_profile_links l
-                      WHERE l.account_telegram_id = :tid
+                WHERE EXISTS (
+                  SELECT 1 FROM ice_session_goings g
+                  WHERE g.created_at <= :ends
+                    AND (
+                      g.client_id = :cid
+                      OR g.client_id IN (
+                        SELECT l.profile_client_id
+                        FROM client_profile_links l
+                        WHERE l.account_telegram_id = :tid
+                      )
                     )
-                  )
-                LIMIT 1
+                )
+                   OR EXISTS (
+                  SELECT 1 FROM ice_going_asks k
+                  WHERE k.created_at <= :ends
+                    AND (
+                      k.client_id = :cid
+                      OR k.client_id IN (
+                        SELECT l.profile_client_id
+                        FROM client_profile_links l
+                        WHERE l.account_telegram_id = :tid
+                      )
+                    )
+                )
                 """
             ),
             {"cid": int(client_id), "tid": int(telegram_id), "ends": ends},
@@ -667,17 +680,31 @@ async def export_tickets(session: AsyncSession, *, now: datetime | None = None) 
                            AND w.active = true
                            AND w.created_at <= :ends
                        ) AS rink_subscribed,
-                       EXISTS (
-                         SELECT 1 FROM ice_session_goings g
-                         WHERE g.created_at <= :ends
-                           AND (
-                             g.client_id = e.client_id
-                             OR g.client_id IN (
-                               SELECT l.profile_client_id
-                               FROM client_profile_links l
-                               WHERE l.account_telegram_id = e.telegram_id
+                       (
+                         EXISTS (
+                           SELECT 1 FROM ice_session_goings g
+                           WHERE g.created_at <= :ends
+                             AND (
+                               g.client_id = e.client_id
+                               OR g.client_id IN (
+                                 SELECT l.profile_client_id
+                                 FROM client_profile_links l
+                                 WHERE l.account_telegram_id = e.telegram_id
+                               )
                              )
-                           )
+                         )
+                         OR EXISTS (
+                           SELECT 1 FROM ice_going_asks k
+                           WHERE k.created_at <= :ends
+                             AND (
+                               k.client_id = e.client_id
+                               OR k.client_id IN (
+                                 SELECT l.profile_client_id
+                                 FROM client_profile_links l
+                                 WHERE l.account_telegram_id = e.telegram_id
+                               )
+                             )
+                         )
                        ) AS going_done,
                        (
                          SELECT COUNT(*) FROM glide_giveaway_entries r
@@ -915,17 +942,31 @@ _ADMIN_SELECT = """
                AND w.active = true
                AND w.created_at <= :ends
            ) AS rink_subscribed,
-           EXISTS (
-             SELECT 1 FROM ice_session_goings g
-             WHERE g.created_at <= :ends
-               AND (
-                 g.client_id = e.client_id
-                 OR g.client_id IN (
-                   SELECT l.profile_client_id
-                   FROM client_profile_links l
-                   WHERE l.account_telegram_id = e.telegram_id
+           (
+             EXISTS (
+               SELECT 1 FROM ice_session_goings g
+               WHERE g.created_at <= :ends
+                 AND (
+                   g.client_id = e.client_id
+                   OR g.client_id IN (
+                     SELECT l.profile_client_id
+                     FROM client_profile_links l
+                     WHERE l.account_telegram_id = e.telegram_id
+                   )
                  )
-               )
+             )
+             OR EXISTS (
+               SELECT 1 FROM ice_going_asks k
+               WHERE k.created_at <= :ends
+                 AND (
+                   k.client_id = e.client_id
+                   OR k.client_id IN (
+                     SELECT l.profile_client_id
+                     FROM client_profile_links l
+                     WHERE l.account_telegram_id = e.telegram_id
+                   )
+                 )
+             )
            ) AS going_done,
            (
              SELECT COUNT(*) FROM glide_giveaway_entries r

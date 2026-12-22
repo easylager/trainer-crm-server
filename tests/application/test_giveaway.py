@@ -10,6 +10,7 @@ from sqlalchemy import text
 
 from src.application.giveaway import (
     GiveawayError,
+    admin_list_entries,
     confirm_story,
     disqualify_entry,
     export_tickets,
@@ -883,3 +884,121 @@ async def test_going_mark_counts_for_linked_family_profile(db_session, contest_w
     row = next(item for item in report["participants"] if item["instagram"] == "family.skate")
     assert row["going_done"] is True
     assert row["chances"] == 2
+
+
+async def _admin_going(db_session, nick: str, now: datetime) -> bool:
+    listed = await admin_list_entries(db_session, query=nick, now=now)
+    item = next(i for i in listed["items"] if i["instagram"] == nick)
+    return bool(item["tasks"]["going"])
+
+
+async def _export_going(db_session, nick: str, now: datetime) -> bool:
+    report = await export_tickets(db_session, now=now)
+    row = next(item for item in report["participants"] if item["instagram"] == nick)
+    return bool(row["going_done"])
+
+
+@pytest.mark.asyncio
+async def test_going_mark_survives_session_delete(db_session, contest_window) -> None:
+    tid = _tid()
+    cid = await _client(db_session, telegram_id=tid, name="Ttl")
+    arena_id = await _arena(db_session)
+    sid = await _ice_session(db_session, arena_id=arena_id, starts_at=DURING)
+    await register_instagram(db_session, client_id=cid, telegram_id=tid, raw_nick="ttl.going", now=DURING)
+    await db_session.execute(
+        text("INSERT INTO ice_session_goings (client_id, ice_session_id, created_at) VALUES (:cid, :sid, :ts)"),
+        {"cid": cid, "sid": sid, "ts": DURING},
+    )
+    await db_session.commit()
+
+    # TTL cleanup / re-parse / admin removes the session itself
+    await db_session.execute(text("DELETE FROM ice_sessions WHERE id = :sid"), {"sid": sid})
+    await db_session.commit()
+
+    left = (
+        await db_session.execute(
+            text("SELECT ice_session_id FROM ice_session_goings WHERE client_id = :cid"), {"cid": cid}
+        )
+    ).all()
+    assert len(left) == 1
+    assert left[0][0] is None
+
+    state = await get_giveaway_state(db_session, client_id=cid, telegram_id=tid, now=DURING + timedelta(days=20))
+    assert state["going_done"] is True
+    assert state["chances"] == 2
+    assert await _admin_going(db_session, "ttl.going", DURING + timedelta(days=20)) is True
+    assert await _export_going(db_session, "ttl.going", DURING + timedelta(days=20)) is True
+
+
+@pytest.mark.asyncio
+async def test_going_ask_counts_when_going_row_already_gone(db_session, contest_window) -> None:
+    tid = _tid()
+    cid = await _client(db_session, telegram_id=tid, name="Ask")
+    arena_id = await _arena(db_session)
+    sid = await _ice_session(db_session, arena_id=arena_id, starts_at=DURING - timedelta(days=2))
+    await register_instagram(db_session, client_id=cid, telegram_id=tid, raw_nick="ask.going", now=DURING)
+
+    before = await get_giveaway_state(db_session, client_id=cid, telegram_id=tid, now=DURING)
+    assert before["going_done"] is False
+
+    # Like Gaevsky: the session was cleaned up and cascaded the going row away,
+    # but the post-session question stayed (ice_session_id set to NULL).
+    await db_session.execute(
+        text(
+            """
+            INSERT INTO ice_going_asks (client_id, ice_session_id, arena_id, status, went, created_at, sent_at)
+            VALUES (:cid, :sid, :aid, 'done', true, :ts, :ts)
+            """
+        ),
+        {"cid": cid, "sid": sid, "aid": arena_id, "ts": DURING - timedelta(days=2)},
+    )
+    await db_session.execute(text("DELETE FROM ice_sessions WHERE id = :sid"), {"sid": sid})
+    await db_session.commit()
+    assert (
+        await db_session.execute(
+            text("SELECT COUNT(*) FROM ice_session_goings WHERE client_id = :cid"), {"cid": cid}
+        )
+    ).scalar_one() == 0
+
+    state = await get_giveaway_state(db_session, client_id=cid, telegram_id=tid, now=DURING)
+    assert state["going_done"] is True
+    assert state["tasks"]["going"]["done"] is True
+    assert state["chances"] == 2
+    assert await _admin_going(db_session, "ask.going", DURING) is True
+    assert await _export_going(db_session, "ask.going", DURING) is True
+
+    # Question created after the deadline does not count
+    await db_session.execute(
+        text("UPDATE ice_going_asks SET created_at = :ts WHERE client_id = :cid"), {"cid": cid, "ts": AFTER}
+    )
+    await db_session.commit()
+    late = await get_giveaway_state(db_session, client_id=cid, telegram_id=tid, now=AFTER)
+    assert late["going_done"] is False
+    assert await _admin_going(db_session, "ask.going", AFTER) is False
+
+
+@pytest.mark.asyncio
+async def test_cancelled_future_going_mark_stays_uncredited(db_session, contest_window) -> None:
+    tid = _tid()
+    cid = await _client(db_session, telegram_id=tid, name="Cancel")
+    arena_id = await _arena(db_session)
+    sid = await _ice_session(db_session, arena_id=arena_id, starts_at=DURING + timedelta(days=1))
+    await register_instagram(db_session, client_id=cid, telegram_id=tid, raw_nick="cancel.going", now=DURING)
+    await db_session.execute(
+        text("INSERT INTO ice_session_goings (client_id, ice_session_id, created_at) VALUES (:cid, :sid, :ts)"),
+        {"cid": cid, "sid": sid, "ts": DURING},
+    )
+    await db_session.commit()
+    marked = await get_giveaway_state(db_session, client_id=cid, telegram_id=tid, now=DURING)
+    assert marked["going_done"] is True
+
+    # User taps «Я иду» again before the session: the row goes away and no question was ever sent
+    await db_session.execute(
+        text("DELETE FROM ice_session_goings WHERE client_id = :cid AND ice_session_id = :sid"),
+        {"cid": cid, "sid": sid},
+    )
+    await db_session.commit()
+    cleared = await get_giveaway_state(db_session, client_id=cid, telegram_id=tid, now=DURING)
+    assert cleared["going_done"] is False
+    assert cleared["chances"] == 1
+    assert await _admin_going(db_session, "cancel.going", DURING) is False

@@ -406,7 +406,7 @@
   if (els.goingLink) {
     els.goingLink.addEventListener('click', function (ev) {
       ev.preventDefault();
-      location.href = '/webapp/client-home';
+      location.href = '/webapp/ice';
     });
   }
 
