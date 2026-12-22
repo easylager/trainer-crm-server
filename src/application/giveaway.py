@@ -299,7 +299,7 @@ async def _has_completed_kk_game(session: AsyncSession, telegram_id: int, starts
                 FROM hockey_picks p
                 JOIN hockey_matches m ON m.id = p.match_id
                 WHERE p.player_key = :tid
-                  AND m.status = 'final'
+                  AND m.status <> 'cancelled'
                   AND LEAST(p.created_at, p.picked_at) >= :starts
                   AND LEAST(p.created_at, p.picked_at) <= :ends
                 LIMIT 1
@@ -354,7 +354,7 @@ async def _credit_kk_batch(session: AsyncSession, *, now: datetime) -> None:
                 FROM hockey_picks p
                 JOIN hockey_matches m ON m.id = p.match_id
                 WHERE p.player_key = glide_giveaway_entries.telegram_id
-                  AND m.status = 'final'
+                  AND m.status <> 'cancelled'
                   AND LEAST(p.created_at, p.picked_at) >= :starts
                   AND LEAST(p.created_at, p.picked_at) <= :ends
               )

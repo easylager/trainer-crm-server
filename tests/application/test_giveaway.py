@@ -184,15 +184,32 @@ async def test_kk_completed_game_adds_one_chance_once(db_session, contest_window
 
 
 @pytest.mark.asyncio
-async def test_kk_unfinished_or_outside_window_does_not_count(db_session, contest_window) -> None:
+@pytest.mark.parametrize("match_status", ["scheduled", "review", "final"])
+async def test_kk_pick_in_window_counts_before_match_ends(db_session, contest_window, match_status) -> None:
     tid = _tid()
     cid = await _client(db_session, telegram_id=tid)
     await register_instagram(db_session, client_id=cid, telegram_id=tid, raw_nick="kk.wait", now=DURING)
-    await _kk_pick(db_session, telegram_id=tid, picked_at=DURING, status="scheduled")
+    await _kk_pick(db_session, telegram_id=tid, picked_at=DURING, status=match_status)
+    state = await get_giveaway_state(db_session, client_id=cid, telegram_id=tid, now=DURING)
+    assert state["tasks"]["kk"]["done"] is True
+    assert state["chances"] == 2
+    again = await get_giveaway_state(db_session, client_id=cid, telegram_id=tid, now=DURING)
+    assert again["chances"] == 2
+
+
+@pytest.mark.asyncio
+async def test_kk_pick_on_cancelled_match_does_not_count(db_session, contest_window) -> None:
+    tid = _tid()
+    cid = await _client(db_session, telegram_id=tid)
+    await register_instagram(db_session, client_id=cid, telegram_id=tid, raw_nick="kk.cancel", now=DURING)
+    await _kk_pick(db_session, telegram_id=tid, picked_at=DURING, status="cancelled")
     state = await get_giveaway_state(db_session, client_id=cid, telegram_id=tid, now=DURING)
     assert state["tasks"]["kk"]["done"] is False
     assert state["chances"] == 1
 
+
+@pytest.mark.asyncio
+async def test_kk_pick_before_start_does_not_count(db_session, contest_window) -> None:
     other = _tid()
     oid = await _client(db_session, telegram_id=other, name="Old")
     await register_instagram(db_session, client_id=oid, telegram_id=other, raw_nick="kk.old", now=DURING)
@@ -200,10 +217,11 @@ async def test_kk_unfinished_or_outside_window_does_not_count(db_session, contes
         db_session,
         telegram_id=other,
         picked_at=START - timedelta(days=2),
-        status="final",
+        status="scheduled",
     )
     old = await get_giveaway_state(db_session, client_id=oid, telegram_id=other, now=DURING)
     assert old["tasks"]["kk"]["done"] is False
+    assert old["chances"] == 1
 
 
 @pytest.mark.asyncio
