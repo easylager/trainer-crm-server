@@ -22,7 +22,7 @@ def test_start_giveaway_opens_contest_screen() -> None:
     assert reply["button_text"] == msg.CLIENT_BUTTON_START_ENTRY_GIVEAWAY
     assert "—" not in reply["text"]
     assert "Розыгрыш коньков: сертификат на 400 BYN" in reply["text"]
-    assert '<a href="https://instagram.com/glide.by">glide.by</a>' in reply["text"]
+    assert '<a href="https://www.instagram.com/glide.club/">glide.club</a>' in reply["text"]
     assert '<a href="https://instagram.com/justskate.by">justskate.by</a>' in reply["text"]
     assert "@glide" not in reply["text"] and "@justskate" not in reply["text"]
     assert "22 января" in reply["text"] and "21 января" not in reply["text"]

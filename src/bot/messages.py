@@ -37,7 +37,7 @@ CLIENT_START_ENTRY_APP = "Откройте Glide, чтобы продолжит�
 CLIENT_BUTTON_START_ENTRY_APP = "Открыть"
 CLIENT_START_ENTRY_GIVEAWAY = (
     "<b>Розыгрыш коньков: сертификат на 400 BYN</b>\n\n"
-    'Подпишись на <a href="https://instagram.com/glide.by">glide.by</a> и '
+    'Подпишись на <a href="https://www.instagram.com/glide.club/">glide.club</a> и '
     '<a href="https://instagram.com/justskate.by">justskate.by</a> в Instagram, '
     "открой экран розыгрыша и укажи свой ник. Выполняй задания и собирай шансы до 22 января."
 )
