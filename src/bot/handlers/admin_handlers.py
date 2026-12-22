@@ -3156,6 +3156,221 @@ async def on_arena_reject(callback: CallbackQuery) -> None:
     await callback.answer()
 
 
+# --- Referral admin commands ---
+
+@router.message(Command("referral_balance"))
+async def cmd_referral_balance(message: Message) -> None:
+    """Check referral balance for a trainer: /referral_balance <trainer_id>"""
+    user_id = message.from_user.id if message.from_user else 0
+    if not _is_admin(user_id):
+        return
+    text = (message.text or "").strip()
+    parts = text.split()
+    if len(parts) < 2:
+        await message.answer("Использование: /referral_balance <trainer_id>")
+        return
+    try:
+        trainer_id = int(parts[1])
+    except ValueError:
+        await message.answer("trainer_id должен быть числом")
+        return
+    async with async_session_factory() as session:
+        stats = await get_referral_stats_for_trainer(session, trainer_id)
+    await message.answer(
+        f"📊 <b>Реферальная статистика тренера #{trainer_id}</b>\n\n"
+        f"Баланс: <b>{stats['balance_days']}</b> дней\n"
+        f"Всего заработано: <b>{stats['total_earned_days']}</b> дней\n"
+        f"Приглашено: <b>{stats['total_referred']}</b>\n"
+        f"Оплатили: <b>{stats['credited_count']}</b>",
+        parse_mode=ParseMode.HTML,
+    )
+
+
+@router.message(Command("referral_adjust"))
+async def cmd_referral_adjust(message: Message) -> None:
+    """Adjust referral credit: /referral_adjust <trainer_id> <days> [note]"""
+    user_id = message.from_user.id if message.from_user else 0
+    if not _is_admin(user_id):
+        return
+    text = (message.text or "").strip()
+    parts = text.split(maxsplit=3)
+    if len(parts) < 3:
+        await message.answer("Использование: /referral_adjust <trainer_id> <days> [note]\ndays может быть отрицательным")
+        return
+    try:
+        trainer_id = int(parts[1])
+        days = int(parts[2])
+    except ValueError:
+        await message.answer("trainer_id и days должны быть числами")
+        return
+    note = parts[3] if len(parts) > 3 else None
+    async with async_session_factory() as session:
+        new_balance = await admin_adjust_referral_credit(session, trainer_id, days, user_id, note)
+    audit_log("referral.admin_adjust", ACTOR_ADMIN_BOT, user_id, {
+        "trainer_id": trainer_id,
+        "days": days,
+        "note": note,
+        "new_balance": new_balance,
+    })
+    sign = "+" if days > 0 else ""
+    await message.answer(
+        f"✅ Реферальный баланс тренера #{trainer_id} изменён на <b>{sign}{days}</b> дней.\n"
+        f"Новый баланс: <b>{new_balance}</b> дней.",
+        parse_mode=ParseMode.HTML,
+    )
+
+
+@router.message(Command("giveaway"))
+async def cmd_giveaway(message: Message) -> None:
+    """Админка розыгрыша коньков: участники, сторис, бан и выгрузка."""
+    if not _is_admin(message.from_user.id if message.from_user else 0):
+        await message.answer(msg.ADMIN_NO_ACCESS)
+        return
+    base = (Settings().webapp_base_url or "").rstrip("/")
+    if not base:
+        await message.answer("WEBAPP_BASE_URL не задан, админка розыгрыша недоступна.")
+        return
+    keyboard = InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text="Открыть розыгрыш", web_app=WebAppInfo(url=f"{base}/webapp/admin-giveaway"))
+    ]])
+    await message.answer(
+        "⛸ <b>Розыгрыш коньков</b>\nУчастники, шансы, зачёт сторис и бан.",
+        parse_mode=ParseMode.HTML,
+        reply_markup=keyboard,
+    )
+
+
+def _giveaway_nick_arg(message: Message) -> str | None:
+    parts = (message.text or "").split(maxsplit=1)
+    if len(parts) < 2 or not parts[1].strip():
+        return None
+    return parts[1].strip()
+
+
+@router.message(Command("giveaway_story"))
+async def cmd_giveaway_story(message: Message) -> None:
+    """Засчитать сторис конкурса: /giveaway_story <instagram>."""
+    user_id = message.from_user.id if message.from_user else 0
+    if not _is_admin(user_id):
+        await message.answer(msg.ADMIN_NO_ACCESS)
+        return
+    nick = _giveaway_nick_arg(message)
+    if not nick:
+        await message.answer("Использование: /giveaway_story anna.skate")
+        return
+    from src.application.giveaway import GiveawayError, confirm_story
+    from src.application.trainer_relay_delivery import send_client_plain_notification
+
+    async with async_session_factory() as session:
+        try:
+            result = await confirm_story(session, instagram=nick, admin_telegram_id=int(user_id))
+        except GiveawayError as exc:
+            await message.answer(str(exc))
+            return
+    if result.get("notify"):
+        try:
+            await send_client_plain_notification(
+                telegram_chat_id=int(result["telegram_id"]),
+                html_text=msg.CLIENT_GIVEAWAY_STORY_OK.format(chances=int(result["chances"])),
+            )
+        except Exception:
+            logging.getLogger(__name__).exception("giveaway story notify failed")
+    already = "уже была засчитана" if result.get("already") else "засчитана"
+    await message.answer(
+        f"Сторис @{result['instagram']} {already}. Telegram {result['telegram_id']}, шансов: {result['chances']}."
+    )
+
+
+@router.message(Command("giveaway_unstory"))
+async def cmd_giveaway_unstory(message: Message) -> None:
+    """Снять зачёт сторис: /giveaway_unstory <instagram>."""
+    user_id = message.from_user.id if message.from_user else 0
+    if not _is_admin(user_id):
+        await message.answer(msg.ADMIN_NO_ACCESS)
+        return
+    nick = _giveaway_nick_arg(message)
+    if not nick:
+        await message.answer("Использование: /giveaway_unstory anna.skate")
+        return
+    from src.application.giveaway import GiveawayError, unconfirm_story
+
+    async with async_session_factory() as session:
+        try:
+            result = await unconfirm_story(session, instagram=nick)
+        except GiveawayError as exc:
+            await message.answer(str(exc))
+            return
+    await message.answer(
+        f"Сторис @{result['instagram']} снята. Telegram {result['telegram_id']}, шансов: {result['chances']}."
+    )
+
+
+@router.message(Command("giveaway_export"))
+async def cmd_giveaway_export(message: Message) -> None:
+    """Выгрузка участников и шансов розыгрыша."""
+    user_id = message.from_user.id if message.from_user else 0
+    if not _is_admin(user_id):
+        await message.answer(msg.ADMIN_NO_ACCESS)
+        return
+    from src.application.giveaway import export_tickets
+
+    async with async_session_factory() as session:
+        report = await export_tickets(session)
+    caption = f"Участников: {report['participant_count']}. Шансов: {report['ticket_count']}."
+    document = BufferedInputFile(report["csv"].encode("utf-8"), filename="glide-giveaway.csv")
+    await message.answer_document(document, caption=caption)
+
+
+@router.message(Command("giveaway_ban"))
+async def cmd_giveaway_ban(message: Message) -> None:
+    """Дисквалифицировать участника: /giveaway_ban @nick."""
+    user_id = message.from_user.id if message.from_user else 0
+    if not _is_admin(user_id):
+        await message.answer(msg.ADMIN_NO_ACCESS)
+        return
+    nick = _giveaway_nick_arg(message)
+    if not nick:
+        await message.answer("Использование: /giveaway_ban anna.skate")
+        return
+    from src.application.giveaway import GiveawayError, disqualify_entry
+
+    async with async_session_factory() as session:
+        try:
+            result = await disqualify_entry(session, instagram=nick)
+        except GiveawayError as exc:
+            await message.answer(str(exc))
+            return
+    already = "уже был в бане" if result.get("already") else "в бане"
+    await message.answer(
+        f"@{result['instagram']} {already}. Telegram {result['telegram_id']}."
+    )
+
+
+@router.message(Command("giveaway_unban"))
+async def cmd_giveaway_unban(message: Message) -> None:
+    """Вернуть участника: /giveaway_unban @nick."""
+    user_id = message.from_user.id if message.from_user else 0
+    if not _is_admin(user_id):
+        await message.answer(msg.ADMIN_NO_ACCESS)
+        return
+    nick = _giveaway_nick_arg(message)
+    if not nick:
+        await message.answer("Использование: /giveaway_unban anna.skate")
+        return
+    from src.application.giveaway import GiveawayError, restore_entry
+
+    async with async_session_factory() as session:
+        try:
+            result = await restore_entry(session, instagram=nick)
+        except GiveawayError as exc:
+            await message.answer(str(exc))
+            return
+    already = "не был в бане" if result.get("already") else "снова в розыгрыше"
+    await message.answer(
+        f"@{result['instagram']} {already}. Telegram {result['telegram_id']}."
+    )
+
+
 @router.message()
 async def on_admin_message(message: Message) -> None:
     """Handle: 1) awaiting moderation feedback; 2) awaiting support reply; 3) awaiting arena coords."""
@@ -3332,219 +3547,3 @@ async def on_admin_message(message: Message) -> None:
             decision="rejected",
             reason=text or "",
         )
-
-
-# --- Referral admin commands ---
-
-@router.message(Command("referral_balance"))
-async def cmd_referral_balance(message: Message) -> None:
-    """Check referral balance for a trainer: /referral_balance <trainer_id>"""
-    user_id = message.from_user.id if message.from_user else 0
-    if not _is_admin(user_id):
-        return
-    text = (message.text or "").strip()
-    parts = text.split()
-    if len(parts) < 2:
-        await message.answer("Использование: /referral_balance <trainer_id>")
-        return
-    try:
-        trainer_id = int(parts[1])
-    except ValueError:
-        await message.answer("trainer_id должен быть числом")
-        return
-    async with async_session_factory() as session:
-        stats = await get_referral_stats_for_trainer(session, trainer_id)
-    await message.answer(
-        f"📊 <b>Реферальная статистика тренера #{trainer_id}</b>\n\n"
-        f"Баланс: <b>{stats['balance_days']}</b> дней\n"
-        f"Всего заработано: <b>{stats['total_earned_days']}</b> дней\n"
-        f"Приглашено: <b>{stats['total_referred']}</b>\n"
-        f"Оплатили: <b>{stats['credited_count']}</b>",
-        parse_mode=ParseMode.HTML,
-    )
-
-
-@router.message(Command("referral_adjust"))
-async def cmd_referral_adjust(message: Message) -> None:
-    """Adjust referral credit: /referral_adjust <trainer_id> <days> [note]"""
-    user_id = message.from_user.id if message.from_user else 0
-    if not _is_admin(user_id):
-        return
-    text = (message.text or "").strip()
-    parts = text.split(maxsplit=3)
-    if len(parts) < 3:
-        await message.answer("Использование: /referral_adjust <trainer_id> <days> [note]\ndays может быть отрицательным")
-        return
-    try:
-        trainer_id = int(parts[1])
-        days = int(parts[2])
-    except ValueError:
-        await message.answer("trainer_id и days должны быть числами")
-        return
-    note = parts[3] if len(parts) > 3 else None
-    async with async_session_factory() as session:
-        new_balance = await admin_adjust_referral_credit(session, trainer_id, days, user_id, note)
-    audit_log("referral.admin_adjust", ACTOR_ADMIN_BOT, user_id, {
-        "trainer_id": trainer_id,
-        "days": days,
-        "note": note,
-        "new_balance": new_balance,
-    })
-    sign = "+" if days > 0 else ""
-    await message.answer(
-        f"✅ Реферальный баланс тренера #{trainer_id} изменён на <b>{sign}{days}</b> дней.\n"
-        f"Новый баланс: <b>{new_balance}</b> дней.",
-        parse_mode=ParseMode.HTML,
-    )
-
-
-@router.message(Command("giveaway"))
-async def cmd_giveaway(message: Message) -> None:
-    """Админка розыгрыша коньков: участники, сторис, бан и выгрузка."""
-    if not _is_admin(message.from_user.id if message.from_user else 0):
-        await message.answer(msg.ADMIN_NO_ACCESS)
-        return
-    base = (Settings().webapp_base_url or "").rstrip("/")
-    if not base:
-        await message.answer("WEBAPP_BASE_URL не задан, админка розыгрыша недоступна.")
-        return
-    keyboard = InlineKeyboardMarkup(inline_keyboard=[[
-        InlineKeyboardButton(text="Открыть розыгрыш", web_app=WebAppInfo(url=f"{base}/webapp/admin-giveaway"))
-    ]])
-    await message.answer(
-        "⛸ <b>Розыгрыш коньков</b>\nУчастники, билеты, зачёт сторис и бан.",
-        parse_mode=ParseMode.HTML,
-        reply_markup=keyboard,
-    )
-
-
-def _giveaway_nick_arg(message: Message) -> str | None:
-    parts = (message.text or "").split(maxsplit=1)
-    if len(parts) < 2 or not parts[1].strip():
-        return None
-    return parts[1].strip()
-
-
-@router.message(Command("giveaway_story"))
-async def cmd_giveaway_story(message: Message) -> None:
-    """Засчитать сторис конкурса: /giveaway_story <instagram>."""
-    user_id = message.from_user.id if message.from_user else 0
-    if not _is_admin(user_id):
-        await message.answer(msg.ADMIN_NO_ACCESS)
-        return
-    nick = _giveaway_nick_arg(message)
-    if not nick:
-        await message.answer("Использование: /giveaway_story anna.skate")
-        return
-    from src.application.giveaway import GiveawayError, confirm_story
-    from src.application.trainer_relay_delivery import send_client_plain_notification
-
-    async with async_session_factory() as session:
-        try:
-            result = await confirm_story(session, instagram=nick, admin_telegram_id=int(user_id))
-        except GiveawayError as exc:
-            await message.answer(str(exc))
-            return
-    if result.get("notify"):
-        try:
-            await send_client_plain_notification(
-                telegram_chat_id=int(result["telegram_id"]),
-                html_text=msg.CLIENT_GIVEAWAY_STORY_OK.format(chances=int(result["chances"])),
-            )
-        except Exception:
-            logging.getLogger(__name__).exception("giveaway story notify failed")
-    already = "уже была засчитана" if result.get("already") else "засчитана"
-    await message.answer(
-        f"Сторис @{result['instagram']} {already}. Telegram {result['telegram_id']}, билетов: {result['chances']}."
-    )
-
-
-@router.message(Command("giveaway_unstory"))
-async def cmd_giveaway_unstory(message: Message) -> None:
-    """Снять зачёт сторис: /giveaway_unstory <instagram>."""
-    user_id = message.from_user.id if message.from_user else 0
-    if not _is_admin(user_id):
-        await message.answer(msg.ADMIN_NO_ACCESS)
-        return
-    nick = _giveaway_nick_arg(message)
-    if not nick:
-        await message.answer("Использование: /giveaway_unstory anna.skate")
-        return
-    from src.application.giveaway import GiveawayError, unconfirm_story
-
-    async with async_session_factory() as session:
-        try:
-            result = await unconfirm_story(session, instagram=nick)
-        except GiveawayError as exc:
-            await message.answer(str(exc))
-            return
-    await message.answer(
-        f"Сторис @{result['instagram']} снята. Telegram {result['telegram_id']}, билетов: {result['chances']}."
-    )
-
-
-@router.message(Command("giveaway_export"))
-async def cmd_giveaway_export(message: Message) -> None:
-    """Выгрузка участников и билетов конкурса."""
-    user_id = message.from_user.id if message.from_user else 0
-    if not _is_admin(user_id):
-        await message.answer(msg.ADMIN_NO_ACCESS)
-        return
-    from src.application.giveaway import export_tickets
-
-    async with async_session_factory() as session:
-        report = await export_tickets(session)
-    caption = f"Участников: {report['participant_count']}. Билетов: {report['ticket_count']}."
-    document = BufferedInputFile(report["csv"].encode("utf-8"), filename="glide-giveaway.csv")
-    await message.answer_document(document, caption=caption)
-
-
-@router.message(Command("giveaway_ban"))
-async def cmd_giveaway_ban(message: Message) -> None:
-    """Дисквалифицировать участника: /giveaway_ban @nick."""
-    user_id = message.from_user.id if message.from_user else 0
-    if not _is_admin(user_id):
-        await message.answer(msg.ADMIN_NO_ACCESS)
-        return
-    nick = _giveaway_nick_arg(message)
-    if not nick:
-        await message.answer("Использование: /giveaway_ban anna.skate")
-        return
-    from src.application.giveaway import GiveawayError, disqualify_entry
-
-    async with async_session_factory() as session:
-        try:
-            result = await disqualify_entry(session, instagram=nick)
-        except GiveawayError as exc:
-            await message.answer(str(exc))
-            return
-    already = "уже был в бане" if result.get("already") else "в бане"
-    await message.answer(
-        f"@{result['instagram']} {already}. Telegram {result['telegram_id']}."
-    )
-
-
-@router.message(Command("giveaway_unban"))
-async def cmd_giveaway_unban(message: Message) -> None:
-    """Вернуть участника: /giveaway_unban @nick."""
-    user_id = message.from_user.id if message.from_user else 0
-    if not _is_admin(user_id):
-        await message.answer(msg.ADMIN_NO_ACCESS)
-        return
-    nick = _giveaway_nick_arg(message)
-    if not nick:
-        await message.answer("Использование: /giveaway_unban anna.skate")
-        return
-    from src.application.giveaway import GiveawayError, restore_entry
-
-    async with async_session_factory() as session:
-        try:
-            result = await restore_entry(session, instagram=nick)
-        except GiveawayError as exc:
-            await message.answer(str(exc))
-            return
-    already = "не был в бане" if result.get("already") else "снова в розыгрыше"
-    await message.answer(
-        f"@{result['instagram']} {already}. Telegram {result['telegram_id']}."
-    )
-

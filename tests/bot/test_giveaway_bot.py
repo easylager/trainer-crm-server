@@ -1,4 +1,4 @@
-"""Бот: вход /start giveaway и админ-команды конкурса."""
+"""Бот: вход /start giveaway и админ-команды розыгрыша."""
 
 from __future__ import annotations
 
@@ -77,7 +77,7 @@ async def test_admin_export_sends_csv(monkeypatch: pytest.MonkeyPatch) -> None:
     message.answer_document.assert_awaited()
     kwargs = message.answer_document.await_args.kwargs
     assert "Участников: 2" in kwargs["caption"]
-    assert "Билетов: 7" in kwargs["caption"]
+    assert "Шансов: 7" in kwargs["caption"]
 
 
 @pytest.mark.asyncio
@@ -329,3 +329,54 @@ async def test_cmd_start_giveaway_respects_phase(
         assert button.text == msg.CLIENT_BUTTON_START_ENTRY_GIVEAWAY
         if payload.startswith("giveaway_ref_"):
             assert button.web_app.url == f"{BASE}/webapp/giveaway?ref=7820123456"
+
+
+def _command_names(handler) -> set[str]:
+    from aiogram.filters import Command, CommandStart
+
+    names: set[str] = set()
+    for f in handler.filters or []:
+        if isinstance(f.callback, (Command, CommandStart)):
+            names.update(str(c) for c in f.callback.commands)
+    return names
+
+
+def test_admin_catch_all_message_handler_is_last() -> None:
+    """Общий on_admin_message без фильтров должен стоять после всех команд админ-бота,
+    иначе он перехватывает /giveaway и остальные команды, зарегистрированные ниже."""
+    handlers = admin_handlers.router.message.handlers
+    names = [h.callback.__name__ for h in handlers]
+    assert names[-1] == "on_admin_message"
+    assert handlers[-1].filters in (None, [], ())
+    catch_all_index = names.index("on_admin_message")
+    assert names.count("on_admin_message") == 1
+
+    required = {
+        "giveaway",
+        "giveaway_story",
+        "giveaway_unstory",
+        "giveaway_export",
+        "giveaway_ban",
+        "giveaway_unban",
+        "referral_balance",
+        "referral_adjust",
+    }
+    seen: set[str] = set()
+    for index, handler in enumerate(handlers):
+        commands = _command_names(handler)
+        if commands:
+            assert index < catch_all_index, f"{handler.callback.__name__} стоит после on_admin_message"
+            seen.update(commands)
+    assert required <= seen
+
+
+def test_admin_bot_routers_before_admin_have_no_catch_all() -> None:
+    """winter_admin_router и winter_ops_router подключены раньше admin_router:
+    в них не должно быть message-хэндлеров без фильтров, которые съели бы /giveaway."""
+    from src.bot.winter_admin_bot import ops_router
+    from src.bot.winter_bot import admin_router as winter_admin_router
+
+    for router in (winter_admin_router, ops_router):
+        assert not router.sub_routers
+        for handler in router.message.handlers:
+            assert handler.filters, f"{router.name}: {handler.callback.__name__} без фильтров"

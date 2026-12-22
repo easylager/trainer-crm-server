@@ -81,17 +81,17 @@
       }
       function ticketsWord(n) {
         var a = Math.abs(n) % 100, b = a % 10;
-        if (a > 10 && a < 20) return 'билетов';
-        if (b === 1) return 'билет';
-        if (b >= 2 && b <= 4) return 'билета';
-        return 'билетов';
+        if (a > 10 && a < 20) return 'шансов';
+        if (b === 1) return 'шанс';
+        if (b >= 2 && b <= 4) return 'шанса';
+        return 'шансов';
       }
       function drawKpis() {
         var s = state.summary;
         if (!s) return;
         var cells = [
           [s.participants, 'Участников'],
-          [s.tickets, 'Билетов'],
+          [s.tickets, 'Шансов'],
           [s.stories, 'Сторис засчитано'],
           [s.invited, 'Пришли по ссылке'],
           [s.banned, 'В бане'],
@@ -190,7 +190,7 @@
           // Пока открыт диалог, кнопки карточки выключены: второй тап не откроет второй диалог.
           state.busy[id] = true;
           drawList();
-          askConfirm('Забанить @' + (it ? it.instagram : '') + '? Билеты участника не попадут в розыгрыш.', function (ok) {
+          askConfirm('Забанить @' + (it ? it.instagram : '') + '? Шансы участника не попадут в розыгрыш.', function (ok) {
             if (!ok) {
               state.busy[id] = false;
               drawList();

@@ -95,7 +95,7 @@ async function submitNick(r, nick) {
 }
 
 describe('розыгрыш: бан', () => {
-  it('забаненный не видит «Ты в розыгрыше», билеты, задания, форму и рефералку', async () => {
+  it('забаненный не видит «Ты в розыгрыше», шансы, задания, форму и рефералку', async () => {
     const r = await open({ state: openState({ registered: true, instagram: 'fan.one', disqualified: true, referral_link: 'https://t.me/x' }) });
     assert.equal(r.els.banCard.hidden, false);
     assert.equal(r.els.playCard.hidden, true);
@@ -155,10 +155,18 @@ describe('розыгрыш: ref в localStorage', () => {
 });
 
 describe('розыгрыш: тексты', () => {
-  it('нет «конкурс», «шанс», «Готово» в видимых текстах экрана', () => {
+  it('нет «конкурс», «билет», «Готово» в видимых текстах экрана', () => {
     const visible = html.replace(/<!--[\s\S]*?-->/g, '');
-    assert.doesNotMatch(visible, /конкурс|шанс/i);
+    assert.doesNotMatch(visible, /конкурс|билет/i);
     assert.doesNotMatch(visible, /—/);
-    assert.doesNotMatch(code, /конкурс|шанс|Готово/i);
+    assert.doesNotMatch(code, /конкурс|билет|Готово/i);
+  });
+
+  it('шансы склоняются по-русски: 1 шанс, 3 шанса, 5 шансов, 11 шансов, 21 шанс', async () => {
+    const cases = [[1, 'шанс'], [2, 'шанса'], [3, 'шанса'], [5, 'шансов'], [11, 'шансов'], [21, 'шанс'], [22, 'шанса']];
+    for (const [n, word] of cases) {
+      const r = await open({ state: openState({ registered: true, instagram: 'fan.one', chances: n }) });
+      assert.equal(r.els.chancesOf.textContent, word, String(n));
+    }
   });
 });

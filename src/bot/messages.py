@@ -39,13 +39,13 @@ CLIENT_START_ENTRY_GIVEAWAY = (
     "<b>Розыгрыш коньков: сертификат на 400 BYN</b>\n\n"
     'Подпишись на <a href="https://instagram.com/glide.by">glide.by</a> и '
     '<a href="https://instagram.com/justskate.by">justskate.by</a> в Instagram, '
-    "открой экран розыгрыша и укажи свой ник. Выполняй задания и собирай билеты до 22 января."
+    "открой экран розыгрыша и укажи свой ник. Выполняй задания и собирай шансы до 22 января."
 )
 CLIENT_BUTTON_START_ENTRY_GIVEAWAY = "Участвовать"
 CLIENT_GIVEAWAY_CLOSED = "Розыгрыш коньков уже завершён."
 CLIENT_GIVEAWAY_UPCOMING = "Розыгрыш коньков скоро начнётся."
 CLIENT_GIVEAWAY_STORY_OK = (
-    "Сторис со льда засчитали: +1 билет в розыгрыше сертификата на коньки. Всего у тебя билетов: {chances}."
+    "Сторис со льда засчитали: +1 шанс в розыгрыше сертификата на коньки. Всего у тебя шансов: {chances}."
 )
 CLIENT_FALLBACK = "Катки, расписание и запись — в приложении."
 CLIENT_RINK_QUERY_REPLY = "Катки и расписание — в приложении."

@@ -183,7 +183,7 @@
     var current = Math.max(0, Number(chances || 0));
     var base = Math.max(0, Math.min(5, Number(baseDone || 0)));
     if (els.chancesNum) els.chancesNum.textContent = String(current);
-    if (els.chancesOf) els.chancesOf.textContent = plural(current, 'билет', 'билета', 'билетов');
+    if (els.chancesOf) els.chancesOf.textContent = plural(current, 'шанс', 'шанса', 'шансов');
     if (els.chancesFill) els.chancesFill.style.width = (base / 5 * 100) + '%';
     if (els.chancesMeter) {
       els.chancesMeter.setAttribute('aria-valuemax', '5');
@@ -307,7 +307,7 @@
     if (ended) {
       els.endTitle.textContent = registered ? 'Розыгрыш закончился' : 'Вход закрыт';
       els.endText.textContent = registered
-        ? 'Новых участников и заданий больше не принимаем. Билеты за матч или сторис, которые были до конца розыгрыша, ещё могут добавиться.'
+        ? 'Новых участников и заданий больше не принимаем. Шансы за матч или сторис, которые были до конца розыгрыша, ещё могут добавиться.'
         : 'Розыгрыш уже закрыт, войти больше нельзя.';
       if (registered) {
         els.sumJoin.textContent = 'Вход: засчитано';
@@ -317,7 +317,7 @@
         els.sumInvite.textContent = 'Друзья: ' + inviteCredited + (inviteCredited > 0 ? ' (+' + inviteCredited + ')' : '');
         if (els.sumTotal) {
           var totalTickets = Math.max(0, Number(state.chances || 0));
-          els.sumTotal.textContent = 'Всего ' + plural(totalTickets, 'билет', 'билета', 'билетов') + ': ' + totalTickets;
+          els.sumTotal.textContent = 'Всего ' + plural(totalTickets, 'шанс', 'шанса', 'шансов') + ': ' + totalTickets;
         }
         els.sumStory.textContent = 'Сторис со льда: ' + taskDoneLabel(storyDone);
       }

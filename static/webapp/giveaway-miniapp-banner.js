@@ -8,10 +8,10 @@
   function ticketsWord(n) {
     var a = Math.abs(n) % 100;
     var b = a % 10;
-    if (a > 10 && a < 20) return 'билетов';
-    if (b === 1) return 'билет';
-    if (b >= 2 && b <= 4) return 'билета';
-    return 'билетов';
+    if (a > 10 && a < 20) return 'шансов';
+    if (b === 1) return 'шанс';
+    if (b >= 2 && b <= 4) return 'шанса';
+    return 'шансов';
   }
 
   function subtitle(data) {
