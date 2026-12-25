@@ -88,7 +88,7 @@ async def test_standings_peaks_stakes_and_matches_filter(app_use_test_db, db_ses
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         with patch_client_principal(ME):
             default = (await client.get("/api/webapp/client/hockey/standings")).json()
-            assert default["period"]["kind"] == "season" and default["club"] is None
+            assert default["period"]["kind"] == "month" and default["club"] is None
             assert default["me"]["rank"] == 1 and default["me"]["correct_percent"] == 100
             club = (
                 await client.get("/api/webapp/client/hockey/standings", params={"club": "Юность", "period": "season"})
@@ -121,7 +121,9 @@ async def test_standings_peaks_stakes_and_matches_filter(app_use_test_db, db_ses
             assert st["points_if_winner"] == 40 and st["doubled"] is True
             assert (await client.get("/api/webapp/client/hockey/matches/99999999/stakes")).status_code == 404
             peaks = await client.get("/api/webapp/client/hockey/peaks")
-            assert peaks.status_code == 200 and peaks.json() == {"items": [], "start": None}  # мало ходов: вершин ещё нет
+            body = peaks.json()
+            assert peaks.status_code == 200 and body["items"] == []
+            assert body["start"]["club"] is None and body["start"]["period"]  # таблица открывается на текущем месяце
 
 
 @pytest.mark.asyncio

@@ -45,8 +45,6 @@ PEAK_MIN_MOVES = 3
 # если лидер не дотянул, корона уходит следующему, у кого ходов хватает. Лиг друзей это не касается.
 CROWN_MIN_MOVES = 3
 PEAKS_LIMIT = 3
-# «Таблица» открывается на лучшей вершине, только если там соревнуются хотя бы десятеро с очками.
-TABLE_START_MIN_PLAYERS = 10
 NEIGHBORS = 2
 _PERIOD_RE = re.compile(r"^(\d{4})-(\d{2})$")
 # Годы вне этого окна — мусор из запроса: date/astimezone на краях календаря падают OverflowError (500).
@@ -276,9 +274,7 @@ def crown_eligible(rows: list[Row], *, min_players: int = CROWN_MIN_PLAYERS) -> 
     return len(with_points(rows)) >= min_players
 
 
-def crown_leaders(
-    rows: list[Row], *, min_players: int = CROWN_MIN_PLAYERS, min_moves: int = 0
-) -> list[Row]:
+def crown_leaders(rows: list[Row], *, min_players: int = CROWN_MIN_PLAYERS, min_moves: int = 0) -> list[Row]:
     """Лидеры, которым положена корона: порог ``min_players``, ничья по всем критериям — всем, ноль очков — никому.
 
     ``min_moves`` — у победителя не меньше стольких ходов в срезе: не дотянувший пропускается, корона идёт следующему.
@@ -444,12 +440,10 @@ async def peaks(session: AsyncSession, *, player_key: int, now: datetime) -> lis
     return [_public_peak(r) for r in (await _ranked_slices(session, player_key=player_key, now=now))[:PEAKS_LIMIT]]
 
 
-async def table_start(session: AsyncSession, *, player_key: int, now: datetime) -> dict | None:
-    """Срез, на котором открывается «Таблица»: лучшая вершина, где хотя бы десятеро с очками. Нет — общая таблица."""
-    for r in await _ranked_slices(session, player_key=player_key, now=now):
-        if r["with_points"] >= TABLE_START_MIN_PLAYERS:
-            return {"club": r["club"], "period": r["period"]}
-    return None
+async def table_start(session: AsyncSession, *, player_key: int, now: datetime) -> dict:
+    """Срез, на котором открывается «Таблица»: текущий месяц, все матчи. Сезон остаётся переключателем."""
+    del session, player_key
+    return {"club": None, "period": current_month_period(now).key}
 
 
 def _public_peak(r: dict) -> dict:

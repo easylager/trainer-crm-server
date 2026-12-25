@@ -473,12 +473,16 @@ body.kk-dark .kk-lhead { background: var(--kk-chip); }
 .kk-club { position: relative; display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 8px 2px; min-height: 72px; border-radius: 14px; border: 0; background: var(--kk-chip); color: var(--kk-ink); font: 600 11px/1.15 var(--kk-text); text-align: center; overflow-wrap: anywhere; }
 .kk-club.is-on { background: var(--kk-line); box-shadow: inset 0 0 0 2px var(--kk-gold); }
 .kk-sum--future { border: 1.5px solid var(--kk-gold); background: var(--kk-crownbg); }
-.kk-cta { position: sticky; bottom: 0; max-width: 480px; margin: 0 auto; padding: 10px 20px 14px; background: var(--kk-bg); }
+.kk-cta { position: sticky; bottom: 0; max-width: 480px; margin: 0 auto; padding: 10px 20px 14px; background: var(--kk-bg); display: flex; flex-direction: column; gap: 6px; }
+.kk-cta__err { min-height: 0; font: 500 13px/1.3 var(--kk-text); color: var(--kk-danger); text-align: center; }
+.kk-cta__err:empty { display: none; }
 
 /* ===== coin (TASK-360) ===== */
 /* Золотая монета рядом с матчем: тап — бросок, рулетка выбора команды, барабаны счёта, «ВЫПАЛО». Холст WjisnSqHGkH81nW3VLyZR3.
    Кнопка 44 px, золото 32 px, без текста. Размеры монеты — в em от 32 px, поэтому рисунок масштабируется целиком. */
-.kk-coin { position: relative; z-index: 3; flex: none; width: 44px; height: 44px; padding: 0; border: 0; background: none; display: flex; align-items: center; justify-content: center; perspective: 400px; overflow: visible; }
+.kk-coin { position: relative; z-index: 3; flex: none; width: 44px; min-height: 44px; padding: 0; border: 0; background: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; perspective: 400px; overflow: visible; }
+.kk-coin__lbl { font: 700 9px/1 var(--kk-text); letter-spacing: 0.04em; text-transform: uppercase; color: var(--kk-gold-ink); }
+.kk-yc .kk-coin__lbl { color: #fff; }
 .kk-coin-none { display: none; }
 .kk-cn {
   --kk-coin-hi: #fff3b8; --kk-coin-1: #f5c518; --kk-coin-2: #b88a00; --kk-coin-3: #ffe98a; --kk-coin-4: #f2bf14; --kk-coin-5: #a67700; --kk-coin-6: #fff0a8;
@@ -684,7 +688,7 @@ body.kk-dark .kk-mc, body.kk-dark .kk-ml, body.kk-dark .kk-ml-go { --kk-live: #f
 
 /* Пьедестал лиги: трое лучших, звание под именем; остальные — таблицей ниже. */
 .kk-podium { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; align-items: end; }
-.kk-podium__col { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0; }
+.kk-podium__col { padding: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0; }
 .kk-podium__name { display: flex; align-items: center; justify-content: center; gap: 4px; max-width: 100%; font: 700 14px/1.2 var(--kk-text); }
 .kk-podium__nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .kk-capwrap { position: relative; display: inline-flex; flex: none; }

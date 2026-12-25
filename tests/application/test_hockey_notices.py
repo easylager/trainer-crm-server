@@ -867,7 +867,7 @@ async def test_result_message_has_tribune_line_from_twenty_moves(db_session) -> 
     sasha = next(n for n in notices if n.player_key == SASHA)
     # Вечер из одного матча: «Трибуна» — сразу под строкой матча в «Итоге вечера».
     assert sasha.text.startswith(
-        "<b>Юность — Шахтёр 2:3</b> · твой Шахтёр · <b>+20</b>\n" "Победителя угадали 10% игроков — и ты в их числе."
+        "<b>Юность — Шахтёр 2:3</b> · твой Шахтёр · <b>+20</b>\nПобедителя угадали 10% игроков — и ты в их числе."
     )
 
 
@@ -1001,7 +1001,8 @@ async def test_evening_summary_shows_team_table_moves_and_skips_solo_leagues(db_
         now=at(0, day=1),
     )
     await db_session.execute(
-        text("UPDATE hockey_league_members SET joined_at = :at WHERE league_id = :l"), {"at": at(0, day=1), "l": solo.id}
+        text("UPDATE hockey_league_members SET joined_at = :at WHERE league_id = :l"),
+        {"at": at(0, day=1), "l": solo.id},
     )
 
     tonight = await _match(db_session, "t-now", at(19), home="Неман", away="Гомель")
@@ -1101,6 +1102,128 @@ async def test_board_line_ready_as_soon_as_final_with_points(db_session) -> None
     picks = await evening_picks(db_session, player_key=SASHA, day=at(12).date(), now=at(21, 30))
     assert len(picks) == 1 and picks[0].ready
     assert match_line(picks[0], at(21, 30)).startswith("🎯")
+
+
+@pytest.mark.asyncio
+async def test_board_line_says_waiting_when_match_ended_or_live_window_passed(db_session) -> None:
+    """Табло отличает «идёт» от «ждём итог»: как Mini App, после сверки или трёх часов."""
+    from src.application.kk_evening import evening_picks, match_line
+
+    await _fan(db_session, SASHA, name="Саша")
+    live = await _match(db_session, "ln1", at(19), home="Юность", away="Авиатор")
+    waiting = await _match(db_session, "ln2", at(17), home="Гомель", away="Химик")
+    await make_pick(
+        db_session, player_key=SASHA, display_name="Саша", match_id=live, home_score=5, away_score=2, now=at(10)
+    )
+    await make_pick(
+        db_session, player_key=SASHA, display_name="Саша", match_id=waiting, home_score=3, away_score=1, now=at(10)
+    )
+    await db_session.execute(
+        text("UPDATE hockey_matches SET result_probe = CAST(:p AS jsonb) WHERE id = :i"),
+        {"p": '{"home": 6, "away": 4, "decided_in": "regulation"}', "i": waiting},
+    )
+    picks = {
+        p.match_id: p for p in await evening_picks(db_session, player_key=SASHA, day=at(12).date(), now=at(20, 30))
+    }
+    assert "· идёт" in match_line(picks[live], at(20, 30))
+    assert "· ждём итог" in match_line(picks[waiting], at(20, 30))
+    later = {p.match_id: p for p in await evening_picks(db_session, player_key=SASHA, day=at(12).date(), now=at(22, 5))}
+    assert "· ждём итог" in match_line(later[live], at(22, 5))
+
+
+@pytest.mark.asyncio
+async def test_board_line_says_waiting_when_final_without_points(db_session) -> None:
+    """Счёт уже финальный, очки ещё не легли: табло не пишет «идёт»."""
+    from src.application.kk_evening import evening_picks, match_line
+    from src.application.hockey_matches import set_manual_result
+
+    await _fan(db_session, SASHA, name="Саша")
+    m = await _match(db_session, "fnp", at(19), home="Юность", away="Авиатор")
+    await make_pick(
+        db_session, player_key=SASHA, display_name="Саша", match_id=m, home_score=5, away_score=2, now=at(10)
+    )
+    await set_manual_result(db_session, m, home_score=5, away_score=3, decided_in="regulation", now=at(21, 10))
+    picks = await evening_picks(db_session, player_key=SASHA, day=at(12).date(), now=at(21, 20))
+    assert len(picks) == 1 and picks[0].status == "final" and not picks[0].ready
+    line = match_line(picks[0], at(21, 20))
+    assert "· ждём итог" in line
+    assert "· идёт" not in line
+
+
+@pytest.mark.asyncio
+async def test_waiting_board_edits_once_and_retries_without_a_new_message(db_session, factory) -> None:
+    from src.application.hockey_notices import FAILED
+
+    await _fan(db_session, SASHA)
+    first = await _match(db_session, "refresh1", at(16), home="Гомель", away="Химик")
+    last = await _match(db_session, "refresh2", at(19), home="Юность", away="Авиатор")
+    for m in (first, last):
+        await _pick(db_session, SASHA, m, side="home")
+    await _finish(db_session, first, 6, 4, at(21, 40))
+    io = BoardIO()
+    await deliver(factory, now=at(21, 50), send=Outbox(), evening_io=io.io)
+    assert "· идёт" in io.sent[0][1]
+
+    io.edit_answer = FAILED
+    await deliver(factory, now=at(22, 1), send=Outbox(), evening_io=io.io)
+    assert len(io.sent) == 1
+    io.edit_answer = SENT
+    await deliver(factory, now=at(22, 2), send=Outbox(), evening_io=io.io)
+    await deliver(factory, now=at(22, 3), send=Outbox(), evening_io=io.io)
+    assert len(io.edits) == 2
+    assert "· ждём итог" in io.edits[-1][2]
+    assert len(io.sent) == 1
+
+    await _finish(db_session, last, 5, 3, at(22, 5))
+    await deliver(factory, now=at(22, 6), send=Outbox(), evening_io=io.io)
+    assert len(io.edits) == 3
+    assert "Юность — Авиатор 5:3" in io.edits[-1][2]
+
+
+@pytest.mark.asyncio
+async def test_late_final_edits_open_board_during_quiet_hours(db_session, factory) -> None:
+    """Итог после 23:00 правит уже открытое табло: вчерашний матч не остаётся «идёт» до утра."""
+    await _fan(db_session, SASHA, name="Саша")
+    first = await _match(db_session, "qh1", at(16), home="Гомель", away="Химик")
+    last = await _match(db_session, "qh2", at(19), home="Юность", away="Авиатор")
+    for m in (first, last):
+        await make_pick(db_session, player_key=SASHA, display_name="Саша", match_id=m, side="home", now=at(10))
+    io = BoardIO()
+    await _finish(db_session, first, 6, 4, at(21, 40))
+    await deliver(factory, now=at(21, 50), send=Outbox(), evening_io=io.io)
+    assert len(io.sent) == 1 and "Юность" in io.sent[0][1]
+    await _finish(db_session, last, 5, 3, at(23, 1))
+    await deliver(factory, now=at(23, 10), send=Outbox(), evening_io=io.io)
+    assert len(io.sent) == 1
+    assert io.edits, "правка табло в тихие часы должна уйти без нового сообщения"
+    assert "Юность — Авиатор 5:3" in io.edits[-1][2]
+    assert "· идёт" not in io.edits[-1][2]
+
+
+@pytest.mark.asyncio
+async def test_quiet_hours_failed_board_edit_does_not_send_new_message(db_session, factory) -> None:
+    """Ночью правка не вышла — новое табло не шлём; утром запасной путь снова можно."""
+    from src.application.hockey_notices import GONE
+    from src.application.kk_evening import load_board
+
+    await _fan(db_session, SASHA, name="Саша")
+    first = await _match(db_session, "qe1", at(16), home="Гомель", away="Химик")
+    last = await _match(db_session, "qe2", at(19), home="Юность", away="Авиатор")
+    for m in (first, last):
+        await make_pick(db_session, player_key=SASHA, display_name="Саша", match_id=m, side="home", now=at(10))
+    io = BoardIO()
+    await _finish(db_session, first, 6, 4, at(21, 40))
+    await deliver(factory, now=at(21, 50), send=Outbox(), evening_io=io.io)
+    assert len(io.sent) == 1
+    io.edit_answer = GONE
+    await _finish(db_session, last, 5, 3, at(23, 1))
+    await deliver(factory, now=at(23, 10), send=Outbox(), evening_io=io.io)
+    assert len(io.sent) == 1, "ночью вместо правки нельзя слать новое сообщение"
+    board = await load_board(db_session, player_key=SASHA, day=at(12).date())
+    assert board is not None and not board.closed
+    await deliver(factory, now=at(9, 10, day=11), send=Outbox(), evening_io=io.io)
+    assert len(io.sent) == 2
+    assert "Юность — Авиатор 5:3" in io.sent[-1][1]
 
 
 @pytest.mark.asyncio

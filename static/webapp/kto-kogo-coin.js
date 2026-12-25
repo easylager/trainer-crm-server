@@ -166,7 +166,7 @@
         if (skipTap.id === m.id && Date.now() < skipTap.until) return;
         press(m);
       },
-    }, [face(f)]);
+    }, [face(f), h('span', { class: 'kk-coin__lbl', 'aria-hidden': 'true', text: 'монета' })]);
   }
 
   // ---------- команды во время броска ----------

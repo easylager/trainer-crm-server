@@ -25,7 +25,7 @@ from pathlib import Path
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.application.hockey_game import PICK_CLOSES_BEFORE, POINTS_EXACT
+from src.application.hockey_game import MATCH_LIVE_FOR, PICK_CLOSES_BEFORE, POINTS_EXACT, result_checking
 from src.application.hockey_league_evening import day_bounds, game_day
 from src.application.hockey_slices import Row, club_scope, league_rows, match_clubs, season_period, slice_rows
 from src.application.hockey_teams import display_name as club_name
@@ -113,6 +113,7 @@ class EveningPick:
     points: int | None
     ready: bool  # итог готов к рассылке: final + задержка, не на проверке
     noticed: bool  # итог этого матча игроку уже ушёл (строка hockey_notices kind=result)
+    has_probe: bool = False  # итог уже увидели, ждём вторую сверку
     # Для строки «Трибуны» у вечера из одного матча: сколько ходили за хозяев/гостей и угадали тот же счёт.
     home_picks: int = 0
     away_picks: int = 0
@@ -136,6 +137,7 @@ class EveningPick:
 class Board:
     message_id: int | None
     closed: bool
+    text: str | None = None
 
 
 @dataclass(frozen=True)
@@ -157,6 +159,7 @@ _EVENING_PICKS = text("""
            p.side, p.home_score, p.away_score, p.doubled, p.points,
            -- Как Mini App: итог виден при status=final и посчитанных очках (hold_until приложение не смотрит).
            (m.status = 'final' AND p.points IS NOT NULL) AS ready,
+           (m.result_probe IS NOT NULL) AS has_probe,
            EXISTS (SELECT 1 FROM hockey_notices AS n
                    WHERE n.player_key = p.player_key AND n.match_id = m.id AND n.kind = 'result') AS noticed,
            (SELECT COUNT(*) FROM hockey_picks x WHERE x.match_id = m.id AND x.side = 'home')::int AS home_picks,
@@ -170,11 +173,15 @@ _EVENING_PICKS = text("""
     ORDER BY m.starts_at, m.id
     """)
 
-_BOARD = text("SELECT message_id, closed_at FROM hockey_evening_boards WHERE player_key = :player_key AND day = :day")
+_BOARD = text(
+    "SELECT message_id, closed_at, board_text FROM hockey_evening_boards WHERE player_key = :player_key AND day = :day"
+)
 
 _SAVE_BOARD = text("""
-    INSERT INTO hockey_evening_boards (player_key, day, message_id) VALUES (:player_key, :day, :message_id)
-    ON CONFLICT (player_key, day) DO UPDATE SET message_id = EXCLUDED.message_id, updated_at = now()
+    INSERT INTO hockey_evening_boards (player_key, day, message_id, board_text)
+    VALUES (:player_key, :day, :message_id, :board_text)
+    ON CONFLICT (player_key, day) DO UPDATE SET message_id = EXCLUDED.message_id,
+        board_text = EXCLUDED.board_text, updated_at = now()
     """)
 
 _CLOSE_BOARD = text("""
@@ -197,11 +204,37 @@ async def evening_picks(session: AsyncSession, *, player_key: int, day: date, no
 
 async def load_board(session: AsyncSession, *, player_key: int, day: date) -> Board | None:
     r = (await session.execute(_BOARD, {"player_key": player_key, "day": day})).one_or_none()
-    return None if r is None else Board(message_id=r.message_id, closed=r.closed_at is not None)
+    return None if r is None else Board(message_id=r.message_id, closed=r.closed_at is not None, text=r.board_text)
 
 
-async def save_board(session: AsyncSession, *, player_key: int, day: date, message_id: int | None) -> None:
-    await session.execute(_SAVE_BOARD, {"player_key": player_key, "day": day, "message_id": message_id})
+async def save_board(
+    session: AsyncSession, *, player_key: int, day: date, message_id: int | None, board_text: str | None = None
+) -> None:
+    await session.execute(
+        _SAVE_BOARD, {"player_key": player_key, "day": day, "message_id": message_id, "board_text": board_text}
+    )
+
+
+async def swap_board_text(session: AsyncSession, step: Step, *, expected: str | None, new: str | None) -> bool:
+    """Занять правку без нового итога. Параллельный проход со старым текстом проиграет."""
+    if step.board is None:
+        return False
+    result = await session.execute(
+        text("""
+            UPDATE hockey_evening_boards SET board_text = :new, updated_at = now()
+            WHERE player_key = :player_key AND day = :day AND message_id = :message_id
+              AND closed_at IS NULL AND board_text IS NOT DISTINCT FROM :expected
+            RETURNING player_key
+        """),
+        {
+            "player_key": step.player_key,
+            "day": step.day,
+            "message_id": step.board.message_id,
+            "expected": expected,
+            "new": new,
+        },
+    )
+    return result.first() is not None
 
 
 async def close_board(session: AsyncSession, *, player_key: int, day: date, now: datetime) -> None:
@@ -215,6 +248,17 @@ async def open_board_days(session: AsyncSession, *, now: datetime) -> list[tuple
 
 def is_stuck(p: EveningPick, now: datetime) -> bool:
     return not p.ready and _utc(now) - _utc(p.starts_at) > STUCK_AFTER
+
+
+def needs_board_refresh(p: EveningPick, now: datetime) -> bool:
+    """Табло ещё говорит «идёт», а матч уже ждёт итог или завис: строку надо переписать без нового пуша."""
+    if p.ready or _utc(p.starts_at) > _utc(now):
+        return False
+    return (
+        p.status == "final"
+        or result_checking(p.status, has_probe=p.has_probe)
+        or _utc(now) - _utc(p.starts_at) >= MATCH_LIVE_FOR
+    )
 
 
 def decide(*, player_key: int, day: date, picks: list[EveningPick], board: Board | None, now: datetime) -> Step | None:
@@ -237,6 +281,13 @@ def decide(*, player_key: int, day: date, picks: list[EveningPick], board: Board
             return None  # нечего сообщать: итоги уже ушли иначе (старые итоги до табло)
         return Step(ACTION_FINAL, player_key, day, anchor, fresh, tuple(picks), board)
     if not fresh:
+        if (
+            board is not None
+            and board.message_id is not None
+            and not board.closed
+            and any(needs_board_refresh(p, now) for p in picks)
+        ):
+            return Step(ACTION_BOARD, player_key, day, anchor, (), tuple(picks), board)
         return None
     return Step(ACTION_BOARD, player_key, day, anchor, fresh, tuple(picks), board)
 
@@ -268,7 +319,7 @@ def _gain(p: EveningPick) -> str:
 
 
 def match_line(p: EveningPick, now: datetime) -> str:
-    """Строка табло: итог с очками, либо ожидание («в 19:55», «идёт», «итог позже»)."""
+    """Строка табло: итог с очками, либо ожидание («в 19:55», «идёт», «ждём итог», «итог позже»)."""
     if p.ready:
         mark = "🎯" if p.points else "❌"
         return (
@@ -279,6 +330,8 @@ def match_line(p: EveningPick, now: datetime) -> str:
         state = "итог позже"
     elif _utc(p.starts_at) > _utc(now):
         state = f"в {_hhmm(p.starts_at)}"
+    elif needs_board_refresh(p, now):
+        state = "ждём итог"
     else:
         state = "идёт"
     return f"⏳ {_name(p.home_team)} — {_name(p.away_team)} · твой {_your(p)} · {state}"
@@ -647,6 +700,7 @@ __all__ = [
     "late_text",
     "load_board",
     "match_line",
+    "needs_board_refresh",
     "open_board_days",
     "other_match_line",
     "pick_quip",

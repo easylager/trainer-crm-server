@@ -10,7 +10,8 @@
 
 Бюджет: не больше одного сообщения в день (сутки по Минску) на игрока, кроме итогов. Из повода, что
 мог бы уйти в один проход, выбирается более важный; остальные в тот же день не уходят. Часы тишины
-23:00–09:00 по Минску: ничего не шлём, итог откладывается до утра.
+23:00–09:00 по Минску: новое сообщение не шлём. Уже открытое табло вечера можно править без звука,
+чтобы матч, закрытый после 23:00, не висел «идёт» до утра.
 
 «Своя» команда — «болею за» из настроек, иначе клуб, за который игрок чаще всего ходил за последние
 30 дней; без ходов поводов про команду нет. Включает сам игрок (``remind``), каждый тип отключается
@@ -990,6 +991,8 @@ async def _result_notices(session: AsyncSession, *, now: datetime, cache: dict) 
         if step is None:
             continue
         send = await _evening_send(session, step, picks=picks, now=now, cache=cache)
+        if step.action == ev.ACTION_BOARD and not step.claim and board and board.text == send.board_text:
+            continue
         anchor = step.claim[0] if step.claim else step.anchor_match_id
         out.append(
             Notice(
@@ -1192,6 +1195,18 @@ async def _mfinal_candidates(session: AsyncSession, *, now: datetime, cache: dic
     return out
 
 
+def _silent_board_edit(notice: Notice) -> bool:
+    """Правка уже открытого табло: без нового пуша, можно и в тихие часы."""
+    send = notice.evening
+    if send is None:
+        return False
+    from src.application.kk_evening import ACTION_BOARD, ACTION_FINAL
+
+    step = send.step
+    board = step.board
+    return board is not None and board.message_id is not None and step.action in (ACTION_BOARD, ACTION_FINAL)
+
+
 EVENING_COVERS_OVERTOOK = timedelta(hours=6)
 _EVENING_SENT_SINCE = text("""
     SELECT DISTINCT player_key FROM hockey_notices
@@ -1204,10 +1219,12 @@ async def due_notices(session: AsyncSession, *, now: datetime, overtakes: Iterab
 
     ``overtakes`` — события ``scan_league_ranks`` этого прохода."""
     now = _utc(now)
-    if in_quiet_hours(now):
-        return []
     cache: dict = {}
     out = await _result_notices(session, now=now, cache=cache)
+    if in_quiet_hours(now):
+        # Ночью новое сообщение не шлём. Уже открытое табло можно править без звука:
+        # иначе матч, закрытый после 23:00, до утра висит как «идёт».
+        return [n for n in out if _silent_board_edit(n)]
     # «Перенесли матч» — событийные, вне дневного бюджета (как итоги): об отмене хода сказать обязательно.
     out += await _moved_notices(session, now=now)
     # Исправление уже разосланного итога — тоже вне бюджета и без срока свежести: в тихие часы ждёт до 09:00.
@@ -1560,7 +1577,13 @@ async def deliver(
         # не пишем, строку не занимаем.
         async with session_factory() as session:
             await lock_player(session, notice.player_key)
-            admission = await admit(session, kind=notice.kind, player_key=notice.player_key, now=now)
+            admission = await admit(
+                session,
+                kind=notice.kind,
+                player_key=notice.player_key,
+                now=now,
+                allow_quiet=_silent_board_edit(notice),
+            )
             claimed = True
             if admission.allowed and notice.evening is not None:
                 claimed = await _claim_evening(session, notice)
@@ -1621,8 +1644,8 @@ def _evening_claims(notice: Notice) -> list[tuple[int, str]]:
 
 async def _claim_evening(session: AsyncSession, notice: Notice) -> bool:
     """Занять итоги матчей шага (и «Итог вечера» у финала). Финал идёт, только если занят сам «Итог вечера»:
-    второй проход его не повторит. Табло и поздний итог — если занят хоть один новый итог."""
-    from src.application.kk_evening import ACTION_FINAL
+    второй проход его не повторит. Для правки без нового итога занимаем новый текст табло."""
+    from src.application.kk_evening import ACTION_FINAL, swap_board_text
 
     step = notice.evening.step  # type: ignore[union-attr]
     taken: set[tuple[int, str]] = set()
@@ -1630,7 +1653,12 @@ async def _claim_evening(session: AsyncSession, notice: Notice) -> bool:
         params = {"player_key": notice.player_key, "match_id": match_id, "kind": kind}
         if (await session.execute(_CLAIM, params)).first() is not None:
             taken.add((match_id, kind))
-    ok = (step.anchor_match_id, KIND_EVENING) in taken if step.action == ACTION_FINAL else bool(taken)
+    if step.action == ACTION_FINAL:
+        ok = (step.anchor_match_id, KIND_EVENING) in taken
+    elif not step.claim and step.board is not None and step.board.message_id is not None:
+        ok = await swap_board_text(session, step, expected=step.board.text, new=notice.evening.board_text)
+    else:
+        ok = bool(taken)
     if not ok:
         # Ничего своего не заняли — освобождать нечего, но занятые этим вызовом строки вернём.
         for match_id, kind in taken:
@@ -1640,7 +1668,14 @@ async def _claim_evening(session: AsyncSession, notice: Notice) -> bool:
 
 
 async def _finish_evening(session_factory, notice: Notice, outcome: str, *, now: datetime) -> None:
+    from src.application import kk_evening as ev
+
     async with session_factory() as session:
+        send = notice.evening
+        if send and send.step.action == ev.ACTION_BOARD and not send.step.claim and outcome != SENT:
+            board = send.step.board
+            if board:
+                await ev.swap_board_text(session, send.step, expected=send.board_text, new=board.text)
         for match_id, kind in _evening_claims(notice):
             params = {"player_key": notice.player_key, "match_id": match_id, "kind": kind}
             if outcome == RETRY:
@@ -1653,34 +1688,50 @@ async def _finish_evening(session_factory, notice: Notice, outcome: str, *, now:
 
 
 async def _deliver_evening(session_factory, notice: Notice, *, now: datetime, io: EveningIO) -> str:
-    """Табло: правка, а если не вышло — новое. Финал с табло — только правка (итог в том же сообщении);
-    без табло или правка не вышла — новое. Поздний итог — новым. Номер табло пишем сразу после отправки."""
+    """Табло: правка, а если не вышло и есть новый итог — новое. Финал с табло — правка (итог в том же сообщении);
+    без табло или правка не вышла — новое. Поздний итог — новым. Номер табло пишем сразу после отправки.
+    В тихие часы новое вместо неудачной правки не шлём: иначе после 23:00 придёт пуш."""
     from src.application import kk_evening as ev
 
     send = notice.evening  # type: ignore[assignment]
     step = send.step
     chat = notice.player_key
     board_id = step.board.message_id if step.board is not None else None
+    hold_until_morning = False
     try:
         if step.action == ev.ACTION_BOARD:
             outcome = GONE
             if board_id is not None:
                 outcome = await io.edit(chat, board_id, send.board_text or "", send.board_buttons)
-            if outcome in (GONE, FAILED):
-                outcome, message_id = await io.send(chat, send.board_text or "", send.board_buttons)
-                if outcome == SENT:
-                    async with session_factory() as session:
-                        await ev.save_board(session, player_key=chat, day=step.day, message_id=message_id)
-                        await session.commit()
+            if outcome in (GONE, FAILED) and not step.claim:
+                # Без нового итога нельзя заменять правку новым сообщением.
+                outcome = RETRY
+            elif outcome in (GONE, FAILED):
+                if in_quiet_hours(now) and board_id is not None:
+                    outcome = RETRY
+                    hold_until_morning = True
+                else:
+                    outcome, message_id = await io.send(chat, send.board_text or "", send.board_buttons)
+                    board_id = message_id
+            if outcome == SENT and step.claim:
+                async with session_factory() as session:
+                    await ev.save_board(
+                        session, player_key=chat, day=step.day, message_id=board_id, board_text=send.board_text
+                    )
+                    await session.commit()
         elif step.action == ev.ACTION_FINAL and board_id is not None and send.board_text and not send.final_text:
             # Табло уже было: дописываем итог правкой, второе сообщение не шлём (TASK-439).
             outcome = await io.edit(chat, board_id, send.board_text, send.board_buttons)
             if outcome in (GONE, FAILED):
-                outcome, message_id = await io.send(chat, send.board_text, send.board_buttons)
-                if outcome == SENT and message_id is not None:
-                    async with session_factory() as session:
-                        await ev.save_board(session, player_key=chat, day=step.day, message_id=message_id)
-                        await session.commit()
+                if in_quiet_hours(now):
+                    outcome = RETRY
+                    hold_until_morning = True
+                else:
+                    outcome, message_id = await io.send(chat, send.board_text, send.board_buttons)
+                    if outcome == SENT and message_id is not None:
+                        async with session_factory() as session:
+                            await ev.save_board(session, player_key=chat, day=step.day, message_id=message_id)
+                            await session.commit()
             if outcome == SENT:
                 async with session_factory() as session:
                     await ev.close_board(session, player_key=chat, day=step.day, now=now)
@@ -1697,7 +1748,7 @@ async def _deliver_evening(session_factory, notice: Notice, *, now: datetime, io
     if outcome == GONE:
         outcome = BLOCKED
     key = ("evening", chat, step.day, step.action)
-    if outcome == RETRY and not _attempt(key):
+    if outcome == RETRY and not hold_until_morning and not _attempt(key):
         outcome = FAILED
     if outcome != RETRY:
         _RETRIES.pop(key, None)

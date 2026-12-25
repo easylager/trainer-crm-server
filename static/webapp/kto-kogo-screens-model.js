@@ -621,7 +621,6 @@
   /** Периоды таблицы: сезон и месяцы с первого игрового. Закрытый месяц с моей короной помечен. */
   function periodChoices(seasonTitle, nowIso, crowns) {
     var cur = monthKey(nowIso);
-    var out = [{ key: 'season', label: cap(seasonTitle || 'сезон'), note: 'все матчи сезона', crown: false }];
     var y = Number(FIRST_MONTH.slice(0, 4));
     var m = Number(FIRST_MONTH.slice(5, 7));
     var months = [];
@@ -632,10 +631,19 @@
       m += 1;
       if (m > 12) { m = 1; y += 1; }
     }
-    months.reverse().forEach(function (key) {
+    months.reverse();
+    var out = [];
+    months.forEach(function (key) {
       var mine = (crowns || []).some(function (c) { return c.period === key && (c.kind === 'month'); });
-      out.push({ key: key, label: cap(MONTH_NOM[Number(key.slice(5, 7)) - 1]), note: key === cur ? 'идёт' : 'закрыт', crown: mine });
+      var row = { key: key, label: cap(MONTH_NOM[Number(key.slice(5, 7)) - 1]), note: key === cur ? 'идёт' : 'закрыт', crown: mine };
+      if (key === cur) {
+        out.push(row);
+        out.push({ key: 'season', label: cap(seasonTitle || 'сезон'), note: 'все матчи сезона', crown: false });
+      } else {
+        out.push(row);
+      }
     });
+    if (!out.length) out.push({ key: 'season', label: cap(seasonTitle || 'сезон'), note: 'все матчи сезона', crown: false });
     return out;
   }
 
@@ -649,9 +657,16 @@
     return n + NBSP + Base.plural(n, 'ход', 'хода', 'ходов');
   }
 
+  function perMove(points, played) {
+    if (!played) return '0';
+    var n = Math.round((Number(points) / played) * 10) / 10;
+    return String(n).replace('.', ',');
+  }
+
   function rowSub(r) {
-    // Место решают очки, потом точные счета и меньшее число ходов: показываем то, по чему идёт сортировка.
-    return movesWord(r.played) + (r.exact > 0 ? ' · ' + r.exact + NBSP + 'в' + NBSP + 'точку' : '');
+    // Сортировка прежняя: сумма, потом точные, потом меньше ходов. Рядом с суммой видно точность.
+    var exact = r.exact > 0 ? ' · ' + r.exact + NBSP + 'в' + NBSP + 'точку' : '';
+    return movesWord(r.played) + ' · ' + perMove(r.points, r.played) + NBSP + 'очк. за ход' + exact;
   }
 
   function spaced(n) {
@@ -718,13 +733,14 @@
         : 'В конце сезона первому — звание «Знаток сезона ' + (seasonTitle || '').replace(/^сезон /, '') + '». Значок у имени — все короны игрока: месяцы, клубы, лиги.';
     }
     var title = periodLabel(periodKey).toLowerCase();
+    var rule = ' У победителя должно быть хотя бы три хода за месяц.';
     if (tableCrownMuted(view, periodKey)) {
       var n = (view && view.players_with_points) || 0;
-      return 'Корона за ' + title + team + ' появится, когда в таблице будет минимум трое игроков с очками. Сейчас — ' + HOW_MANY[n] + '.';
+      return 'Корона за ' + title + team + ' появится, когда в таблице будет минимум трое игроков с очками. Сейчас — ' + HOW_MANY[n] + '.' + rule;
     }
     var me = view && view.me;
     var tail = me ? (me.rank === 1 ? ' Сейчас первое место твоё.' : ' До первого места — ' + Base.points((view && view.to_crown) || 0) + '.') : '';
-    return 'Корона за ' + title + team + ' — у лидера после последнего матча месяца. Придёт в течение двух суток.' + tail;
+    return 'Корона за ' + title + team + ' — у лидера с тремя или более ходами за месяц. Придёт в течение двух суток после последнего матча.' + tail;
   }
 
   /** Мало игроков с очками: таблица честная, короны нет. Позвать болельщиков клуба. */
@@ -735,19 +751,25 @@
     var label = sliceLabel(club, periodLabel(periodKey, '').toLowerCase());
     return {
       head: n ? label + ' — ' + n + NBSP + Base.plural(n, 'игрок', 'игрока', 'игроков') + ' с очками' : label + ' — пока никого',
-      body: 'Таблица уже открыта. Корона появится, когда очки будут хотя бы у троих.',
+      body: periodKey === 'season' ? 'Таблица уже открыта. В конце сезона первому — звание знатока.' :
+        'Для короны нужны очки хотя бы у троих игроков и минимум три хода за месяц у победителя.',
       invite: 'Создать лигу и' + NBSP + 'позвать',
     };
   }
 
-  /**
-   * Строка над кнопкой «Сделать ход», если в срезе нет моих ходов. canMove === false — открытых матчей нет,
-   * кнопки не будет (TASK-437): строка не зовёт делать ход, которого сделать негде.
-   */
+  /** Первый доступный ход в выбранном срезе, с учётом границы месяца по Минску. */
+  function tableMatch(items, club, periodKey, nowIso) {
+    var season = periodKey === 'season' && seasonTitleFor(nowIso);
+    return nearestOpen((items || []).filter(function (m) {
+      return !m.my_pick && (!club || isClubMatch(m, club)) &&
+        (season ? seasonTitleFor(m.starts_at) === season : monthKey(m.starts_at) === periodKey);
+    }));
+  }
+
   function noMeLine(club, periodKey, nowIso, canMove) {
     var closed = periodKey !== 'season' && periodKey !== monthKey(nowIso);
     if (closed) return 'В этом периоде у тебя не было ходов — загляни в другой';
-    if (canMove === false) return 'Ближайших матчей пока нет. С первым ходом появишься в этой таблице';
+    if (canMove === false) return 'В этой таблице пока нет твоих очков. Здесь появятся результаты твоих ходов за выбранный период.';
     return 'Сделай первый ход' + (club ? ' на матч ' + clubGen(club) : '') + ' — и появишься в этой таблице';
   }
 
@@ -755,15 +777,17 @@
     return sliceLabel(p.club, p.period_title) + ' · ' + p.rank + NBSP + 'место';
   }
 
-  /** Какую таблицу открыть кнопкой «Таблица»: выбранную руками, иначе лучшую вершину, иначе общую. */
-  function tableStartArgs(choice, start) {
+  /** Какую таблицу открыть кнопкой «Таблица»: выбранную руками, иначе срез сервера, иначе текущий месяц. */
+  function tableStartArgs(choice, start, nowIso) {
     var s = choice || start;
-    return { club: (s && s.club) || null, period: (s && s.period) || 'season' };
+    var month = monthKey(nowIso || new Date().toISOString());
+    return { club: (s && s.club) || null, period: (s && s.period) || month };
   }
 
-  /** Общая таблица — все матчи за сезон. */
-  function isGeneralTable(a) {
-    return !a.club && (a.period || 'season') === 'season';
+  /** Общая таблица — все матчи текущего месяца. */
+  function isGeneralTable(a, nowIso) {
+    var month = monthKey(nowIso || new Date().toISOString());
+    return !a.club && (!a.period || a.period === month);
   }
 
   /** Плитка «Твоя вершина» на хабе. */
@@ -918,7 +942,7 @@
     if (leagueCrownMuted(l)) {
       return 'Корону лиги получит лидер, когда очки будут хотя бы у двоих. ' + (leagueWithPoints(l) ? 'Пока очки только у одного.' : 'Пока их нет ни у кого.');
     }
-    if (tab === 'month' && l.period) {
+    if (tab === 'month' && l.period && l.monthly_crowns !== false) {
       var mon = periodLabel(l.period.key).toLowerCase();
       var base = 'Корону лиги за ' + mon + ' заберёт лидер после последнего матча месяца.';
       if (!me) return base;
@@ -1643,6 +1667,11 @@
    * awaiting (ходы на несыгранные матчи, число из /matches; не число — список не загрузился, «не знаем» = нет),
    * me (строка сезона: есть очки за сыгранные), ходы в загруженных матчах и успешные ходы этой сессии.
    */
+  /** Правила доступны с первого открытия профиля. */
+  function showPointsRules(profile) {
+    return !!profile;
+  }
+
   function isFirstPick(o) {
     o = o || {};
     if (typeof o.awaiting !== 'number' || o.awaiting !== 0) return false;
@@ -1678,7 +1707,7 @@
    */
   function shouldAskWrite(o) {
     o = o || {};
-    // remind === false — сам выключил или после «Не сейчас». true/null у новичка без права писать — как раз повод для подводки.
+    // «Не сейчас» запоминается отдельно от настройки сообщений.
     if (o.first !== true || o.asked === true || o.remind === false || o.sheet) return false;
     if (!o.tg || !o.wa || typeof o.wa.writeAccessState !== 'function') return false;
     try {
@@ -1868,6 +1897,7 @@
     tableCrownLine: tableCrownLine,
     tableCrownMuted: tableCrownMuted,
     fewPlayers: fewPlayers,
+    tableMatch: tableMatch,
     noMeLine: noMeLine,
     peakChip: peakChip,
     peakTile: peakTile,
@@ -1918,6 +1948,7 @@
     WRITE_ASK: WRITE_ASK,
     WRITE_ASK_KEY: WRITE_ASK_KEY,
     isFirstPick: isFirstPick,
+    showPointsRules: showPointsRules,
     writeAskMemo: writeAskMemo,
     shouldAskWrite: shouldAskWrite,
     answerWriteAsk: answerWriteAsk,

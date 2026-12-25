@@ -346,7 +346,7 @@
     },
     render: function () {
       var p = page();
-      var kids = [K.topbar(S.MATCHES_TITLE, SUB[league()] + ' · сезон'), summary(p), tabs()];
+      var kids = [K.topbar(S.MATCHES_TITLE, SUB[league()]), summary(p), tabs()];
       if (ml.mode === 'all') kids.push(chips());
       return [h('main', { class: 'kk-main kk-ml' }, kids.concat(body(p)))];
     },

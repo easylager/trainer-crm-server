@@ -219,6 +219,7 @@ def _table_row(row: LeagueRow, player_key: int, titles: dict | None = None) -> d
         "played": row.played,
         "correct_percent": None if not row.played else round(100 * row.correct / row.played),
         "is_me": row.player_key == player_key,
+        "pid": row.pid,
         "title": (titles or {}).get(row.player_key),
     }
 

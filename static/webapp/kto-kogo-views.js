@@ -20,7 +20,7 @@
     if (m.status === 'cancelled') return 'cancelled';
     if (m.status === 'final') return 'final';
     if (m.open) return 'open';
-    return 'live';
+    return S.matchPhase(m, new Date()) === 'waiting' ? 'waiting' : 'live';
   }
 
   function name(team) {
@@ -277,16 +277,20 @@
     var live = m.live;
     var mine = m.my_pick;
     var review = m.status === 'review';
+    var waiting = phase(m) === 'waiting';
+    var stale = waiting && S.isStale(m, new Date());
     var colors = M.pairColors(m.home, m.away);
-    var stamp = S.liveStamp(live);
+    var stamp = waiting ? S.waitNote(state.remind === true) : S.liveStamp(live);
+    var status = review ? 'ИТОГ ПРОВЕРЯЕМ' : stale ? 'БЕЗ ИТОГА' : waiting ? 'ЖДЁМ ИТОГ' : live ? 'ИДЁТ' : 'ХОДЫ ЗАКРЫТЫ';
     var points = live && mine ? S.livePoints(mine, live) : null; // только для мест в таблицах, на экране не показываем
     var score = h('span', { class: 'kk-score', 'aria-live': 'polite', text: live ? live.home_score + ' : ' + live.away_score : '– : –' });
+    var canMove = !!S.nearestOpen(state.matches);
     var out = [
       h('main', { class: 'kk-main' }, [
         h('div', { class: 'kk-top' }, [h('button', { type: 'button', class: 'kk-round', 'aria-label': 'Назад', onclick: K.back }, [icon(I.back)]), h('span', { class: 'kk-sub', text: leagueTag(m) })]),
         h('section', { class: 'kk-card' }, [
           h('div', { class: 'kk-live' }, [
-            h('span', { class: 'kk-live__st' }, [h('span', { class: 'kk-dot', 'aria-hidden': 'true' }), review ? 'ИТОГ ПРОВЕРЯЕМ' : live ? 'ИДЁТ' : 'ХОДЫ ЗАКРЫТЫ']),
+            h('span', { class: 'kk-live__st' }, [h('span', { class: 'kk-dot', 'aria-hidden': 'true' }), status]),
             h('span', { class: 'kk-sub', text: stamp }),
           ]),
           movedNote(m),
@@ -309,7 +313,7 @@
       body.appendChild(placesBlock(m, points));
       body.appendChild(duelsBlock(m));
     } else {
-      body.appendChild(K.emptyCard('ХОДЫ ЗАКРЫТЫ', 'Этот матч без твоего хода. Ход можно сделать на ближайшие.', h('button', { type: 'button', class: 'kk-btn kk-btn--alt', onclick: function () { K.reset('hub', {}); }, text: 'К ближайшим матчам' })));
+      body.appendChild(K.emptyCard(waiting ? 'ЖДЁМ ИТОГ' : 'ХОДЫ ЗАКРЫТЫ', canMove ? 'Этот матч без твоего хода. Ход можно сделать на ближайшие.' : 'Этот матч без твоего хода.', h('button', { type: 'button', class: 'kk-btn kk-btn--alt', onclick: function () { K.reset('hub', {}); }, text: 'К ближайшим матчам' })));
     }
     body.appendChild(crowdBlock(m));
     var pageLink = matchPageLink(m);
@@ -528,7 +532,8 @@
         main.appendChild(h('div', { class: 'kk-resh' }, [
           h('div', { class: 'kk-col' }, [
             h('span', { class: 'kk-lbl', text: 'ТВОЙ ХОД ' + (mine.home_score != null ? mine.home_score + ':' + mine.away_score : 'ЗА ' + name(m[mine.side]).toUpperCase()) }),
-            h('h2', { class: 'kk-h2 kk-h2--xl', text: pts == null ? 'Считаем очки' : S.resultHead(pts) }),
+            h('h2', { class: 'kk-h2 kk-h2--xl', text: pts == null ? (state.pointsStuck[m.id] ? 'Очки ещё не пришли' : 'Считаем очки') : S.resultHead(pts) }),
+            pts == null && state.pointsStuck[m.id] ? h('button', { type: 'button', class: 'kk-btn kk-btn--alt kk-btn--sm', onclick: function () { delete state.pointsStuck[m.id]; pollPoints(); K.render(); }, text: 'Проверить ещё раз' }) : null,
             pts === 0 ? h('span', { class: 'kk-tx', text: S.missLine(next, new Date()) }) : null,
             pts && mine.doubled ? h('span', { class: 'kk-sub', text: 'с козырем' }) : null,
           ]),
@@ -603,7 +608,11 @@
       return K.fetchMatch(args.id).then(function (fresh) {
         var pts = fresh && fresh.my_pick && fresh.my_pick.points;
         if (pts == null) {
-          if (++tries >= 12) K.stopPoll();
+          if (++tries >= 12) {
+            K.stopPoll();
+            if (fresh) state.pointsStuck[fresh.id] = true;
+            K.render();
+          }
           return false;
         }
         K.stopPoll();
@@ -634,7 +643,7 @@
           K.api('POST', '/client/hockey/matches/' + m.id + '/seen').catch(function () {});
           if (!state.leagues) K.loadLeagues().catch(function () {});
         }
-        if (ph === 'live') {
+        if (ph === 'live' || ph === 'waiting') {
           K.poll('match', 45000, function (args) {
             return K.fetchMatch(args.id).then(function (fresh) {
               if (fresh && phase(fresh) === 'final') K.replace('match', args);
@@ -671,7 +680,7 @@
       var ph = phase(m);
       if (ph === 'cancelled') return cancelledView(m);
       if (ph === 'final') return finalView(m);
-      if (ph === 'live') return liveView(m);
+      if (ph === 'live' || ph === 'waiting') return liveView(m);
       return openView(m);
     },
     sheet: function (s) {

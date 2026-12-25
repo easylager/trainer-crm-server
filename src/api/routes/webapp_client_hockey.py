@@ -326,7 +326,9 @@ async def put_client_hockey_pick(
 
 async def _my_season_row(session: AsyncSession, player_key: int, now: datetime):
     # Строка берётся из короткого кэша среза: таблицу всего сезона не считаем на каждое открытие экрана.
-    return await slice_row_of(session, scope=club_scope(None), period=parse_period(None, now), player_key=player_key)
+    return await slice_row_of(
+        session, scope=club_scope(None), period=parse_period("season", now), player_key=player_key
+    )
 
 
 async def _outfits_by_pid(session: AsyncSession, rows: list, keys, *, now: datetime) -> dict:
@@ -347,11 +349,11 @@ async def _outfits_by_pid(session: AsyncSession, rows: list, keys, *, now: datet
 @router.get("/client/hockey/standings")
 async def get_client_hockey_standings(
     club: str | None = Query(None, description="клуб — только его матчи; пусто — «Все»"),
-    period: str = Query("season", description="season | month | 2026-11"),
+    period: str = Query("month", description="season | month | 2026-11"),
     principal: MiniAppPrincipal = Depends(get_client_miniapp_principal),
     session: AsyncSession = Depends(get_session),
 ) -> dict:
-    """Таблица среза «команда × период»: по умолчанию «Все · Сезон».
+    """Таблица среза «команда × период»: по умолчанию «Все · текущий месяц».
 
     ``me`` — ``null``, если игрок в этом срезе не ходил (новичок видит плашку, а не строку с нулём).
     """
@@ -387,7 +389,7 @@ async def get_client_hockey_peaks(
 ) -> dict:
     """«Твои вершины»: три среза, где у игрока лучшее место. Пусто, пока нет среза с тремя игроками и тремя ходами.
 
-    ``start`` — срез, на котором открывается «Таблица» (вершина, где от десяти с очками); ``null`` — общая таблица.
+    ``start`` — общая таблица текущего месяца.
     """
     key, now = client_catalog_telegram_key(principal), datetime.now(timezone.utc)
     return {

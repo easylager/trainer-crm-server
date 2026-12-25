@@ -355,10 +355,19 @@ async def admit(
     now: datetime,
     config: GateConfig | None = None,
     recheck: Recheck | None = None,
+    allow_quiet: bool = False,
 ) -> Admission:
     """Можно ли прямо сейчас отправить ``kind`` игроку ``player_key``. Любая ошибка — отказ."""
     try:
-        return await _admit(session, kind=kind, player_key=player_key, now=now, config=config, recheck=recheck)
+        return await _admit(
+            session,
+            kind=kind,
+            player_key=player_key,
+            now=now,
+            config=config,
+            recheck=recheck,
+            allow_quiet=allow_quiet,
+        )
     except Exception as exc:  # noqa: BLE001 — закрыто по умолчанию: сомнение значит «не писать»
         logger.warning("kk_notify gate error for %s/%s", kind, player_key, exc_info=True)
         return Admission(False, f"{ERROR_PREFIX}{type(exc).__name__}")
@@ -372,6 +381,7 @@ async def _admit(
     now: datetime,
     config: GateConfig | None,
     recheck: Recheck | None,
+    allow_quiet: bool = False,
 ) -> Admission:
     policy = KIND_POLICY.get(kind)
     if policy is None:
@@ -414,7 +424,16 @@ async def _admit(
             params = {"player_key": player_key, "kind": kind, "since": week_start, "until": week_end}
             if int((await session.execute(_KIND_SENT, params)).scalar_one()) >= policy.kind_weekly_cap:
                 return Admission(False, KIND_WEEKLY_LIMIT)
-        return await _limits(session, policy, kind=kind, player_key=player_key, now=now, cfg=cfg, recheck=recheck)
+        return await _limits(
+            session,
+            policy,
+            kind=kind,
+            player_key=player_key,
+            now=now,
+            cfg=cfg,
+            recheck=recheck,
+            allow_quiet=allow_quiet,
+        )
 
     prefs = (await session.execute(_PREFS, {"player_key": player_key})).one()
     if prefs.bot_blocked_at is not None:
@@ -442,7 +461,16 @@ async def _admit(
     paused = prefs.notify_paused_until is not None and _utc(prefs.notify_paused_until) > _utc(now)
     if policy.new and policy.respects_pause and paused:
         return Admission(False, PAUSED)
-    return await _limits(session, policy, kind=kind, player_key=player_key, now=now, cfg=cfg, recheck=recheck)
+    return await _limits(
+        session,
+        policy,
+        kind=kind,
+        player_key=player_key,
+        now=now,
+        cfg=cfg,
+        recheck=recheck,
+        allow_quiet=allow_quiet,
+    )
 
 
 async def _limits(
@@ -454,9 +482,10 @@ async def _limits(
     now: datetime,
     cfg: GateConfig | None,
     recheck: Recheck | None,
+    allow_quiet: bool = False,
 ) -> Admission:
     """Общая часть для обеих семей: тихие часы, бюджеты, свежесть повода, сухой прогон."""
-    if in_quiet_hours(now):
+    if in_quiet_hours(now) and not allow_quiet:
         return Admission(False, QUIET)
 
     if policy.budgeted:

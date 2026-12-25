@@ -29,6 +29,7 @@
     double: null,
     doubles: [],
     drafts: {}, // id матча → черновик счёта [дома, в гостях], пока он не ушёл на сервер или это ничья
+    pointsStuck: {}, // id матча → опрос «Считаем очки» сдался, показать «Проверить ещё раз»
     scoreOpen: {}, // id матча → раскрыты степперы в строке дня
     matchesFailed: false, // список матчей не загрузился (нет сети) — хаб показывает «Повторить»
     matchesFresh: false, // матчи только что загрузил boot: хабу при первом входе перезапрашивать их незачем
@@ -392,6 +393,7 @@
    */
   function enter(next) {
     var prev = state.stack;
+    if (window.KK && window.KK.hubCards && window.KK.hubCards.flushDrafts) window.KK.hubCards.flushDrafts();
     stopPoll();
     if (!M.commitNav(prev, next || prev.slice(), showStack)) {
       try { toast('Не получилось открыть — попробуй ещё раз'); } catch (e) { /* */ }

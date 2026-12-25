@@ -259,6 +259,7 @@ async def test_captain_gives_outfit_seen_in_league_table_and_standings(app_use_t
             assert row["head"]["item"] == "bucket" and r.json()["captain"]["award"]["from_me"] is True
             table = (await client.get(f"/api/webapp/client/hockey/leagues/{league_id}")).json()
             by = {x["display_name"]: x for x in table["items"]}
+            assert by["Саша"]["pid"] == sasha and by["Аня"]["pid"] == anya
             assert by["Саша"]["head"]["item"] == "bucket" and by["Макс"]["captain"] is True
             assert by["Аня"]["head"] is None and not by["Аня"]["captain"]
             # Себе — тоже можно; «me» в общей таблице есть всегда, если ходил: там и проверяем экипировку снаружи.

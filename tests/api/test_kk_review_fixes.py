@@ -195,6 +195,14 @@ def test_d_parse_period_rejects_absurd_years(raw: str) -> None:
         parse_period(raw, NOV)
 
 
+def test_parse_period_defaults_to_season() -> None:
+    """Пустой период — сезон: месяц задаёт только экран таблицы, не общий разбор."""
+    from src.application.hockey_slices import parse_period
+
+    assert parse_period(None, NOV).kind == "season"
+    assert parse_period("month", NOV).kind == "month"
+
+
 @pytest.mark.parametrize(
     "kwargs",
     [

@@ -264,17 +264,18 @@ describe('таблица', () => {
     assert.deepEqual(rows.slice(49).map((x) => (x.type === 'gap' ? 'gap' : x.r.rank)), [50, 'gap', 213, 214, 215]);
   });
   it('подпись строки, шапка, периоды', () => {
-    assert.equal(S.rowSub(r(1, { played: 34, exact: 2, correct_percent: 64 })), '34' + NBSP + 'хода · 2' + NBSP + 'в' + NBSP + 'точку');
-    assert.equal(S.rowSub(r(1, { played: 12, exact: 0, correct_percent: 67 })), '12' + NBSP + 'ходов');
-    assert.equal(S.rowSub(r(1, { played: 1, correct_percent: null })), '1' + NBSP + 'ход');
+    assert.equal(S.rowSub(r(1, { played: 34, exact: 2, points: 340, correct_percent: 64 })), '34' + NBSP + 'хода · 10' + NBSP + 'очк. за ход · 2' + NBSP + 'в' + NBSP + 'точку');
+    assert.equal(S.rowSub(r(1, { played: 12, exact: 0, points: 150, correct_percent: 67 })), '12' + NBSP + 'ходов · 12,5' + NBSP + 'очк. за ход');
+    assert.equal(S.rowSub(r(1, { played: 1, points: 20, correct_percent: null })), '1' + NBSP + 'ход · 20' + NBSP + 'очк. за ход');
     assert.equal(S.tableCaption({ players: 1380 }, null), '1' + NBSP + '380' + NBSP + 'игроков · Динамо и вся Экстралига');
     assert.equal(S.tableCaption({ players: 3 }, 'Шахтер'), '3' + NBSP + 'игрока · только матчи Шахтёра');
     const periods = S.periodChoices('сезон 2026/27', '2026-12-10T09:00:00Z', [{ kind: 'month', period: '2026-11', club: null }]);
-    assert.deepEqual(periods.map((p) => p.key), ['season', '2026-12', '2026-11']);
-    assert.deepEqual(periods.map((p) => p.note), ['все матчи сезона', 'идёт', 'закрыт']);
+    assert.deepEqual(periods.map((p) => p.key), ['2026-12', 'season', '2026-11']);
+    assert.deepEqual(periods.map((p) => p.note), ['идёт', 'все матчи сезона', 'закрыт']);
     assert.equal(periods[2].crown, true);
-    assert.equal(periods[1].crown, false);
-    assert.equal(periods[0].label, 'Сезон 2026/27');
+    assert.equal(periods[0].crown, false);
+    assert.equal(periods[0].label, 'Декабрь');
+    assert.equal(periods[1].label, 'Сезон 2026/27');
   });
   it('мало игроков: честная плашка и приглашение; три и больше — без плашки', () => {
     const few = S.fewPlayers({ players_with_points: 2 }, 'Лида', '2026-11');
@@ -282,6 +283,16 @@ describe('таблица', () => {
     assert.equal(few.invite, 'Создать лигу и\u00a0позвать');
     assert.equal(S.fewPlayers({ players_with_points: 3 }, 'Лида', '2026-11'), null);
     assert.match(S.fewPlayers({ players_with_points: 0 }, null, 'season').head, /пока никого/);
+  });
+  it('ход в таблице учитывает клуб, месяц по Минску и уже сделанные ходы', () => {
+    const now = '2026-12-30T12:00:00Z';
+    const match = { id: 1, status: 'scheduled', open: true, home_team: 'Юность', away_team: 'Лида', starts_at: '2026-12-31T20:59:00Z' };
+    const january = { ...match, id: 2, starts_at: '2026-12-31T21:00:00Z' };
+    assert.equal(S.tableMatch([january], null, '2026-12', now), null);
+    assert.equal(S.tableMatch([match], 'Неман', '2026-12', now), null);
+    assert.equal(S.tableMatch([january, match], 'Лида', '2026-12', now), match);
+    assert.equal(S.tableMatch([{ ...match, my_pick: {} }], null, '2026-12', now), null);
+    assert.equal(S.tableMatch([january], null, 'season', now), january);
   });
   it('плашка новичка: сезон и текущий месяц — «первый ход», закрытый месяц — «не было ходов»', () => {
     assert.match(S.noMeLine(null, 'season', '2026-11-06T09:00:00Z'), /^Сделай первый ход/);
@@ -291,7 +302,7 @@ describe('таблица', () => {
   it('TASK-437: открытых матчей нет — строка не зовёт сделать ход; «0 игроков» не пишем', () => {
     const line = S.noMeLine(null, 'season', '2026-11-06T09:00:00Z', false);
     assert.doesNotMatch(line, /^Сделай/);
-    assert.match(line, /Ближайших матчей пока нет/);
+    assert.match(line, /В этой таблице пока нет твоих очков/);
     assert.match(S.noMeLine(null, 'season', '2026-11-06T09:00:00Z', true), /^Сделай первый ход/);
     assert.equal(S.tableCaption({ players: 0 }, null), 'Пока никого · Динамо и вся Экстралига');
     assert.equal(S.tableCaption({}, 'Шахтер'), 'Пока никого · только матчи Шахтёра');
@@ -299,18 +310,18 @@ describe('таблица', () => {
   });
   it('строка про корону: порог трёх, моё положение, звание сезона', () => {
     const view = { players_with_points: 5, me: { rank: 3 }, to_crown: 20 };
-    assert.match(S.tableCrownLine(view, 'Юность', '2026-11', 'сезон 2026/27'), /^Корона за ноябрь по матчам Юности — у лидера после последнего матча месяца\. Придёт в течение двух суток\. До первого места — 20.очков\.$/);
+    assert.match(S.tableCrownLine(view, 'Юность', '2026-11', 'сезон 2026/27'), /^Корона за ноябрь по матчам Юности — у лидера с тремя или более ходами за месяц\. Придёт в течение двух суток после последнего матча\. До первого места — 20.очков\.$/);
     assert.equal(S.tableCrownMuted(view, '2026-11'), false);
-    assert.match(S.tableCrownLine({ players_with_points: 5, me: { rank: 1 }, to_crown: 0 }, null, '2026-11', ''), /Придёт в течение двух суток\. Сейчас первое место твоё/);
-    assert.match(S.tableCrownLine({ players_with_points: 3 }, null, '2026-11', ''), /^Корона за ноябрь — у лидера после последнего матча месяца\. Придёт в течение двух суток\.$/);
+    assert.match(S.tableCrownLine({ players_with_points: 5, me: { rank: 1 }, to_crown: 0 }, null, '2026-11', ''), /Придёт в течение двух суток после последнего матча\. Сейчас первое место твоё/);
+    assert.match(S.tableCrownLine({ players_with_points: 3 }, null, '2026-11', ''), /^Корона за ноябрь — у лидера с тремя или более ходами за месяц\. Придёт в течение двух суток после последнего матча\.$/);
     assert.match(S.tableCrownLine(view, null, 'season', 'сезон 2026/27'), /Знаток сезона 2026\/27/);
     assert.match(S.tableCrownLine(view, 'Юность', 'season', 'сезон 2026/27'), /Знаток Юности 2026\/27/);
   });
   it('плашка короны: игроков с очками меньше трёх — приглушённая, со счётом словами', () => {
     const line = (n, club) => S.tableCrownLine({ players_with_points: n }, club, '2026-11', '');
-    assert.equal(line(0, 'Динамо-Минск'), 'Корона за ноябрь по матчам Динамо-Минск появится, когда в таблице будет минимум трое игроков с очками. Сейчас — ни одного.');
-    assert.equal(line(1, null), 'Корона за ноябрь появится, когда в таблице будет минимум трое игроков с очками. Сейчас — один.');
-    assert.equal(line(2, 'Юность'), 'Корона за ноябрь по матчам Юности появится, когда в таблице будет минимум трое игроков с очками. Сейчас — двое.');
+    assert.equal(line(0, 'Динамо-Минск'), 'Корона за ноябрь по матчам Динамо-Минск появится, когда в таблице будет минимум трое игроков с очками. Сейчас — ни одного. У победителя должно быть хотя бы три хода за месяц.');
+    assert.equal(line(1, null), 'Корона за ноябрь появится, когда в таблице будет минимум трое игроков с очками. Сейчас — один. У победителя должно быть хотя бы три хода за месяц.');
+    assert.equal(line(2, 'Юность'), 'Корона за ноябрь по матчам Юности появится, когда в таблице будет минимум трое игроков с очками. Сейчас — двое. У победителя должно быть хотя бы три хода за месяц.');
     for (const n of [0, 1, 2]) assert.equal(S.tableCrownMuted({ players_with_points: n }, '2026-11'), true, String(n));
     assert.equal(S.tableCrownMuted({ players_with_points: 3 }, '2026-11'), false);
     // Сезон — звание, а не корона: плашка не приглушается.
@@ -402,6 +413,7 @@ describe('лиги', () => {
     assert.match(S.leagueCrownLine(l, 'month', { rank: 1, points: 230 }, 230), /Сейчас первое место твоё/);
     const full = 'Корона лиги — у лидера, когда лига закончится. Для неё хватит и двоих игроков с очками.';
     assert.equal(S.leagueCrownLine(l, 'all', null, 0), full);
+    assert.equal(S.leagueCrownLine({ ...l, term: 'weeks4', monthly_crowns: false }, 'month', null, 0), full);
     assert.equal(S.leagueCrownLine({ term: 'month', ends_at: '2026-11-30T21:00:00Z', items: two }, 'all', null, 0), full);
     assert.equal(S.leagueCrownMuted(l), false);
   });
@@ -503,16 +515,16 @@ describe('итог и «мимо»', () => {
 });
 
 describe('с какой таблицы открыть «Таблицу»', () => {
-  it('выбор руками, иначе вершина от десяти, иначе общая', () => {
-    assert.deepEqual(S.tableStartArgs(null, null), { club: null, period: 'season' });
-    assert.deepEqual(S.tableStartArgs(null, { club: 'Юность', period: '2026-11' }), { club: 'Юность', period: '2026-11' });
-    assert.deepEqual(S.tableStartArgs({ club: null, period: 'season' }, { club: 'Юность', period: '2026-11' }), { club: null, period: 'season' });
+  it('выбор руками, иначе срез сервера или текущий месяц', () => {
+    assert.deepEqual(S.tableStartArgs(null, null, '2026-12-10T09:00:00Z'), { club: null, period: '2026-12' });
+    assert.deepEqual(S.tableStartArgs(null, { club: 'Юность', period: '2026-11' }, '2026-12-10T09:00:00Z'), { club: 'Юность', period: '2026-11' });
+    assert.deepEqual(S.tableStartArgs({ club: null, period: 'season' }, { club: 'Юность', period: '2026-11' }, '2026-12-10T09:00:00Z'), { club: null, period: 'season' });
   });
-  it('общая — все матчи за сезон', () => {
-    assert.equal(S.isGeneralTable({ club: null, period: 'season' }), true);
-    assert.equal(S.isGeneralTable({}), true);
-    assert.equal(S.isGeneralTable({ club: null, period: '2026-11' }), false);
-    assert.equal(S.isGeneralTable({ club: 'Юность', period: 'season' }), false);
+  it('общая — все матчи текущего месяца', () => {
+    assert.equal(S.isGeneralTable({ club: null, period: '2026-12' }, '2026-12-10T09:00:00Z'), true);
+    assert.equal(S.isGeneralTable({}, '2026-12-10T09:00:00Z'), true);
+    assert.equal(S.isGeneralTable({ club: null, period: 'season' }, '2026-12-10T09:00:00Z'), false);
+    assert.equal(S.isGeneralTable({ club: 'Юность', period: '2026-12' }, '2026-12-10T09:00:00Z'), false);
   });
 });
 
@@ -800,6 +812,12 @@ describe('previewView: «Перед матчем» — только то, что
     const v = S.previewView({}, { ...m, sides: { home: 4, away: 4 } });
     assert.deepEqual(labels(v), ['За кого пошли игроки']);
     assert.doesNotMatch(JSON.stringify(v), /"4"|: ?4[,}]/);
+  });
+
+  it('правила очков на хабе есть, как только известен профиль', () => {
+    assert.equal(S.showPointsRules(null), false);
+    assert.equal(S.showPointsRules({ played: 0 }), true);
+    assert.equal(S.showPointsRules({ played: 1 }), true);
   });
 
   it('без слов из ставок и без рода', () => {

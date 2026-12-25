@@ -89,7 +89,7 @@
 
   function current() {
     var club = state.profile && state.profile.club ? state.profile.club.name : null;
-    return S.heroMatch(state.matches, club, new Date());
+    return S.heroMatch(state.matches, club, new Date()) || (club ? S.heroMatch(state.matches, null, new Date()) : null);
   }
 
   function teamBtn(m, side, eff) {
@@ -197,15 +197,8 @@
     if (moved) kids.push(h('span', { class: 'kk-moved', text: moved }));
     if (K.coin) kids.push(K.coin.panel(m));
     if (m.open && eff.side && !(K.coin && K.coin.busy(m))) {
-      if (!state.scoreOpen[m.id] && !eff.score) {
-        kids.push(h('button', { type: 'button', class: 'kk-dofr', onclick: function () { state.scoreOpen[m.id] = true; K.render(); } }, [
-          h('span', { text: 'Угадать точный счёт' }),
-          h('span', { class: 'kk-dofr__m', text: '«в точку»' }),
-        ]));
-      } else {
-        kids.push(h('div', { class: 'kk-dsc' }, [h('span', { class: 'kk-dsc__l', text: 'Счёт' }), scoreRow(m, eff, 'sm')]));
-        if (eff.tie) kids.push(h('span', { class: 'kk-sub', text: S.TIE_LINE }));
-      }
+      kids.push(h('div', { class: 'kk-dsc' }, [h('span', { class: 'kk-dsc__l', text: 'Счёт' }), scoreRow(m, eff, 'sm')]));
+      if (eff.tie) kids.push(h('span', { class: 'kk-sub', text: S.TIE_LINE }));
     }
     return h('div', { class: 'kk-dr' }, kids);
   }
@@ -241,11 +234,7 @@
     if (hero) shown.push(hero.match.id);
     var d = S.dayMatches(state.matches, new Date(), shown);
     if (!d && !hero && !state.matches.length && state.matchesFailed) return K.retryCard(function () { K.reset('hub', {}); });
-    if (!d) return hero ? null : K.emptyCard('МАТЧИ ДНЯ', 'Ближайших матчей пока нет — календарь обновится, как только клубы их назначат.',
-    h('div', { class: 'kk-two' }, [
-      h('button', { type: 'button', class: 'kk-btn kk-btn--alt', onclick: function () { K.go('leagueNew', {}); }, text: 'Создать лигу' }),
-      h('button', { type: 'button', class: 'kk-btn kk-btn--alt', onclick: function () { K.go('stand', {}); }, text: 'Мой стенд' }),
-    ]));
+    if (!d) return hero ? null : K.emptyCard('МАТЧИ ДНЯ', 'Ближайших матчей пока нет — календарь обновится, как только клубы их назначат.');
     return h('div', { class: 'kk-sec' }, [
       h('div', { class: 'kk-sec__head' }, [
         h('h2', { class: 'kk-lbl kk-lbl--h', text: d.heading }),
@@ -383,5 +372,12 @@
     return K.sheet('Как считаются очки?', null, [ruleTabs(tab)].concat(body), 'kk-sheet--pts');
   }
 
-  K.hubCards = { hero: heroCard, pending: pendingSection, day: daySection, pointsLink: pointsLink, pointsSheet: pointsSheet };
+  function flushDrafts() {
+    Object.keys(state.drafts || {}).forEach(function (id) {
+      var m = K.findMatch(Number(id)) || K.findMatch(id);
+      if (m) flushScore(m);
+    });
+  }
+
+  K.hubCards = { hero: heroCard, pending: pendingSection, day: daySection, pointsLink: pointsLink, pointsSheet: pointsSheet, flushDrafts: flushDrafts };
 })();

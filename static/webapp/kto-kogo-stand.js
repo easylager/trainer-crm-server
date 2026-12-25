@@ -209,7 +209,7 @@
           : h('span', { class: 'kk-sub', text: 'Корона — за первое место месяца: очки хотя бы у троих и не меньше трёх ходов у тебя в этом клубе.' }),
       ]));
       main.appendChild(h('div', { class: 'kk-two' }, [
-        h('button', { type: 'button', class: 'kk-btn kk-btn--gold', onclick: function () { K.go('table', { club: entry.club.name, period: 'season' }); }, text: 'Таблица клуба' }),
+        h('button', { type: 'button', class: 'kk-btn kk-btn--gold', onclick: function () { K.go('table', { club: entry.club.name, period: S.monthKey(new Date().toISOString()) }); }, text: 'Таблица клуба' }),
         h('button', { type: 'button', class: 'kk-btn kk-btn--alt', onclick: function () { K.go('matches', {}); }, text: 'Матчи' }),
       ]));
       return [main];

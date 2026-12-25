@@ -223,7 +223,9 @@
     if (err || state.busy) btn.setAttribute('disabled', 'true');
     else btn.removeAttribute('disabled');
     btn.setAttribute('aria-disabled', err ? 'true' : 'false');
-    btn.textContent = err || (state.busy ? 'Создаём…' : 'Создать и позвать своих');
+    btn.textContent = state.busy ? 'Создаём…' : 'Создать и позвать своих';
+    var hint = document.querySelector('.kk-cta__err');
+    if (hint) hint.textContent = err || '';
   }
 
   var IDEAS = ['Раздевалка', 'Офис', 'Двор', 'Семья'];
@@ -448,7 +450,8 @@
         ]),
       ]);
       return [main, h('div', { class: 'kk-cta' }, [
-        h('button', { type: 'button', class: 'kk-btn kk-btn--gold kk-btn--lg', disabled: err || state.busy ? 'true' : null, 'aria-disabled': err ? 'true' : 'false', onclick: function () { createLeague(a); }, text: err || (state.busy ? 'Создаём…' : 'Создать и позвать своих') }),
+        err ? h('span', { class: 'kk-cta__err', text: err }) : h('span', { class: 'kk-cta__err' }),
+        h('button', { type: 'button', class: 'kk-btn kk-btn--gold kk-btn--lg', disabled: err || state.busy ? 'true' : null, 'aria-disabled': err ? 'true' : 'false', onclick: function () { createLeague(a); }, text: state.busy ? 'Создаём…' : 'Создать и позвать своих' }),
       ])];
     },
   });
@@ -515,11 +518,20 @@
     ]);
   }
 
+  function standButton(r, cls, children) {
+    if (!r.pid) return h('div', { class: cls }, children);
+    return h('button', {
+      type: 'button', class: cls + ' kk-r--btn',
+      'aria-label': r.is_me ? 'Мой стенд' : 'Стенд игрока ' + r.display_name,
+      onclick: function () { if (r.is_me) K.go('stand', {}); else K.go('player', { pid: r.pid }); },
+    }, children);
+  }
+
   function leagueRow(r) {
     var mark = S.titleMark(r.title);
     var marks = S.leagueMarks(r);
     var sub = (r.title && r.title.label ? (mark ? mark + NBSP : '') + r.title.label + (r.title.detail ? ' · ' + r.title.detail : '') + ' · ' : '') + S.rowSub(r) + (marks ? ' · ' + marks : '');
-    return h('div', { class: 'kk-r kk-r--kit' + (r.is_me ? ' is-me' : '') }, [
+    return standButton(r, 'kk-r kk-r--kit' + (r.is_me ? ' is-me' : ''), [
       h('span', { class: 'kk-r__n' + (r.rank === 1 ? ' is-gold' : ''), text: String(r.rank) }),
       leagueAva(r, 36),
       h('span', { class: 'kk-col kk-r__w' }, [h('span', { class: 'kk-r__name' }, [h('span', { class: 'kk-r__nm', text: r.display_name }), r.is_me ? h('span', { class: 'kk-me', text: 'ты' }) : null, K.crownTag(r.crowns)]), h('span', { class: 'kk-sub', text: sub })]),
@@ -538,11 +550,11 @@
     if (!order) return null;
     return h('div', { class: 'kk-podium', role: 'group', 'aria-label': 'Первая тройка лиги' }, order.map(function (r, i) {
       var place = i === 1 ? 1 : i === 0 ? 2 : 3;
-      return h('div', { class: 'kk-podium__col' }, [
+      return standButton(r, 'kk-podium__col', [
         leagueAva(r, place === 1 ? 60 : 48),
         h('span', { class: 'kk-podium__name' }, [h('span', { class: 'kk-podium__nm', text: r.display_name }), r.is_me ? h('span', { class: 'kk-me', text: 'ты' }) : null]),
         r.title && r.title.label ? h('span', { class: 'kk-podium__title', text: r.title.label }) : h('span', { class: 'kk-podium__title' }),
-        h('div', { class: 'kk-podium__block kk-podium__block--' + place }, [
+        h('span', { class: 'kk-podium__block kk-podium__block--' + place }, [
           h('span', { class: 'kk-podium__rank', text: String(r.rank) }),
           h('span', { class: 'kk-podium__pt', text: String(r.points) }),
         ]),
@@ -1081,8 +1093,8 @@
 
   K.register('league', {
     enter: function (a) {
-      // Тап по лиге открывает «Вечер» (TASK-431); шапке лиги нужна её таблица — для вечера берём «Вся лига».
-      a.tab = a.tab || 'evening';
+      // Тап по лиге открывает месяц: там таблица и корона. «Вечер» остаётся вкладкой и входом из сводки.
+      a.tab = a.tab || 'month';
       a.failed = false;
       a.eveningFailed = false;
       var head = loadLeague(headArgs(a), true);
@@ -1094,7 +1106,7 @@
       });
     },
     render: function (a) {
-      a.tab = a.tab || 'evening';
+      a.tab = a.tab || 'month';
       var l = state.leagueTables[lkey(headArgs(a))];
       var monthName = S.periodLabel(S.monthKey(nowIso()));
       if (!l) return [h('main', { class: 'kk-main' }, [K.topbar('Лига', null), a.failed ? K.retryCard(function () { a.failed = false; K.render(); K.replace('league', a); }) : K.loading()])];
@@ -1310,7 +1322,7 @@
       return [h('main', { class: 'kk-main kk-ready' }, [
         back,
         h('div', { class: 'kk-ready__body' }, [
-          h('span', { class: 'kk-ready__tag', 'aria-hidden': 'true', text: 'ТВОЯ ЛИГА ГОТОВА' }),
+          h('span', { class: 'kk-ready__tag', 'aria-hidden': 'true', text: 'ПОЗОВИ ДРУЗЕЙ' }),
           h('h1', { class: 'kk-ready__name', text: a.info.name }),
           h('p', { class: 'kk-ready__tx', text: S.readyLine(f.scope, f.clubs) }),
           h('div', { class: 'kk-fld' }, [
@@ -1332,7 +1344,8 @@
           ]),
         ]),
         h('div', { class: 'kk-ready__cta' }, [
-          h('button', { type: 'button', class: 'kk-btn kk-btn--gold kk-btn--lg kk-ready__go', disabled: err || state.busy ? 'true' : null, 'aria-disabled': err ? 'true' : 'false', onclick: function () { quickCreate(a); }, text: err || (state.busy ? 'Собираем…' : 'Позвать друзей') }),
+          err ? h('span', { class: 'kk-cta__err', text: err }) : null,
+          h('button', { type: 'button', class: 'kk-btn kk-btn--gold kk-btn--lg kk-ready__go', disabled: err || state.busy ? 'true' : null, 'aria-disabled': err ? 'true' : 'false', onclick: function () { quickCreate(a); }, text: state.busy ? 'Собираем…' : 'Позвать друзей' }),
           h('button', { type: 'button', class: 'kk-ready__alt', onclick: function () { K.go('leagueNew', {}); }, text: 'Изменить лигу' }),
         ]),
       ])];
@@ -1374,7 +1387,7 @@
           stakeEl(p, 'kk-stake'),
           h('span', { class: 'kk-tx', text: p.members + ' ' + M.plural(p.members, 'человек', 'человека', 'человек') + ' уже ' + M.plural(p.members, 'угадывает', 'угадывают', 'угадывают') }),
           next ? h('div', { class: 'kk-card kk-note' }, [h('span', { class: 'kk-lbl', text: 'БЛИЖАЙШИЙ МАТЧ' }), h('b', { class: 'kk-hd', text: S.clubName(next.home.name) + ' — ' + S.clubName(next.away.name) }), h('span', { class: 'kk-sub', text: M.whenLabel(next.starts_at, new Date()) })]) : null,
-          h('span', { class: 'kk-sub', text: 'Тапаешь за команду или угадываешь счёт. После матча очки приходят сами. ' + M.RULES }),
+          h('span', { class: 'kk-sub', text: 'Тапаешь за команду или угадываешь счёт. После матча очки приходят сами.' }),
         ]) : state.joinError ? K.retryCard(loadJoinPreview) : K.loading(),
         mine
           ? h('button', { type: 'button', class: 'kk-btn kk-btn--gold', onclick: function () { K.replace('league', { id: mine.id }); }, text: 'Открыть лигу' })

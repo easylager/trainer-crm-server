@@ -1,6 +1,6 @@
 /**
  * «Кто кого» — хаб игры, таблица и карточка болельщика (TASK-334 S5). Холст: Hub, Table, Profile, Edge (пауза, мало игроков, новичок).
- * Таблица одна: фильтр «Команда» (Все или клуб) × фильтр «Период» (сезон или месяц), по умолчанию «Все · Сезон».
+ * Таблица одна: фильтр «Команда» (Все или клуб) × фильтр «Период» (месяц или сезон), по умолчанию «Все · текущий месяц».
  */
 (function () {
   'use strict';
@@ -34,8 +34,16 @@
       .catch(K.fail);
   }
 
+  var writeGranted = false;
+
+  function enableRemind() {
+    writeGranted = true;
+    saveRemind(true);
+  }
+
   function setRemind(on) {
     function save() {
+      if (on) return enableRemind();
       saveRemind(on);
     }
     var tg = K.tg;
@@ -52,13 +60,16 @@
 
   function remindRow() {
     if (state.remind === null) return null;
+    var wa = window.GlideWriteAccess;
+    var needsPermission = !writeGranted && wa && typeof wa.writeAccessState === 'function' && wa.writeAccessState(K.tg) === 'askable';
+    var enabled = state.remind && !needsPermission;
     return h('div', { class: 'kk-card kk-remind' }, [
       icon(I.bell, 20),
       h('span', { class: 'kk-grow kk-col' }, [
         h('b', { text: 'Сообщения в чате' }),
         h('span', { class: 'kk-sub', text: 'Напомним о ходе, если его нет, а после матча пришлём итог и место в таблице. Напоминания — не чаще раза в день, ночью не пишем.' }),
       ]),
-      h('button', { type: 'button', class: 'kk-toggle' + (state.remind ? ' is-on' : ''), role: 'switch', 'aria-checked': state.remind ? 'true' : 'false', 'aria-label': 'Сообщения в чате', onclick: function () { setRemind(!state.remind); } }, [h('span')]),
+      h('button', { type: 'button', class: 'kk-toggle' + (enabled ? ' is-on' : ''), role: 'switch', 'aria-checked': enabled ? 'true' : 'false', 'aria-label': 'Сообщения в чате', onclick: function () { setRemind(!enabled); } }, [h('span')]),
     ]);
   }
 
@@ -109,13 +120,12 @@
   function answerWriteAsk(choice) {
     state.sheet = null;
     K.render();
-    // «Не сейчас» — явно выключаем напоминания, иначе на сервере по умолчанию «вкл» без права писать.
+    // «Не сейчас» только закрывает шторку: напоминания остаются как были, спросить можно тумблером на хабе.
     if (choice !== 'allow') {
-      saveRemind(false);
       S.answerWriteAsk(choice, { memo: askMemo, tg: K.tg, wa: window.GlideWriteAccess || null });
       return;
     }
-    S.answerWriteAsk(choice, { memo: askMemo, tg: K.tg, wa: window.GlideWriteAccess || null, save: function () { saveRemind(true); } });
+    S.answerWriteAsk(choice, { memo: askMemo, tg: K.tg, wa: window.GlideWriteAccess || null, save: enableRemind });
   }
 
   function writeAskSheet() {
@@ -163,12 +173,19 @@
 
   function fanCard() {
     var p = state.profile;
-    if (!p) return h('div', { class: 'kk-skel kk-skel--card' });
+    if (!p) {
+      if (!state.hubReady) return h('div', { class: 'kk-skel kk-skel--card' });
+      return K.retryCard(function () { state.hubReady = false; K.reset('hub', {}); });
+    }
     if (!p.played) {
       // Стикер «КТО КОГО?» уже в шапке хаба: второй на карточке повторял его (владелец 2026-11-20).
+      var next = S.nearestOpen(state.matches);
+      var line = next
+        ? 'Ближайший матч: ' + S.clubShort(next.home.name) + ' — ' + S.clubShort(next.away.name) + '. Тапни за команду.'
+        : 'Тапни за команду в карточке матча.';
       return h('section', { class: 'kk-card kk-card--fan kk-card--intro' }, [
         h('b', { class: 'kk-hd', text: 'Угадай матч — один тап' }),
-        h('span', { class: 'kk-tx', text: 'Тап за команду в карточке матча — и ты в игре, регистрации нет. Очки придут после матча — тогда появишься в таблице.' }),
+        h('span', { class: 'kk-tx', text: line }),
       ]);
     }
     var club = p.club;
@@ -317,12 +334,12 @@
   // ---------- Таблица ----------
 
   function tableKey(a) {
-    return (a.club || '') + '|' + (a.period || 'season');
+    return (a.club || '') + '|' + (a.period || S.monthKey(nowIso()));
   }
 
   function loadTable(a) {
     var key = tableKey(a);
-    var url = '/client/hockey/standings?period=' + encodeURIComponent(a.period || 'season') + (a.club ? '&club=' + encodeURIComponent(a.club) : '');
+    var url = '/client/hockey/standings?period=' + encodeURIComponent(a.period || S.monthKey(nowIso())) + (a.club ? '&club=' + encodeURIComponent(a.club) : '');
     return K.api('GET', url).then(function (d) {
       state.tables[key] = d;
       if (d && d.period && d.period.kind === 'season') state.seasonTitle = d.period.title;
@@ -369,14 +386,14 @@
   function settle(a) {
     if (a.auto === undefined) a.auto = !('club' in a) && !('period' in a);
     if (a.auto && state.peaks) {
-      var s = S.tableStartArgs(state.tableChoice, state.tableStart);
+      var s = S.tableStartArgs(state.tableChoice, state.tableStart, nowIso());
       a.club = s.club;
       a.period = s.period;
       a.auto = false;
     }
     if (a.auto) return;
     a.club = a.club || null;
-    a.period = a.period || 'season';
+    a.period = a.period || S.monthKey(nowIso());
   }
 
   K.register('table', {
@@ -401,7 +418,7 @@
           chipTeam(a),
           h('button', { type: 'button', class: 'kk-chip kk-chip--alt', 'aria-haspopup': 'dialog', onclick: function () { state.sheet = { kind: 'period' }; K.render(); } }, [S.periodLabel(a.period, seasonTitle), icon(I.down, 16)]),
         ]),
-        S.isGeneralTable(a) ? null : h('button', { type: 'button', class: 'kk-btn kk-btn--alt kk-btn--sm', onclick: function () { a.club = null; a.period = 'season'; load(a); }, text: 'Общая таблица' }),
+        S.isGeneralTable(a, nowIso()) ? null : h('button', { type: 'button', class: 'kk-btn kk-btn--alt kk-btn--sm', onclick: function () { a.club = null; a.period = S.monthKey(nowIso()); load(a); }, text: 'Общая таблица' }),
         peaks.length ? h('div', { class: 'kk-scs' }, [h('span', { class: 'kk-sub kk-nowrap', text: 'Твои вершины:' })].concat(peaks)) : null,
         state.profile ? K.standStrip('Мои награды') : null,
       ]);
@@ -409,12 +426,13 @@
         main.appendChild(a.failed ? K.retryCard(function () { a.failed = false; K.render(); load(a); }) : K.loading());
         return [main];
       }
-      main.appendChild(h('div', { class: 'kk-crownbar' + (S.tableCrownMuted(view, a.period) ? ' kk-crownbar--muted' : '') }, [K.crownIcon(18), h('span', { text: S.tableCrownLine(view, a.club, a.period, view.period && view.period.kind === 'season' ? view.period.title : seasonTitle) })]));
-      /* TASK-437: «Сделать ход» — только если есть открытый матч (список не загрузился — хаб покажет «Повторить»).
-         Главная (жёлтая) кнопка на экране одна: при «Сделать ход» приглашение в лигу — вторичное. */
-      var canMove = !!state.matchesFailed || !!S.nearestOpen(state.matches);
-      var moveCta = !view.me && canMove;
       var few = S.fewPlayers(view, a.club, a.period);
+      if (!few) {
+        main.appendChild(h('div', { class: 'kk-crownbar' + (S.tableCrownMuted(view, a.period) ? ' kk-crownbar--muted' : '') }, [K.crownIcon(18), h('span', { text: S.tableCrownLine(view, a.club, a.period, view.period && view.period.kind === 'season' ? view.period.title : seasonTitle) })]));
+      }
+      /* TASK-437: «Сделать ход» ведёт прямо на матч выбранного клуба и периода. */
+      var match = view.me ? null : S.tableMatch(state.matches, a.club, a.period, nowIso());
+      var moveCta = !!match;
       if (few) {
         main.appendChild(h('section', { class: 'kk-card kk-note' }, [
           h('span', { class: 'kk-lbl', text: 'МАЛО ИГРОКОВ' }),
@@ -430,8 +448,8 @@
       var more = S.tableMore(view, a.full);
       if (more) main.appendChild(h('button', { type: 'button', class: 'kk-ml-more', onclick: function () { a.full = true; K.render(); }, text: more }));
       if (!view.me) {
-        main.appendChild(h('span', { class: 'kk-tx', text: S.noMeLine(a.club, a.period, nowIso(), canMove) }));
-        if (moveCta) main.appendChild(h('button', { type: 'button', class: 'kk-btn kk-btn--gold', onclick: function () { K.reset('hub', {}); }, text: 'Сделать ход' }));
+        main.appendChild(h('span', { class: 'kk-tx', text: S.noMeLine(a.club, a.period, nowIso(), !!match) }));
+        if (moveCta) main.appendChild(h('button', { type: 'button', class: 'kk-btn kk-btn--gold', onclick: function () { K.go('match', { id: match.id }); }, text: 'Сделать ход' }));
       }
       return [main];
     },
