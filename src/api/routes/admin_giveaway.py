@@ -18,10 +18,12 @@ from src.application.giveaway import (
     confirm_story,
     disqualify_entry,
     export_tickets,
+    reject_idea,
     restore_entry,
     unconfirm_story,
 )
 from src.bot import messages as msg
+from src.bot.giveaway_notifications import notify_idea_rejected
 
 router = APIRouter(tags=["webapp-admin-giveaway"])
 logger = logging.getLogger(__name__)
@@ -71,6 +73,23 @@ async def get_admin_giveaway_csv(
 
 async def _after_action(session: AsyncSession, entry_id: int, extra: dict) -> dict:
     return {"item": await admin_entry(session, entry_id), **extra}
+
+
+@router.post(_PREFIX + "/{entry_id:int}/ideas/{idea_id:int}/reject")
+async def post_admin_giveaway_reject_idea(
+    entry_id: int,
+    idea_id: int,
+    principal: MiniAppPrincipal = Depends(get_admin_miniapp_principal),
+    session: AsyncSession = Depends(get_session),
+):
+    try:
+        result = await reject_idea(
+            session, entry_id=entry_id, idea_id=idea_id, admin_telegram_id=int(principal.user_id)
+        )
+    except GiveawayError as exc:
+        raise _http(exc) from exc
+    notified = await notify_idea_rejected(**result)
+    return await _after_action(session, entry_id, {"notified": notified})
 
 
 @router.post(_PREFIX + "/{entry_id:int}/story")

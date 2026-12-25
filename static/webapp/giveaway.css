@@ -175,6 +175,12 @@ html.trainer-theme-light body.gw-body {
   color: #111111 !important;
 }
 
+.gw-idea-input {
+  padding: 12px 14px;
+  line-height: 1.4;
+  resize: vertical;
+}
+
 .gw-btn {
   min-height: 44px;
   border: 0;
@@ -261,7 +267,7 @@ html.trainer-theme-light body.gw-body {
 .gw-meter-fill {
   display: block;
   height: 100%;
-  width: 9%;
+  width: 16.67%;
   border-radius: inherit;
   background: #45B9BB;
 }

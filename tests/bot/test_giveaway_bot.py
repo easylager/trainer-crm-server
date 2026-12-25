@@ -354,6 +354,7 @@ def test_admin_catch_all_message_handler_is_last() -> None:
     required = {
         "giveaway",
         "giveaway_story",
+        "giveaway_idea",
         "giveaway_unstory",
         "giveaway_export",
         "giveaway_ban",
@@ -380,3 +381,45 @@ def test_admin_bot_routers_before_admin_have_no_catch_all() -> None:
         assert not router.sub_routers
         for handler in router.message.handlers:
             assert handler.filters, f"{router.name}: {handler.callback.__name__} без фильтров"
+
+
+@pytest.mark.asyncio
+async def test_admin_giveaway_idea_and_reject(monkeypatch, db_session):
+    from sqlalchemy import text
+
+    from src.application.giveaway import register_instagram, submit_idea
+    from src.infrastructure.db import async_session_factory
+
+    monkeypatch.setenv("GIVEAWAY_STARTS_AT", "2026-12-20T00:00:00+03:00")
+    monkeypatch.setenv("GIVEAWAY_ENDS_AT", "2099-01-22T23:59:59+03:00")
+    monkeypatch.setattr(admin_handlers, "_is_admin", lambda uid: uid == 42)
+    monkeypatch.setattr(admin_handlers, "async_session_factory", async_session_factory)
+    notify = AsyncMock()
+    monkeypatch.setattr("src.application.trainer_relay_delivery.send_client_plain_notification", notify)
+    tid = 7820123456
+
+    cid = (await db_session.execute(
+        text("INSERT INTO clients (first_name, telegram_id, is_sandbox) VALUES ('Fan', :tid, false) RETURNING id"),
+        {"tid": tid},
+    )).scalar_one()
+    await register_instagram(db_session, client_id=cid, telegram_id=tid, raw_nick="bot.fan")
+    await submit_idea(db_session, telegram_id=tid, raw_idea="Покажи <b>цены</b> & время")
+    message = MagicMock(from_user=SimpleNamespace(id=42), text="/giveaway_idea @bot.fan", answer=AsyncMock())
+    await admin_handlers.cmd_giveaway_idea(message)
+    args = message.answer.await_args
+    assert "&lt;b&gt;цены&lt;/b&gt; &amp; время" in args.args[0]
+    button = args.kwargs["reply_markup"].inline_keyboard[0][0]
+    assert button.text == "Отклонить идею"
+    callback = MagicMock(from_user=SimpleNamespace(id=1), data=button.callback_data, answer=AsyncMock())
+    await admin_handlers.on_giveaway_reject_idea(callback)
+    assert callback.answer.await_args.args[0] == msg.ADMIN_NO_ACCESS
+    notify.assert_not_awaited()
+    callback.from_user.id = 42
+    await admin_handlers.on_giveaway_reject_idea(callback)
+    await admin_handlers.on_giveaway_reject_idea(callback)
+    notify.assert_awaited_once()
+    assert notify.await_args.kwargs["telegram_chat_id"] == tid
+    assert "новую идею" in notify.await_args.kwargs["html_text"]
+    await admin_handlers.cmd_giveaway_idea(message)
+    assert "Отклонена" in message.answer.await_args.args[0]
+    assert message.answer.await_args.kwargs["reply_markup"] is None

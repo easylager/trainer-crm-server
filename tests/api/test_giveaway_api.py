@@ -92,7 +92,7 @@ async def test_register_via_api(app_use_test_db, db_session, contest_window) -> 
     assert body["instagram"] == "api.fan"
     assert body["chances"] == 1
     assert body["max_chances"] is None
-    assert body["base_max_chances"] == 5
+    assert body["base_max_chances"] == 6
     assert body["referral"]["cap"] is None
     assert "giveaway_ref_" in (body["referral_link"] or "")
 
@@ -169,11 +169,41 @@ async def test_miniapp_banner_participation(app_use_test_db, db_session, contest
     await db_session.commit()
     with patch_client_init_auth(member):
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            idea = await client.post(
+                "/api/webapp/client/giveaway/idea",
+                headers=_client_auth_headers(),
+                json={"idea": "Добавь фильтр по цене"},
+            )
+            assert idea.json()["chances"] == 4
             joined = await client.get(url, headers=_client_auth_headers())
             page = await client.get("/api/webapp/client/giveaway", headers=_client_auth_headers())
     assert joined.status_code == 200
     body = joined.json()
     assert body["visible"] is True
     assert body["joined"] is True
-    assert body["tickets_count"] == 3
+    assert body["tickets_count"] == 4
     assert body["tickets_count"] == page.json()["chances"]
+
+
+@pytest.mark.asyncio
+async def test_submit_idea_requires_registration_and_limits_requests(app_use_test_db, db_session, contest_window):
+    tid = _tid()
+    await _client_row(db_session, telegram_id=tid)
+    url = "/api/webapp/client/giveaway/idea"
+    payload = {"idea": "Покажи расписание на неделю"}
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        assert (await client.post(url, json=payload)).status_code in (401, 403)
+        with patch_client_init_auth(tid):
+            headers = _client_auth_headers()
+            assert (await client.post(url, headers=headers, json=payload)).status_code == 409
+            joined = await client.post(
+                "/api/webapp/client/giveaway/instagram", headers=headers, json={"instagram": "idea.api"}
+            )
+            assert joined.status_code == 200
+            assert (await client.post(url, headers=headers, json={"idea": "ок"})).status_code == 400
+            for _ in range(3):
+                result = await client.post(url, headers=headers, json=payload)
+                assert result.status_code == 200
+                assert result.json()["chances"] == 2
+                assert result.json()["tasks"]["idea"]["done"] is True
+            assert (await client.post(url, headers=headers, json=payload)).status_code == 429

@@ -3,7 +3,7 @@ from aiogram import Bot
 from aiogram.types import BotCommand, BotCommandScopeAllPrivateChats, MenuButtonCommands
 
 ADMIN_BOT_COMMANDS: list[BotCommand] = [
-    BotCommand(command="giveaway", description="Розыгрыш коньков: участники и сторис"),
+    BotCommand(command="giveaway", description="Розыгрыш коньков: участники и идеи"),
     BotCommand(command="pending", description="Тренеры на модерацию"),
     BotCommand(command="trainer_welcome_link", description="Ссылка тренеру (trial / подписка)"),
     BotCommand(command="stats", description="Статистика платформы"),
@@ -17,6 +17,7 @@ ADMIN_BOT_COMMANDS: list[BotCommand] = [
     BotCommand(command="support", description="Обращения в поддержку"),
     BotCommand(command="dicts", description="Города и арены"),
     BotCommand(command="hockey", description="Матчи «КТО КОГО»: итоги и счёт"),
+    BotCommand(command="giveaway_idea", description="Показать идею участника по Instagram"),
     BotCommand(command="giveaway_story", description="Засчитать сторис розыгрыша по Instagram"),
     BotCommand(command="giveaway_unstory", description="Снять зачёт сторис розыгрыша"),
     BotCommand(command="giveaway_export", description="Выгрузка участников и шансов розыгрыша"),

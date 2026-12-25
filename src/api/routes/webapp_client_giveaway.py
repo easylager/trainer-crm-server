@@ -19,8 +19,10 @@ from src.api.routes.webapp_client_trainer_edges import _parse_profile_id_header
 from src.application.giveaway import (
     GiveawayError,
     get_giveaway_state,
+    idea_post_allowed,
     nick_post_allowed,
     register_instagram,
+    submit_idea,
 )
 
 router = APIRouter(tags=["webapp"])
@@ -29,6 +31,10 @@ router = APIRouter(tags=["webapp"])
 class GiveawayNickBody(BaseModel):
     instagram: str = Field(..., min_length=0, max_length=200)
     ref: int | str | None = None
+
+
+class GiveawayIdeaBody(BaseModel):
+    idea: str
 
 
 def _http(exc: GiveawayError) -> HTTPException:
@@ -74,6 +80,21 @@ async def post_client_giveaway_instagram(
             raw_nick=body.instagram,
             ref=body.ref,
         )
+    except GiveawayError as exc:
+        raise _http(exc) from exc
+
+
+@router.post("/client/giveaway/idea")
+async def post_client_giveaway_idea(
+    body: GiveawayIdeaBody,
+    session: AsyncSession = Depends(get_session),
+    principal: MiniAppPrincipal = Depends(get_client_miniapp_principal),
+):
+    telegram_id = int(client_catalog_telegram_key(principal))
+    if not idea_post_allowed(telegram_id):
+        raise HTTPException(status_code=429, detail="Слишком много попыток, подожди минуту")
+    try:
+        return await submit_idea(session, telegram_id=telegram_id, raw_idea=body.idea)
     except GiveawayError as exc:
         raise _http(exc) from exc
 

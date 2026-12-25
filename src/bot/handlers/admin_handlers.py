@@ -3226,6 +3226,9 @@ async def cmd_giveaway(message: Message) -> None:
     if not _is_admin(message.from_user.id if message.from_user else 0):
         await message.answer(msg.ADMIN_NO_ACCESS)
         return
+    if _giveaway_nick_arg(message):
+        await cmd_giveaway_idea(message)
+        return
     base = (Settings().webapp_base_url or "").rstrip("/")
     if not base:
         await message.answer("WEBAPP_BASE_URL не задан, админка розыгрыша недоступна.")
@@ -3234,7 +3237,7 @@ async def cmd_giveaway(message: Message) -> None:
         InlineKeyboardButton(text="Открыть розыгрыш", web_app=WebAppInfo(url=f"{base}/webapp/admin-giveaway"))
     ]])
     await message.answer(
-        "⛸ <b>Розыгрыш коньков</b>\nУчастники, шансы, зачёт сторис и бан.",
+        "⛸ <b>Розыгрыш коньков</b>\nУчастники, шансы, идеи и сторис.\nПосмотреть идею: /giveaway_idea anna.skate",
         parse_mode=ParseMode.HTML,
         reply_markup=keyboard,
     )
@@ -3245,6 +3248,74 @@ def _giveaway_nick_arg(message: Message) -> str | None:
     if len(parts) < 2 or not parts[1].strip():
         return None
     return parts[1].strip()
+
+
+@router.message(Command("giveaway_idea"))
+async def cmd_giveaway_idea(message: Message) -> None:
+    from src.application.giveaway import GiveawayError, admin_entry_by_nick
+
+    if not _is_admin(message.from_user.id if message.from_user else 0):
+        await message.answer(msg.ADMIN_NO_ACCESS)
+        return
+    nick = _giveaway_nick_arg(message)
+    if not nick:
+        await message.answer("Напиши ник участника, например /giveaway_idea anna.skate")
+        return
+    async with async_session_factory() as session:
+        try:
+            item = await admin_entry_by_nick(session, nick)
+        except GiveawayError as exc:
+            await message.answer(str(exc))
+            return
+    idea = item["idea"]
+    if not idea:
+        await message.answer("Участник пока не прислал идею.")
+        return
+    keyboard = None
+    if idea["active"]:
+        keyboard = InlineKeyboardMarkup(inline_keyboard=[[
+            InlineKeyboardButton(
+                text="Отклонить идею",
+                callback_data=f"gw_reject:{item['id']}:{idea['id']}",
+            )
+        ]])
+    status = "+1 шанс" if idea["active"] else "Отклонена"
+    await message.answer(
+        f"Идея @{html.escape(item['instagram'])} · {status}\n\n{html.escape(idea['text'])}",
+        parse_mode=ParseMode.HTML,
+        reply_markup=keyboard,
+    )
+
+
+@router.callback_query(lambda c: c.data and c.data.startswith("gw_reject:"))
+async def on_giveaway_reject_idea(callback: CallbackQuery) -> None:
+    from src.application.giveaway import GiveawayError, reject_idea
+    from src.bot.giveaway_notifications import notify_idea_rejected
+
+    if not _is_admin(callback.from_user.id):
+        await callback.answer(msg.ADMIN_NO_ACCESS, show_alert=True)
+        return
+    parts = (callback.data or "").split(":")
+    if len(parts) != 3 or not all(p.isascii() and p.isdigit() and len(p) <= 18 for p in parts[1:]):
+        await callback.answer("Открой идею заново.", show_alert=True)
+        return
+    async with async_session_factory() as session:
+        try:
+            result = await reject_idea(
+                session, entry_id=int(parts[1]), idea_id=int(parts[2]), admin_telegram_id=callback.from_user.id
+            )
+        except GiveawayError as exc:
+            await callback.answer(str(exc), show_alert=True)
+            return
+    notified = await notify_idea_rejected(**result)
+    await callback.answer("Идея отклонена. Сняли 1 шанс." if notified else "Идея отклонена. Сообщение не ушло.")
+    if isinstance(callback.message, Message):
+        previous = callback.message.text or ""
+        await callback.message.edit_text(
+            html.escape(previous.replace(" · +1 шанс", " · Отклонена", 1)),
+            parse_mode=ParseMode.HTML,
+            reply_markup=None,
+        )
 
 
 @router.message(Command("giveaway_story"))

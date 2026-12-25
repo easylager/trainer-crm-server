@@ -3400,3 +3400,29 @@ class GlideGiveawayEntry(Base):
     story_confirmed_by: Mapped[int | None] = mapped_column(BigInteger(), nullable=True)
     referred_by_telegram_id: Mapped[int | None] = mapped_column(BigInteger(), nullable=True)
     disqualified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class GlideGiveawayIdea(Base):
+    """Каждая отправка сохраняется. Пока rejected_at пусто, идея даёт один шанс."""
+
+    __tablename__ = "glide_giveaway_ideas"
+    __table_args__ = (
+        Index("ix_glide_giveaway_ideas_entry", "entry_id", "id"),
+        Index(
+            "uq_glide_giveaway_active_idea",
+            "entry_id",
+            unique=True,
+            postgresql_where=text("rejected_at IS NULL"),
+        ),
+        CheckConstraint("char_length(body) BETWEEN 15 AND 1000", name="ck_glide_giveaway_idea_length"),
+        CheckConstraint(
+            "(rejected_at IS NULL) = (rejected_by IS NULL)", name="ck_glide_giveaway_idea_rejection"
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger(), primary_key=True, autoincrement=True)
+    entry_id: Mapped[int] = mapped_column(ForeignKey("glide_giveaway_entries.id", ondelete="CASCADE"))
+    body: Mapped[str] = mapped_column(String(1000))
+    submitted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    rejected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    rejected_by: Mapped[int | None] = mapped_column(BigInteger())

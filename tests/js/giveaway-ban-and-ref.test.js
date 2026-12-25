@@ -100,6 +100,7 @@ describe('розыгрыш: бан', () => {
     assert.equal(r.els.banCard.hidden, false);
     assert.equal(r.els.playCard.hidden, true);
     assert.equal(r.els.tasksCard.hidden, true);
+    assert.equal(r.els.ideaCard.hidden, true);
     assert.equal(r.els.joinCard.hidden, true);
     assert.equal(r.els.summaryCard.hidden, true);
   });
@@ -168,5 +169,89 @@ describe('розыгрыш: тексты', () => {
       const r = await open({ state: openState({ registered: true, instagram: 'fan.one', chances: n }) });
       assert.equal(r.els.chancesOf.textContent, word, String(n));
     }
+  });
+});
+
+
+describe('розыгрыш: идея для Glide', () => {
+  it('до вступления видна подсказка, отправка недоступна', async () => {
+    const r = await open({ state: openState() });
+    assert.equal(r.els.ideaCard.hidden, false);
+    assert.equal(r.els.ideaForm.hidden, true);
+    assert.match(r.els.ideaHint.textContent, /Instagram/);
+    r.els.ideaForm.dispatch('submit');
+    assert.equal(r.posts.length, 0);
+  });
+
+  it('после отклонения можно отправить новую идею, двойной тап даёт один шанс', async () => {
+    const member = { registered: true, instagram: 'fan.one', base_max_chances: 6 };
+    const r = await open({
+      state: openState({ ...member, base_chances: 5, chances: 10, tasks: { idea: { rejected: true } } }),
+      post: openState({ ...member, base_chances: 6, chances: 11, tasks: { idea: { done: true } } }),
+    });
+    assert.equal(r.els.ideaForm.hidden, false);
+    assert.match(r.els.ideaHint.textContent, /отклонили/);
+    r.els.ideaInput.value = 'ок';
+    r.els.ideaForm.dispatch('submit');
+    assert.equal(r.posts.length, 0);
+    assert.match(r.els.ideaError.textContent, /15/);
+    r.els.ideaInput.value = '  Добавь  \n фильтр по цене  ';
+    r.els.ideaForm.dispatch('submit');
+    r.els.ideaForm.dispatch('submit');
+    assert.equal(r.els.ideaSubmit.disabled, true);
+    await tick();
+    assert.deepEqual(r.posts, [{ idea: 'Добавь фильтр по цене' }]);
+    assert.equal(r.els.ideaForm.hidden, true);
+    assert.equal(r.els.ideaCheck.classList.contains('is-on'), true);
+    assert.equal(r.els.chancesNum.textContent, '11');
+    assert.equal(r.els.baseTasksLine.textContent, 'Задания: 6 из 6');
+    assert.equal(r.els.chancesFill.style.width, '100%');
+  });
+
+  it('после дедлайна видно итог, форма скрыта', async () => {
+    const r = await open({ state: openState({
+      registered: true, phase: 'ended', ended: true, tasks: { idea: { done: true } },
+    }) });
+    assert.equal(r.els.ideaCard.hidden, true);
+    assert.equal(r.els.sumIdea.textContent, 'Идея для Glide: засчитана');
+  });
+
+  it('админка показывает идею как текст и отклоняет только ту, которую видел админ', async () => {
+    const page = fs.readFileSync(path.join(WEBAPP, 'admin-giveaway.html'), 'utf8');
+    const shared = fs.readFileSync(path.join(WEBAPP, 'admin-analytics-shared.js'), 'utf8');
+    const els = {};
+    const document = { getElementById: (id) => (els[id] ||= makeEl(id)) };
+    const window = { confirm: () => true };
+    const item = {
+      id: 1, instagram: 'fan.one', chances: 2, tasks: { idea: 1 },
+      idea: { id: 7, text: '<img src=x onerror=alert(1)> & тест', active: true },
+    };
+    const posts = [];
+    const ctx = vm.createContext({
+      window, document,
+      fetch: async (url, opts) => {
+        if (opts.method === 'POST') {
+          posts.push(url);
+          return { ok: true, json: async () => ({
+            item: { ...item, chances: 1, tasks: { idea: 0 }, idea: { ...item.idea, active: false } },
+            notified: true,
+          }) };
+        }
+        return { ok: true, json: async () => ({ items: [item] }) };
+      },
+    });
+    vm.runInContext(shared, ctx);
+    vm.runInContext(page.match(/<script>([\s\S]*?)<\/script>/)[1], ctx);
+    await tick();
+    assert.doesNotMatch(els.list.innerHTML, /<img/);
+    assert.match(els.list.innerHTML, /&lt;img src=x onerror=alert\(1\)&gt; &amp; тест/);
+    assert.match(els.list.innerHTML, /Отклонить идею/);
+    const attrs = { 'data-id': '1', 'data-act': 'rejectIdea', 'data-idea': '7' };
+    const button = { closest() { return this; }, getAttribute: (name) => attrs[name] };
+    els.list.dispatch('click', { target: button });
+    await tick();
+    assert.deepEqual(posts, ['/api/webapp/admin/giveaway/1/ideas/7/reject']);
+    assert.doesNotMatch(els.list.innerHTML, /Отклонить идею/);
+    assert.match(els.list.innerHTML, /Идея отклонена/);
   });
 });
