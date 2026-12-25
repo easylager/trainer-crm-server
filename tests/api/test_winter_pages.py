@@ -122,7 +122,8 @@ async def test_nemiga_uses_fresh_schedule_without_overriding_closure(on, client,
          "day": NOW.date() + timedelta(days=1), "checked": NOW - timedelta(days=1)},
     )
     path = "/c/minsk/zimoy"
-    assert data_of((await client.get(path)).text)["points"][0]["state"] == "waiting"
+    # Сеанс «по правилу» (projected) тоже считается: каток работает по своей обычной сетке.
+    assert data_of((await client.get(path)).text)["points"][0]["state"] == "flooded"
 
     await db_session.execute(text("UPDATE ice_sessions SET schedule_basis = 'live' WHERE arena_id = :aid"), {"aid": aid})
     page = (await client.get(path)).text
@@ -130,7 +131,8 @@ async def test_nemiga_uses_fresh_schedule_without_overriding_closure(on, client,
     assert f'href="/p/minsk/{NEMIGA_SLUG}"' in page
     assert "ждём первую заливку" not in page
     assert data_of(page)["points"][0]["checked_by"] == "schedule"
-    assert (await winter_public.get_point(db_session, aid, now=NOW))["state"] == "waiting"
+    # Карточка точки (и API Mini App) считает так же, как список на сайте.
+    assert (await winter_public.get_point(db_session, aid, now=NOW))["state"] == "flooded"
 
     await db_session.execute(
         text("UPDATE seasonal_rink_seasons SET state = 'closed', state_source = 'admin' WHERE arena_id = :aid"),

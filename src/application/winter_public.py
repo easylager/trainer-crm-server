@@ -18,7 +18,6 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.application.catalog_consumer_events import hmac_actor
-from src.application.winter_import import NEMIGA_SLUG
 from src.application.winter_links import (
     bell_param, bot_link, gone_param, map_allowed, photo_param, route_url, static_map_url, NEAR_PARAM,
 )
@@ -33,8 +32,11 @@ TOKEN_TTL = timedelta(minutes=30)
 SHARED_PHONE_MIN = 3
 _STATE_RANK = {"flooded": 0, "waiting": 1, "stale": 2, "closed": 3}
 
-# У Немиги есть расписание оператора в основном каталоге. Свежий опубликованный сеанс
-# даёт статус для посетителя, сезонная запись и решения модерации остаются в своём контуре.
+# У зимней точки может быть расписание в основном каталоге (Немига, катки Приорбанка, Лайм-каток и т.п.).
+# Если у точки, которая ждёт заливку или давно не отмечалась, в ближайшие 7 дней есть действующий
+# сеанс массового катания, для посетителя она «Есть сеансы». Сезонные расписания часто заливают
+# один раз на весь сезон, поэтому возраст observed_at не проверяем: свежесть даёт сам будущий сеанс.
+# Явные «закрыт» и «скрыт» правило не трогает, сезонная запись и решения модерации остаются в своём контуре.
 _POINT_FROM = f"""
 FROM seasonal_rinks sr
 JOIN arenas a ON a.id = sr.arena_id AND a.is_active
@@ -42,18 +44,14 @@ JOIN cities c ON c.id = a.city_id
 JOIN seasonal_rink_seasons s ON s.arena_id = a.id AND s.season = :season
 LEFT JOIN arena_profiles p ON p.arena_id = a.id
 LEFT JOIN LATERAL (
-    SELECT max(slot.observed_at) AS checked_at
+    SELECT CASE WHEN count(*) > 0 THEN COALESCE(max(slot.observed_at), :now) END AS checked_at
     FROM ice_sessions slot
-    WHERE :include_catalog_schedule AND p.slug = :nemiga
-      AND p.status = 'published' AND p.schedule_mode <> 'season_closed'
+    WHERE p.schedule_mode IS DISTINCT FROM 'season_closed'
       AND {PUBLIC_ARENA_VISIBLE_SQL}
       AND s.state IN ('waiting', 'stale') AND NOT (s.doubtful OR s.dispute)
-      AND s.state_source <> ALL(:confirmed_sources)
       AND slot.arena_id = a.id AND slot.status = 'active' AND slot.kind IN ('public_skate', 'open_ice')
-      AND slot.schedule_basis <> 'projected'
-      AND slot.starts_at_utc > :now AND slot.starts_at_utc < :week_end
+      AND slot.ends_at_utc > :now AND slot.starts_at_utc <= :week_end
       AND (slot.valid_until IS NULL OR slot.valid_until >= :now)
-      AND slot.observed_at BETWEEN :checked_after AND :now
 ) catalog ON true
 WHERE s.state <> 'hidden'
 """
@@ -73,12 +71,8 @@ def _point_params(now: datetime, *, include_catalog_schedule: bool = False) -> d
     return {
         **public_scope_params(),
         "season": ws.current_season(now),
-        "include_catalog_schedule": include_catalog_schedule,
-        "confirmed_sources": sorted(ws.CONFIRMED_SOURCES),
-        "nemiga": NEMIGA_SLUG,
         "now": now,
         "week_end": now + timedelta(days=7),
-        "checked_after": now - timedelta(days=14),
     }
 
 
