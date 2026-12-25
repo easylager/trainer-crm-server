@@ -302,14 +302,28 @@ _BY_CLIENTS_SQL = text(f"""
 """)
 
 
+# Пул тот же, что у by_clients: клиенты, семейный доступ и все, кто открывал клиентский бот.
 _GIVEAWAY_SQL = text(f"""
+    WITH pool AS (
+        SELECT telegram_id FROM clients WHERE telegram_id IS NOT NULL AND is_sandbox = false
+        UNION
+        SELECT member_telegram_id FROM client_family_access_members
+        UNION
+        SELECT telegram_id FROM client_sessions
+    )
     SELECT p.telegram_id
-    FROM clients p
+    FROM pool p
+    LEFT JOIN clients pc ON pc.telegram_id = p.telegram_id
     LEFT JOIN client_sessions cs ON cs.telegram_id = p.telegram_id
     LEFT JOIN cities sc ON sc.id = cs.city_id
     LEFT JOIN glide_giveaway_entries ge ON ge.telegram_id = p.telegram_id
-    WHERE p.telegram_id > 0 AND NOT p.is_sandbox
+    WHERE p.telegram_id > 0
       AND {_BY_PREDICATE}
+    -- Демо-клиент тренера (sandbox) рассылку не получает, даже если открывал бот.
+    AND NOT (
+        EXISTS (SELECT 1 FROM clients sc2 WHERE sc2.telegram_id = p.telegram_id AND sc2.is_sandbox)
+        AND NOT EXISTS (SELECT 1 FROM clients rc WHERE rc.telegram_id = p.telegram_id AND NOT rc.is_sandbox)
+    )
       AND NOT EXISTS (
           SELECT 1 FROM warm_prefs wp WHERE wp.telegram_id = p.telegram_id
             AND (wp.opted_out_at IS NOT NULL OR wp.bot_blocked_at IS NOT NULL)
@@ -321,8 +335,8 @@ _GIVEAWAY_SQL = text(f"""
       AND (
           (:participants AND ge.telegram_id IS NOT NULL AND ge.disqualified_at IS NULL)
           OR (NOT :participants AND ge.telegram_id IS NULL
-              AND (GREATEST(p.updated_at, cs.updated_at) < now() - interval '14 days'
-                   OR (p.updated_at IS NULL AND cs.updated_at IS NULL)))
+              AND (GREATEST(pc.updated_at, cs.updated_at) < now() - interval '14 days'
+                   OR (pc.updated_at IS NULL AND cs.updated_at IS NULL)))
       )
     ORDER BY p.telegram_id
 """)

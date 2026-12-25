@@ -32,11 +32,11 @@ def render(output: Path = OUTPUT) -> None:
     teal = "#00b8b9"
     ink = "#101921"
     draw.polygon([(0, 0), (262, 0), (0, 102)], fill=teal)
-    draw.text((64, 119), "Glide", font=_font("Unbounded", 44, 850), fill=teal, anchor="lt")
+    draw.text((64, 119), "Glide × JUSTSKATE.BY", font=_font("Unbounded", 44, 850), fill=teal, anchor="lt")
     draw.text((58, 213), "+1 шанс", font=_font("Unbounded", 108, 850), fill=ink, anchor="lt")
-    draw.text((64, 357), "За идею для Glide", font=_font("GolosText", 60, 650), fill=ink, anchor="lt")
-    draw.rounded_rectangle((64, 473, 673, 554), radius=22, fill="#ffbf16")
-    draw.text((369, 513), "Glide × JUSTSKATE.BY", font=_font("GolosText", 42, 800), fill=ink, anchor="mm")
+    draw.text((64, 357), "За идею для сервиса", font=_font("GolosText", 60, 650), fill=ink, anchor="lt")
+    draw.rounded_rectangle((64, 473, 476, 554), radius=22, fill="#ffbf16")
+    draw.text((270, 513), "До 22 января", font=_font("GolosText", 42, 800), fill=ink, anchor="mm")
     image.save(output, quality=95, subsampling=0)
 
 

@@ -24,6 +24,7 @@ from src.application.release_comms_use_cases import (
 )
 from src.shared.config import Settings
 from tests.application.test_ice_forecast import _city, _client, _session_city
+from tests.conftest import unique_test_telegram_id
 from tests.application.test_release_comms_by_clients import _ru_city
 
 CAMPAIGNS = Path(__file__).resolve().parents[2] / "docs/release-comms"
@@ -247,3 +248,53 @@ async def test_bad_caption_does_not_trigger_upload(db_session):
     assert (await broadcast_release_comms(db_session, spec, chat_id=2, **options)).failed == 1
     assert bot.send_photo.await_count == 2
     assert bot.send_photo.call_args.kwargs["photo"] == "cached"
+
+
+@pytest.mark.asyncio
+async def test_family_member_without_own_client_gets_participants(db_session, monkeypatch):
+    monkeypatch.setenv("CATALOG_ACTOR_HMAC_SECRET", "d" * 32)
+    by = await _city(db_session, "Минск")
+    owner_id, _owner_tid = await _client(db_session)
+    member_tid = unique_test_telegram_id()
+    await db_session.execute(
+        text(
+            "INSERT INTO client_family_access_members (primary_client_id, member_telegram_id) "
+            "VALUES (:cid, :tid)"
+        ),
+        {"cid": owner_id, "tid": member_tid},
+    )
+    await _session_city(db_session, member_tid, by)
+    await db_session.execute(
+        text("""
+            INSERT INTO glide_giveaway_entries (client_id, telegram_id, instagram_nick)
+            VALUES (:cid, :tid, :nick)
+        """),
+        {"cid": owner_id, "tid": member_tid, "nick": f"fam{member_tid}"},
+    )
+    assert not await db_session.scalar(
+        text("SELECT count(*) FROM clients WHERE telegram_id = :tid"), {"tid": member_tid}
+    )
+    ids = await fetch_audience_telegram_ids(db_session, "clients", segment=SEGMENT_GIVEAWAY_PARTICIPANTS)
+    assert member_tid in ids
+    dormant = await fetch_audience_telegram_ids(db_session, "clients", segment=SEGMENT_DORMANT)
+    assert member_tid not in dormant
+
+
+@pytest.mark.asyncio
+async def test_session_only_dormant_user_is_included(db_session, monkeypatch):
+    monkeypatch.setenv("CATALOG_ACTOR_HMAC_SECRET", "e" * 32)
+    by = await _city(db_session, "Минск")
+    old_tid = unique_test_telegram_id()
+    fresh_tid = unique_test_telegram_id()
+    for tid in (old_tid, fresh_tid):
+        await _session_city(db_session, tid, by)
+        assert not await db_session.scalar(
+            text("SELECT count(*) FROM clients WHERE telegram_id = :tid"), {"tid": tid}
+        )
+    await db_session.execute(
+        text("UPDATE client_sessions SET updated_at = now() - interval '15 days' WHERE telegram_id = :tid"),
+        {"tid": old_tid},
+    )
+    ids = await fetch_audience_telegram_ids(db_session, "clients", segment=SEGMENT_DORMANT)
+    assert old_tid in ids
+    assert fresh_tid not in ids
