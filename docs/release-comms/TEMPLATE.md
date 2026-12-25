@@ -30,4 +30,8 @@ webapp_path: /webapp/trainer-home
    - `pending_profile` — зашли в бота, анкета/каталог ещё не готовы (не слать тем, кто уже работает)
 4. Для `segment: by_clients` по умолчанию `require_reachable: true` — не шлём тем, у кого уже был
    `chat not found` и нет успешной доставки / write-access. Явно `require_reachable: false` — старое поведение.
-5. Превью себе, dry-run, рассылка — см. `README.md`. Без апрува текст не отправлять.
+5. Для фото укажи `photo: static/webapp/имя.jpg` (путь от корня проекта). Текст станет подписью
+   до 1024 символов. Для конкурса доступны `giveaway_participants` и `dormant_14d_non_participants`.
+   У обоих сегментов есть отписка, проверка достижимости и журнал в БД. Для второго нужен
+   `CATALOG_ACTOR_HMAC_SECRET`. Кнопка конкурса открывает `/webapp/giveaway`.
+6. Превью себе, dry-run, рассылка — см. `README.md`. Без апрува текст не отправлять.

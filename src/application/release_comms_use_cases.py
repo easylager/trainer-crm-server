@@ -19,6 +19,7 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo
 from sqlalchemy import select, text, union
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.application.telegram_photo import send_photo
 from src.infrastructure.db.models import (
     TRAINER_STATUS_DEACTIVATED,
     TRAINER_STATUS_PENDING_PROFILE,
@@ -38,7 +39,12 @@ DEFAULT_SEND_DELAY_SEC = 0.05
 TRAINER_SEGMENTS: frozenset[str] = frozenset({"all", "pending_profile"})
 # Клиенты Беларуси: рассылка про игру «Кто кого». Журнал доставки — в БД, есть отписка и волны.
 SEGMENT_BY_CLIENTS = "by_clients"
-CLIENT_SEGMENTS: frozenset[str] = frozenset({"all", SEGMENT_BY_CLIENTS})
+SEGMENT_GIVEAWAY_PARTICIPANTS = "giveaway_participants"
+SEGMENT_DORMANT = "dormant_14d_non_participants"
+GIVEAWAY_SEGMENTS = frozenset({SEGMENT_GIVEAWAY_PARTICIPANTS, SEGMENT_DORMANT})
+PROMO_SEGMENTS = GIVEAWAY_SEGMENTS | {SEGMENT_BY_CLIENTS}
+CLIENT_SEGMENTS = PROMO_SEGMENTS | {"all"}
+ROOT = Path(__file__).resolve().parents[2]
 KK_PROMO_OPTOUT_KIND = "kk_promo"
 KK_PROMO_OPTOUT_CALLBACK = "kk_promo:optout"
 KK_PROMO_OPTOUT_LABEL = "🔕 Не присылать такое"
@@ -59,8 +65,19 @@ class ReleaseCommsSpec:
     # Только by_clients: города аудитории (как в шапке) и кампании, чьих получателей не трогаем.
     cities: tuple[str, ...] | None = None
     exclude_campaigns: tuple[str, ...] | None = None
-    # by_clients: не слать тем, у кого уже был chat not found и нет успешной доставки / write-access.
+    # Промо: не слать тем, у кого уже был chat not found и нет успешной доставки / write-access.
     require_reachable: bool = False
+    photo: Path | None = None
+
+    def __post_init__(self) -> None:
+        if self.photo is None:
+            return
+        if self.audience != "clients":
+            raise ValueError("photo is only supported for clients")
+        if len(self.html_body) > 1024:
+            raise ValueError(f"{self.release_id}: подпись к фото длиннее 1024 символов ({len(self.html_body)})")
+        if not self.photo.is_file():
+            raise ValueError(f"Фото не найдено: {self.photo}")
 
 
 @dataclass
@@ -73,7 +90,7 @@ class BroadcastResult:
     skipped: int
     failed: int
     errors: list[dict[str, Any]]
-    # Только для by_clients: сколько ушло бы в этом запуске и несколько адресатов для проверки.
+    # Для кампаний с журналом в БД: сколько ушло бы в этом запуске и несколько адресатов для проверки.
     would_send: int = 0
     sample_ids: list[int] | None = None
     # Только когда в шапке есть cities/exclude_campaigns: что сделали фильтры (без telegram_id).
@@ -104,16 +121,23 @@ def parse_release_comms_file(path: Path) -> ReleaseCommsSpec:
     by_clients = audience == "clients" and segment == SEGMENT_BY_CLIENTS
     if (cities is not None or exclude_campaigns is not None) and not by_clients:
         raise ValueError(f"cities/exclude_campaigns work only with segment: {SEGMENT_BY_CLIENTS} in {path}")
+    promo = segment in PROMO_SEGMENTS
     rr_raw = (meta.get("require_reachable") or "").strip().lower()
     if rr_raw in ("1", "true", "yes"):
         require_reachable = True
     elif rr_raw in ("0", "false", "no"):
         require_reachable = False
     else:
-        # Промо by_clients по умолчанию не жжёт chat not found повторно.
-        require_reachable = by_clients
-    if require_reachable and not by_clients:
-        raise ValueError(f"require_reachable works only with segment: {SEGMENT_BY_CLIENTS} in {path}")
+        require_reachable = promo
+    if segment in GIVEAWAY_SEGMENTS and not require_reachable:
+        raise ValueError("Для конкурса нужен require_reachable: true")
+    if require_reachable and not promo:
+        raise ValueError(f"require_reachable works only with promo segments in {path}")
+    photo = None
+    if "photo" in meta:
+        if not meta["photo"]:
+            raise ValueError(f"Empty photo in {path}")
+        photo = ROOT / meta["photo"]
     html_body = body.strip()
     if not html_body:
         raise ValueError(f"Empty message body in {path}")
@@ -129,6 +153,7 @@ def parse_release_comms_file(path: Path) -> ReleaseCommsSpec:
         cities=cities,
         exclude_campaigns=exclude_campaigns,
         require_reachable=require_reachable,
+        photo=photo,
     )
 
 
@@ -216,6 +241,9 @@ async def fetch_audience_telegram_ids(
         rows = await session.scalars(q)
         return sorted({int(tid) for tid in rows if tid is not None})
 
+    if segment in GIVEAWAY_SEGMENTS:
+        return await _giveaway_audience(session, segment)
+
     if segment == SEGMENT_BY_CLIENTS:
         return await fetch_by_clients_telegram_ids(session)
 
@@ -231,20 +259,7 @@ async def fetch_audience_telegram_ids(
 # Страна клиента по данным проекта (как в ice_forecast): город из client_sessions, а без него — арена
 # последней по смыслу записи; страна города — cities.country. Пул — не-sandbox клиенты, семейный
 # доступ и все, кто открывал клиентский бот. Не знаем страну — не рассылаем.
-_BY_CLIENTS_SQL = text(
-    """
-    WITH pool AS (
-        SELECT telegram_id FROM clients WHERE telegram_id IS NOT NULL AND is_sandbox = false
-        UNION
-        SELECT member_telegram_id FROM client_family_access_members
-        UNION
-        SELECT telegram_id FROM client_sessions
-    )
-    SELECT p.telegram_id
-    FROM pool p
-    LEFT JOIN client_sessions cs ON cs.telegram_id = p.telegram_id
-    LEFT JOIN cities sc ON sc.id = cs.city_id
-    WHERE (
+_BY_PREDICATE = """    (
         sc.country = 'BY'
         OR (
             cs.city_id IS NULL
@@ -260,18 +275,81 @@ _BY_CLIENTS_SQL = text(
             )
         )
     )
+    AND NOT EXISTS (
+        SELECT 1 FROM client_broadcast_optouts o
+        WHERE o.telegram_id = p.telegram_id AND o.kind = :kind
+    )
+    """
+_BY_CLIENTS_SQL = text(f"""
+    WITH pool AS (
+        SELECT telegram_id FROM clients WHERE telegram_id IS NOT NULL AND is_sandbox = false
+        UNION
+        SELECT member_telegram_id FROM client_family_access_members
+        UNION
+        SELECT telegram_id FROM client_sessions
+    )
+    SELECT p.telegram_id
+    FROM pool p
+    LEFT JOIN client_sessions cs ON cs.telegram_id = p.telegram_id
+    LEFT JOIN cities sc ON sc.id = cs.city_id
+    WHERE {_BY_PREDICATE}
     -- Демо-клиент тренера (sandbox) рассылку не получает, даже если открывал бот.
     AND NOT (
         EXISTS (SELECT 1 FROM clients sc2 WHERE sc2.telegram_id = p.telegram_id AND sc2.is_sandbox)
         AND NOT EXISTS (SELECT 1 FROM clients rc WHERE rc.telegram_id = p.telegram_id AND NOT rc.is_sandbox)
     )
-    AND NOT EXISTS (
-        SELECT 1 FROM client_broadcast_optouts o
-        WHERE o.telegram_id = p.telegram_id AND o.kind = :kind
-    )
     ORDER BY p.telegram_id
-    """
-)
+""")
+
+
+_GIVEAWAY_SQL = text(f"""
+    SELECT p.telegram_id
+    FROM clients p
+    LEFT JOIN client_sessions cs ON cs.telegram_id = p.telegram_id
+    LEFT JOIN cities sc ON sc.id = cs.city_id
+    LEFT JOIN glide_giveaway_entries ge ON ge.telegram_id = p.telegram_id
+    WHERE p.telegram_id > 0 AND NOT p.is_sandbox
+      AND {_BY_PREDICATE}
+      AND NOT EXISTS (
+          SELECT 1 FROM warm_prefs wp WHERE wp.telegram_id = p.telegram_id
+            AND (wp.opted_out_at IS NOT NULL OR wp.bot_blocked_at IS NOT NULL)
+      )
+      AND NOT EXISTS (
+          SELECT 1 FROM hockey_player_prefs hp WHERE hp.player_key = p.telegram_id
+            AND hp.bot_blocked_at IS NOT NULL
+      )
+      AND (
+          (:participants AND ge.telegram_id IS NOT NULL AND ge.disqualified_at IS NULL)
+          OR (NOT :participants AND ge.telegram_id IS NULL
+              AND (GREATEST(p.updated_at, cs.updated_at) < now() - interval '14 days'
+                   OR (p.updated_at IS NULL AND cs.updated_at IS NULL)))
+      )
+    ORDER BY p.telegram_id
+""")
+
+
+async def _giveaway_audience(session: AsyncSession, segment: str) -> list[int]:
+    participants = segment == SEGMENT_GIVEAWAY_PARTICIPANTS
+    ids = list(await session.scalars(_GIVEAWAY_SQL, {"kind": KK_PROMO_OPTOUT_KIND, "participants": participants}))
+    if not participants and ids:
+        from src.application.catalog_consumer_events import telegram_actor_hash
+
+        # Сопоставление живёт только в памяти. Любой свежий вход означает, что последний визит свежий.
+        by_hash = {telegram_actor_hash(tid): tid for tid in ids}
+        if None in by_hash:
+            raise ValueError("Для dormant_14d_non_participants нужен CATALOG_ACTOR_HMAC_SECRET")
+        recent = await session.scalars(
+            text("""
+                SELECT DISTINCT actor_hash FROM catalog_consumer_events
+                WHERE kind = 'miniapp_catalog_entry' AND occurred_at >= now() - interval '14 days'
+                  AND actor_hash = ANY(:hashes)
+            """),
+            {"hashes": list(by_hash)},
+        )
+        visited = {by_hash[actor] for actor in recent}
+        ids = [tid for tid in ids if tid not in visited]
+    reachable, _ = await _filter_reachable_clients(session, ids)
+    return reachable
 
 
 async def fetch_by_clients_telegram_ids(session: AsyncSession) -> list[int]:
@@ -444,7 +522,7 @@ def build_webapp_markup(settings: Settings, spec: ReleaseCommsSpec) -> InlineKey
     if spec.button_text and spec.webapp_path and base.lower().startswith("https://"):
         path = spec.webapp_path if spec.webapp_path.startswith("/") else f"/{spec.webapp_path}"
         rows.append([InlineKeyboardButton(text=spec.button_text, web_app=WebAppInfo(url=f"{base}{path}"))])
-    if spec.audience == "clients" and spec.segment == SEGMENT_BY_CLIENTS:
+    if spec.audience == "clients" and spec.segment in PROMO_SEGMENTS:
         rows.append([InlineKeyboardButton(text=KK_PROMO_OPTOUT_LABEL, callback_data=KK_PROMO_OPTOUT_CALLBACK)])
     return InlineKeyboardMarkup(inline_keyboard=rows) if rows else None
 
@@ -476,22 +554,36 @@ async def _logged_ids(session: AsyncSession, campaign_key: str) -> set[int]:
 
 async def _write_log(
     session: AsyncSession, *, telegram_id: int, campaign_key: str, status: str, error: str | None
-) -> None:
-    await session.execute(
+) -> bool:
+    inserted = await session.scalar(
         text(
             """
             INSERT INTO client_broadcast_log (telegram_id, campaign_key, status, error)
             VALUES (:tid, :key, :status, :error)
             ON CONFLICT (telegram_id, campaign_key) DO NOTHING
+            RETURNING telegram_id
             """
         ),
         {"tid": telegram_id, "key": campaign_key, "status": status, "error": error[:500] if error else None},
     )
-    # Сразу в журнал: упавший на середине запуск не пришлёт второе сообщение тем, кто уже получил.
+    await session.commit()
+    return inserted is not None
+
+
+async def _finish_delivery(
+    session: AsyncSession, *, telegram_id: int, campaign_key: str, status: str, error: str | None
+) -> None:
+    await session.execute(
+        text("""
+            UPDATE client_broadcast_log SET status = :status, error = :error
+            WHERE telegram_id = :tid AND campaign_key = :key
+        """),
+        {"tid": telegram_id, "key": campaign_key, "status": status, "error": error},
+    )
     await session.commit()
 
 
-async def _broadcast_by_clients(
+async def _broadcast_logged(
     session: AsyncSession,
     spec: ReleaseCommsSpec,
     *,
@@ -505,13 +597,16 @@ async def _broadcast_by_clients(
     send_delay_sec: float,
     markup: InlineKeyboardMarkup | None,
 ) -> BroadcastResult:
-    """Рассылка клиентам Беларуси: журнал доставки в client_broadcast_log (campaign_key = release_id)."""
+    """Волны с журналом в client_broadcast_log (campaign_key = release_id)."""
     filters: dict[str, Any] | None = None
     if chat_id is not None:
         # Предпросмотр одному человеку: журнал не трогаем, аудиторию не считаем.
         audience, already, to_send = [chat_id], set(), [chat_id]
     else:
-        audience, filters = await fetch_filtered_by_clients(session, spec)
+        if spec.segment == SEGMENT_BY_CLIENTS:
+            audience, filters = await fetch_filtered_by_clients(session, spec)
+        else:
+            audience = await fetch_audience_telegram_ids(session, spec.audience, segment=spec.segment)
         already = set() if force else await _logged_ids(session, spec.release_id)
         to_send = wave_targets(spec.release_id, audience, already, percent=percent, limit=limit)
     result = BroadcastResult(
@@ -534,10 +629,27 @@ async def _broadcast_by_clients(
     bot = bot or _bot_for_audience(settings, spec.audience)
 
     async def deliver(tid: int) -> None:
-        await bot.send_message(chat_id=tid, text=spec.html_body, reply_markup=markup)
+        if spec.photo:
+            await send_photo(bot, tid, str(spec.photo), spec.html_body, markup)
+        else:
+            await bot.send_message(chat_id=tid, text=spec.html_body, reply_markup=markup)
 
+    # Для фото и конкурса резервируем ключ до Telegram. При обрыве остаётся запись
+    # с неопределённым исходом, которую следующий запуск пропустит.
+    reserve = chat_id is None and (spec.photo is not None or spec.segment in GIVEAWAY_SEGMENTS)
     try:
         for tid in to_send:
+            if reserve:
+                claimed = await _write_log(
+                    session,
+                    telegram_id=tid,
+                    campaign_key=spec.release_id,
+                    status="failed",
+                    error="delivery outcome unknown",
+                )
+                if not claimed:
+                    result.skipped += 1
+                    continue
             status, error = "sent", None
             try:
                 try:
@@ -555,7 +667,8 @@ async def _broadcast_by_clients(
                 result.failed += 1
                 result.errors.append({"telegram_id": tid, "error": error})
             if chat_id is None:
-                await _write_log(
+                record = _finish_delivery if reserve else _write_log
+                await record(
                     session, telegram_id=tid, campaign_key=spec.release_id, status=status, error=error
                 )
             if send_delay_sec > 0:
@@ -608,15 +721,20 @@ async def broadcast_release_comms(
     bot: Any | None = None,
 ) -> BroadcastResult:
     settings = settings or Settings()
-    by_clients = spec.audience == "clients" and spec.segment == SEGMENT_BY_CLIENTS
+    logged = spec.audience == "clients" and (spec.segment in PROMO_SEGMENTS or spec.photo is not None)
+    if force and chat_id is None and (spec.segment in GIVEAWAY_SEGMENTS or spec.photo is not None):
+        raise ValueError("Для фото и конкурса нельзя обойти client_broadcast_log через --force")
     if spec.draft and not dry_run and chat_id is None:
         raise ValueError(f"{spec.release_id}: draft: true — рассылка не отправляется без апрува (уберите draft)")
-    if percent is not None and not by_clients:
-        raise ValueError("percent is only supported for segment by_clients")
+    if percent is not None and not logged:
+        raise ValueError("percent is only supported for logged client campaigns")
     if percent is not None and not 0 < percent <= 100:
         raise ValueError("percent must be in (0, 100]")
-    if by_clients:
-        return await _broadcast_by_clients(
+    base_url = (settings.webapp_base_url or "").lower()
+    if spec.photo and spec.button_text and spec.webapp_path and not base_url.startswith("https://"):
+        raise ValueError("Для кнопки Mini App нужен WEBAPP_BASE_URL с https://")
+    if logged:
+        return await _broadcast_logged(
             session,
             spec,
             settings=settings,
