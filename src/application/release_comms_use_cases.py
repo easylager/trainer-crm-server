@@ -259,7 +259,25 @@ async def fetch_audience_telegram_ids(
 # Страна клиента по данным проекта (как в ice_forecast): город из client_sessions, а без него — арена
 # последней по смыслу записи; страна города — cities.country. Пул — не-sandbox клиенты, семейный
 # доступ и все, кто открывал клиентский бот. Не знаем страну — не рассылаем.
-_BY_PREDICATE = """    (
+_PROMO_OPT_IN = """
+    NOT EXISTS (
+        SELECT 1 FROM client_broadcast_optouts o
+        WHERE o.telegram_id = p.telegram_id AND o.kind = :kind
+    )
+"""
+_BY_CLIENTS_SQL = text(f"""
+    WITH pool AS (
+        SELECT telegram_id FROM clients WHERE telegram_id IS NOT NULL AND is_sandbox = false
+        UNION
+        SELECT member_telegram_id FROM client_family_access_members
+        UNION
+        SELECT telegram_id FROM client_sessions
+    )
+    SELECT p.telegram_id
+    FROM pool p
+    LEFT JOIN client_sessions cs ON cs.telegram_id = p.telegram_id
+    LEFT JOIN cities sc ON sc.id = cs.city_id
+    WHERE (
         sc.country = 'BY'
         OR (
             cs.city_id IS NULL
@@ -275,24 +293,7 @@ _BY_PREDICATE = """    (
             )
         )
     )
-    AND NOT EXISTS (
-        SELECT 1 FROM client_broadcast_optouts o
-        WHERE o.telegram_id = p.telegram_id AND o.kind = :kind
-    )
-    """
-_BY_CLIENTS_SQL = text(f"""
-    WITH pool AS (
-        SELECT telegram_id FROM clients WHERE telegram_id IS NOT NULL AND is_sandbox = false
-        UNION
-        SELECT member_telegram_id FROM client_family_access_members
-        UNION
-        SELECT telegram_id FROM client_sessions
-    )
-    SELECT p.telegram_id
-    FROM pool p
-    LEFT JOIN client_sessions cs ON cs.telegram_id = p.telegram_id
-    LEFT JOIN cities sc ON sc.id = cs.city_id
-    WHERE {_BY_PREDICATE}
+    AND {_PROMO_OPT_IN}
     -- Демо-клиент тренера (sandbox) рассылку не получает, даже если открывал бот.
     AND NOT (
         EXISTS (SELECT 1 FROM clients sc2 WHERE sc2.telegram_id = p.telegram_id AND sc2.is_sandbox)
@@ -317,8 +318,22 @@ _GIVEAWAY_SQL = text(f"""
     LEFT JOIN client_sessions cs ON cs.telegram_id = p.telegram_id
     LEFT JOIN cities sc ON sc.id = cs.city_id
     LEFT JOIN glide_giveaway_entries ge ON ge.telegram_id = p.telegram_id
+    LEFT JOIN client_family_access_members fm ON fm.member_telegram_id = p.telegram_id
+    LEFT JOIN clients family ON family.id = fm.primary_client_id AND NOT family.is_sandbox
+    LEFT JOIN LATERAL (
+        SELECT bc.country
+        FROM bookings b
+        JOIN arenas a ON a.id = b.arena_id
+        JOIN cities bc ON bc.id = a.city_id
+        WHERE cs.city_id IS NULL
+          AND (b.client_id = family.id OR (b.client_id = pc.id AND NOT pc.is_sandbox))
+        ORDER BY b.created_at DESC, b.id DESC
+        LIMIT 1
+    ) latest ON true
     WHERE p.telegram_id > 0
-      AND {_BY_PREDICATE}
+      AND (CAST(:tid AS bigint) IS NULL OR p.telegram_id = :tid)
+      AND (sc.country = 'BY' OR (cs.city_id IS NULL AND latest.country = 'BY'))
+      AND {_PROMO_OPT_IN}
     -- Демо-клиент тренера (sandbox) рассылку не получает, даже если открывал бот.
     AND NOT (
         EXISTS (SELECT 1 FROM clients sc2 WHERE sc2.telegram_id = p.telegram_id AND sc2.is_sandbox)
@@ -333,7 +348,11 @@ _GIVEAWAY_SQL = text(f"""
             AND hp.bot_blocked_at IS NOT NULL
       )
       AND (
-          (:participants AND ge.telegram_id IS NOT NULL AND ge.disqualified_at IS NULL)
+          (:participants AND ge.telegram_id IS NOT NULL AND ge.disqualified_at IS NULL
+              AND NOT EXISTS (
+                  SELECT 1 FROM glide_giveaway_ideas i
+                  WHERE i.entry_id = ge.id AND i.rejected_at IS NULL
+              ))
           OR (NOT :participants AND ge.telegram_id IS NULL
               AND (GREATEST(pc.updated_at, cs.updated_at) < now() - interval '14 days'
                    OR (pc.updated_at IS NULL AND cs.updated_at IS NULL)))
@@ -342,9 +361,16 @@ _GIVEAWAY_SQL = text(f"""
 """)
 
 
-async def _giveaway_audience(session: AsyncSession, segment: str) -> list[int]:
+async def _giveaway_audience(
+    session: AsyncSession, segment: str, *, telegram_id: int | None = None
+) -> list[int]:
     participants = segment == SEGMENT_GIVEAWAY_PARTICIPANTS
-    ids = list(await session.scalars(_GIVEAWAY_SQL, {"kind": KK_PROMO_OPTOUT_KIND, "participants": participants}))
+    params = {
+        "kind": KK_PROMO_OPTOUT_KIND,
+        "participants": participants,
+        "tid": telegram_id,
+    }
+    ids = list(await session.scalars(_GIVEAWAY_SQL, params))
     if not participants and ids:
         from src.application.catalog_consumer_events import telegram_actor_hash
 
@@ -421,50 +447,48 @@ async def _resolve_by_city_ids(session: AsyncSession, spec: ReleaseCommsSpec) ->
 async def _filter_reachable_clients(
     session: AsyncSession, audience: list[int]
 ) -> tuple[list[int], int]:
-    """Оставляем тех, кому бот уже доставлял, или есть write-access, или ещё не было chat not found."""
+    """После отказа нужен более поздний успешный контакт или разрешение на запись."""
     if not audience:
         return [], 0
-    sent = {
-        int(tid)
-        for tid in await session.scalars(
-            text(
-                "SELECT DISTINCT telegram_id FROM client_broadcast_log "
-                "WHERE status = 'sent' AND telegram_id = ANY(:ids)"
-            ),
-            {"ids": audience},
-        )
+    rows = await session.execute(
+        text("""
+            SELECT telegram_id,
+                   max(sent_at) FILTER (WHERE status = 'sent') AS delivered,
+                   max(sent_at) FILTER (
+                       WHERE status = 'failed' AND (error = 'forbidden' OR error ILIKE '%chat not found%')
+                   ) AS refused
+            FROM client_broadcast_log
+            WHERE telegram_id = ANY(:ids)
+            GROUP BY telegram_id
+        """),
+        {"ids": audience},
+    )
+    blocked = {
+        tid: refused
+        for tid, delivered, refused in rows
+        if refused is not None and (delivered is None or delivered <= refused)
     }
-    cnf = {
-        int(tid)
-        for tid in await session.scalars(
-            text(
-                "SELECT DISTINCT telegram_id FROM client_broadcast_log "
-                "WHERE status = 'failed' AND telegram_id = ANY(:ids) "
-                "AND error ILIKE '%chat not found%'"
-            ),
-            {"ids": audience},
-        )
-    }
-    from src.application.catalog_consumer_events import telegram_actor_hash
+    if blocked:
+        from src.application.catalog_consumer_events import telegram_actor_hash
 
-    hash_of = {tid: telegram_actor_hash(tid) for tid in audience}
-    hashes = [h for h in hash_of.values() if h]
-    wa_hashes: set[str] = set()
-    if hashes:
-        wa_hashes = {
-            str(h)
-            for h in await session.scalars(
-                text(
-                    "SELECT DISTINCT actor_id FROM platform_audit_events "
-                    "WHERE event_type IN ('write_access_granted', 'write_access_already') "
-                    "AND actor_id = ANY(:hashes)"
-                ),
-                {"hashes": hashes},
+        by_hash = {telegram_actor_hash(tid): tid for tid in blocked}
+        by_hash.pop(None, None)
+        if by_hash:
+            granted = await session.execute(
+                text("""
+                    SELECT actor_id, max(occurred_at)
+                    FROM platform_audit_events
+                    WHERE event_type IN ('write_access_granted', 'write_access_already')
+                      AND actor_id = ANY(:hashes)
+                    GROUP BY actor_id
+                """),
+                {"hashes": list(by_hash)},
             )
-            if h
-        }
-    wa_ok = {tid for tid, h in hash_of.items() if h and h in wa_hashes}
-    kept = [tid for tid in audience if tid in sent or tid in wa_ok or tid not in cnf]
+            for actor, when in granted:
+                tid = by_hash[actor]
+                if when > blocked[tid]:
+                    del blocked[tid]
+    kept = [tid for tid in audience if tid not in blocked]
     return kept, len(audience) - len(kept)
 
 
@@ -589,7 +613,7 @@ async def _finish_delivery(
 ) -> None:
     await session.execute(
         text("""
-            UPDATE client_broadcast_log SET status = :status, error = :error
+            UPDATE client_broadcast_log SET status = :status, error = :error, sent_at = clock_timestamp()
             WHERE telegram_id = :tid AND campaign_key = :key
         """),
         {"tid": telegram_id, "key": campaign_key, "status": status, "error": error},
@@ -651,8 +675,12 @@ async def _broadcast_logged(
     # Для фото и конкурса резервируем ключ до Telegram. При обрыве остаётся запись
     # с неопределённым исходом, которую следующий запуск пропустит.
     reserve = chat_id is None and (spec.photo is not None or spec.segment in GIVEAWAY_SEGMENTS)
+    recheck = chat_id is None and spec.segment in GIVEAWAY_SEGMENTS
     try:
         for tid in to_send:
+            if recheck and not await _giveaway_audience(session, spec.segment, telegram_id=tid):
+                result.skipped += 1
+                continue
             if reserve:
                 claimed = await _write_log(
                     session,
@@ -670,6 +698,19 @@ async def _broadcast_logged(
                     await deliver(tid)
                 except TelegramRetryAfter as exc:
                     await asyncio.sleep(float(exc.retry_after or 1) + 0.5)
+                    if recheck and not await _giveaway_audience(session, spec.segment, telegram_id=tid):
+                        # Telegram отклонил запрос до отправки. Освобождаем резерв для будущих волн.
+                        await session.execute(
+                            text("""
+                                DELETE FROM client_broadcast_log
+                                WHERE telegram_id = :tid AND campaign_key = :key
+                                  AND error = 'delivery outcome unknown'
+                            """),
+                            {"tid": tid, "key": spec.release_id},
+                        )
+                        await session.commit()
+                        result.skipped += 1
+                        continue
                     await deliver(tid)
                 result.sent += 1
             except TelegramForbiddenError:

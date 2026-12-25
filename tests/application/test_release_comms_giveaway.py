@@ -23,7 +23,7 @@ from src.application.release_comms_use_cases import (
     record_kk_promo_optout,
 )
 from src.shared.config import Settings
-from tests.application.test_ice_forecast import _city, _client, _session_city
+from tests.application.test_ice_forecast import _arena, _booking_at, _city, _client, _session_city
 from tests.conftest import unique_test_telegram_id
 from tests.application.test_release_comms_by_clients import _ru_city
 
@@ -298,3 +298,114 @@ async def test_session_only_dormant_user_is_included(db_session, monkeypatch):
     ids = await fetch_audience_telegram_ids(db_session, "clients", segment=SEGMENT_DORMANT)
     assert old_tid in ids
     assert fresh_tid not in ids
+
+
+@pytest.mark.asyncio
+async def test_family_country_follows_latest_booking_without_session_city(db_session):
+    owner_id, _ = await _client(db_session)
+    member = unique_test_telegram_id()
+    await db_session.execute(
+        text("INSERT INTO client_family_access_members (primary_client_id, member_telegram_id) VALUES (:cid, :tid)"),
+        {"cid": owner_id, "tid": member},
+    )
+    await db_session.execute(
+        text("INSERT INTO glide_giveaway_entries (client_id, telegram_id, instagram_nick) VALUES (:cid, :tid, :nick)"),
+        {"cid": owner_id, "tid": member, "nick": str(member)},
+    )
+    by = await _arena(db_session, await _city(db_session, "Минск"), "Минск", "gw-by", None)
+    ru = await _arena(db_session, await _ru_city(db_session), "Россия", "gw-ru", None)
+    await _booking_at(db_session, owner_id, by)
+    assert member in await fetch_audience_telegram_ids(db_session, "clients", segment=SEGMENT_GIVEAWAY_PARTICIPANTS)
+    await _booking_at(db_session, owner_id, ru)
+    assert member not in await fetch_audience_telegram_ids(db_session, "clients", segment=SEGMENT_GIVEAWAY_PARTICIPANTS)
+
+
+@pytest.mark.asyncio
+async def test_idea_campaign_excludes_only_active_ideas(db_session):
+    tid = await _recipient(db_session, await _city(db_session, "Минск"), entry=True)
+    await db_session.execute(
+        text("""
+            INSERT INTO glide_giveaway_ideas (entry_id, body, submitted_at)
+            SELECT id, 'Показать цены на лёд', now() FROM glide_giveaway_entries WHERE telegram_id = :tid
+        """),
+        {"tid": tid},
+    )
+    assert tid not in await fetch_audience_telegram_ids(db_session, "clients", segment=SEGMENT_GIVEAWAY_PARTICIPANTS)
+    await db_session.execute(
+        text("""
+            UPDATE glide_giveaway_ideas SET rejected_at = now(), rejected_by = 42
+            WHERE entry_id = (SELECT id FROM glide_giveaway_entries WHERE telegram_id = :tid)
+        """),
+        {"tid": tid},
+    )
+    assert tid in await fetch_audience_telegram_ids(db_session, "clients", segment=SEGMENT_GIVEAWAY_PARTICIPANTS)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("error", ["forbidden", "chat not found"])
+async def test_latest_refusal_overrides_old_delivery_until_new_write_access(db_session, monkeypatch, error):
+    monkeypatch.setenv("CATALOG_ACTOR_HMAC_SECRET", "h" * 32)
+    tid = await _recipient(db_session, await _city(db_session, "Минск"), entry=True)
+    await db_session.execute(
+        text("""
+            INSERT INTO client_broadcast_log (telegram_id, campaign_key, status, error, sent_at)
+            VALUES (:tid, 'success', 'sent', NULL, now() - interval '2 days'),
+                   (:tid, 'refusal', 'failed', :error, now() - interval '1 day')
+        """),
+        {"tid": tid, "error": error},
+    )
+    assert tid not in await fetch_audience_telegram_ids(db_session, "clients", segment=SEGMENT_GIVEAWAY_PARTICIPANTS)
+    await db_session.execute(
+        text("""
+            INSERT INTO platform_audit_events (event_type, actor_type, actor_id, source)
+            VALUES ('write_access_granted', 'client', :actor, 'test')
+        """),
+        {"actor": telegram_actor_hash(tid)},
+    )
+    assert tid in await fetch_audience_telegram_ids(db_session, "clients", segment=SEGMENT_GIVEAWAY_PARTICIPANTS)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("change", ["optout", "ban", "join", "retry"])
+async def test_rechecks_giveaway_before_delivery(db_session, monkeypatch, change):
+    monkeypatch.setenv("CATALOG_ACTOR_HMAC_SECRET", "r" * 32)
+    by = await _city(db_session, "Минск")
+    participants = change != "join"
+    for _ in range(2):
+        await _recipient(db_session, by, entry=participants)
+    spec = replace(_campaign("idea" if participants else "return"), draft=False)
+    settings = Settings(webapp_base_url="https://glide.test")
+    dry = await broadcast_release_comms(db_session, spec, settings=settings, dry_run=True)
+    first, second = dry.sample_ids
+    target = first if change == "retry" else second
+
+    async def change_audience(**kwargs):
+        if kwargs["chat_id"] != first:
+            return
+        if change == "ban":
+            await db_session.execute(
+                text("UPDATE glide_giveaway_entries SET disqualified_at = now() WHERE telegram_id = :tid"),
+                {"tid": target},
+            )
+        elif change == "join":
+            await db_session.execute(
+                text("""
+                    INSERT INTO glide_giveaway_entries (client_id, telegram_id, instagram_nick)
+                    SELECT id, telegram_id, :nick FROM clients WHERE telegram_id = :tid
+                """),
+                {"tid": target, "nick": str(target)},
+            )
+        else:
+            await record_kk_promo_optout(db_session, target)
+        if change == "retry":
+            raise TelegramRetryAfter(method=SendPhoto(chat_id=first, photo="x"), message="retry", retry_after=1)
+
+    bot = SimpleNamespace(id=987, send_photo=AsyncMock(side_effect=change_audience))
+    monkeypatch.setattr("src.application.release_comms_use_cases.asyncio.sleep", AsyncMock())
+    result = await broadcast_release_comms(db_session, spec, settings=settings, bot=bot, send_delay_sec=0)
+    assert (result.sent, result.skipped, result.failed) == (1, 1, 0)
+    assert bot.send_photo.await_count == (2 if change == "retry" else 1)
+    assert not await db_session.scalar(
+        text("SELECT count(*) FROM client_broadcast_log WHERE telegram_id = :tid AND campaign_key = :key"),
+        {"tid": target, "key": spec.release_id},
+    )
