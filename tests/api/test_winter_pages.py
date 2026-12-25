@@ -122,7 +122,8 @@ async def test_nemiga_uses_fresh_schedule_without_overriding_closure(on, client,
          "day": NOW.date() + timedelta(days=1), "checked": NOW - timedelta(days=1)},
     )
     path = "/c/minsk/zimoy"
-    assert data_of((await client.get(path)).text)["points"][0]["state"] == "waiting"
+    # Сеанс «по правилу» (projected) тоже считается: каток работает по своей обычной сетке.
+    assert data_of((await client.get(path)).text)["points"][0]["state"] == "flooded"
 
     await db_session.execute(text("UPDATE ice_sessions SET schedule_basis = 'live' WHERE arena_id = :aid"), {"aid": aid})
     page = (await client.get(path)).text

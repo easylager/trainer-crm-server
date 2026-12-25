@@ -153,13 +153,36 @@ async def test_explicit_closed_or_hidden_wins(on, client, db_session, state):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("case", ["expired", "projected", "far", "cancelled", "valid_until_passed"])
+@pytest.mark.parametrize("state", ["waiting", "stale"])
+async def test_projected_session_within_week_counts(on, client, db_session, state):
+    # Гомельские катки публикуют обычную сетку (projected): она тоже значит, что каток работает.
+    aid = await make_point(db_session, name="Обычная сетка", state=state, state_source="engine")
+    await add_session(db_session, aid, start=NOW + timedelta(days=1), basis="projected")
+    cid = await city_id_of(db_session, aid)
+    assert page_points((await client.get("/c/testograd/zimoy")).text)[aid]["state"] == "flooded"
+    data = await api_list(client, cid)
+    assert {int(i["id"]): i for i in data["items"]}[aid]["state"] == "flooded" and data["flooded"] == 1
+    assert (await winter_public.get_point(db_session, aid, now=NOW))["state"] == "flooded"
+    assert (await winter_public.city_summary(db_session, cid, now=NOW))["flooded"] == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", ["expired", "far"])
+async def test_projected_session_outside_window_keeps_state(on, client, db_session, case):
+    aid = await make_point(db_session, name="Сетка вне окна", state="stale", state_source="engine")
+    start = NOW - timedelta(hours=3) if case == "expired" else NOW + timedelta(days=8)
+    await add_session(db_session, aid, start=start, basis="projected")
+    cid = await city_id_of(db_session, aid)
+    assert page_points((await client.get("/c/testograd/zimoy")).text)[aid]["state"] == "stale"
+    assert {int(i["id"]): i for i in (await api_list(client, cid))["items"]}[aid]["state"] == "stale"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", ["expired", "far", "cancelled", "valid_until_passed"])
 async def test_no_usable_session_keeps_state(on, client, db_session, case):
     aid = await make_point(db_session, name="Без сеансов", state="stale", state_source="engine")
     if case == "expired":
         await add_session(db_session, aid, start=NOW - timedelta(hours=3))
-    elif case == "projected":
-        await add_session(db_session, aid, start=NOW + timedelta(days=1), basis="projected")
     elif case == "far":
         await add_session(db_session, aid, start=NOW + timedelta(days=8))
     elif case == "cancelled":

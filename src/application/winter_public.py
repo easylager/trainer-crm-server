@@ -50,7 +50,6 @@ LEFT JOIN LATERAL (
       AND {PUBLIC_ARENA_VISIBLE_SQL}
       AND s.state IN ('waiting', 'stale') AND NOT (s.doubtful OR s.dispute)
       AND slot.arena_id = a.id AND slot.status = 'active' AND slot.kind IN ('public_skate', 'open_ice')
-      AND slot.schedule_basis <> 'projected'
       AND slot.ends_at_utc > :now AND slot.starts_at_utc <= :week_end
       AND (slot.valid_until IS NULL OR slot.valid_until >= :now)
 ) catalog ON true
