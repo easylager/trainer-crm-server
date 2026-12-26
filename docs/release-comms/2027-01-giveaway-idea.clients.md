@@ -2,7 +2,7 @@
 release_id: 2027-01-giveaway-idea
 audience: clients
 segment: giveaway_participants
-draft: true
+draft: false
 require_reachable: true
 photo: static/webapp/giveaway-idea.jpg
 button_text: Предложить идею

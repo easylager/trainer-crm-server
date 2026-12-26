@@ -2,7 +2,7 @@
 release_id: 2027-01-giveaway-return
 audience: clients
 segment: dormant_14d_non_participants
-draft: true
+draft: false
 require_reachable: true
 photo: static/webapp/giveaway-banner.jpg
 button_text: Открыть конкурс
