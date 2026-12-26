@@ -924,7 +924,7 @@ async def restore_entry(
     }
 
 
-ADMIN_FILTERS = ("all", "no_story", "story", "banned")
+ADMIN_FILTERS = ("all", "no_story", "story", "idea", "banned")
 _ADMIN_LIST_LIMIT = 1000
 
 
@@ -1050,7 +1050,13 @@ async def admin_summary(session: AsyncSession, *, now: datetime | None = None) -
                 SELECT COUNT(*) AS total,
                        COUNT(*) FILTER (WHERE disqualified_at IS NOT NULL) AS banned,
                        COUNT(*) FILTER (WHERE disqualified_at IS NULL AND story_confirmed_at IS NOT NULL) AS stories,
-                       COUNT(*) FILTER (WHERE disqualified_at IS NULL AND referred_by_telegram_id IS NOT NULL) AS invited
+                       COUNT(*) FILTER (WHERE disqualified_at IS NULL AND referred_by_telegram_id IS NOT NULL) AS invited,
+                       COUNT(*) FILTER (
+                         WHERE disqualified_at IS NULL AND EXISTS (
+                           SELECT 1 FROM glide_giveaway_ideas i
+                           WHERE i.entry_id = glide_giveaway_entries.id AND i.rejected_at IS NULL
+                         )
+                       ) AS ideas
                 FROM glide_giveaway_entries
                 """
             )
@@ -1064,6 +1070,7 @@ async def admin_summary(session: AsyncSession, *, now: datetime | None = None) -
         "stories": int(row["stories"] or 0),
         "invited": int(row["invited"] or 0),
         "banned": int(row["banned"] or 0),
+        "ideas": int(row["ideas"] or 0),
         "phase": contest_phase(current),
         "starts_at": starts.isoformat(),
         "ends_at": ends.isoformat(),
@@ -1089,6 +1096,11 @@ async def admin_list_entries(
         where.append("e.disqualified_at IS NULL AND e.story_confirmed_at IS NULL")
     elif status == "story":
         where.append("e.disqualified_at IS NULL AND e.story_confirmed_at IS NOT NULL")
+    elif status == "idea":
+        where.append(
+            "e.disqualified_at IS NULL AND EXISTS ("
+            "SELECT 1 FROM glide_giveaway_ideas ai WHERE ai.entry_id = e.id AND ai.rejected_at IS NULL)"
+        )
     elif status == "banned":
         where.append("e.disqualified_at IS NOT NULL")
     q = (query or "").strip().lstrip("@").lower()

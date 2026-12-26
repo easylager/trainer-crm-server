@@ -154,6 +154,41 @@ async def test_admin_giveaway_list_search_and_filters(app_use_test_db, db_sessio
 
 
 @pytest.mark.asyncio
+async def test_admin_giveaway_idea_filter_and_summary(app_use_test_db, db_session, window, no_notify) -> None:
+    tag = uuid.uuid4().hex[:6]
+    plain, _ = await _entry(db_session, nick=f"aa{tag}.plain")
+    active, active_tid = await _entry(db_session, nick=f"bb{tag}.idea")
+    rejected, rejected_tid = await _entry(db_session, nick=f"cc{tag}.rejected")
+    banned, banned_tid = await _entry(db_session, nick=f"dd{tag}.banned")
+    for tid in (active_tid, rejected_tid, banned_tid):
+        await submit_idea(db_session, telegram_id=tid, raw_idea="Добавьте фильтр по цене в каталог")
+    # Идея подана до бана: забаненный участник в фильтр «С идеей» не попадает, как и в «Со сторис».
+    await db_session.execute(
+        text("UPDATE glide_giveaway_entries SET disqualified_at = now() WHERE id = :id"), {"id": banned}
+    )
+    await db_session.commit()
+    with patch_admin_principal(user_id=4242):
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            before = (await client.get(URL, params={"q": tag})).json()
+            rejected_idea_id = next(i for i in before["items"] if i["id"] == rejected)["idea"]["id"]
+            reject = await client.post(f"{URL}/{rejected}/ideas/{rejected_idea_id}/reject")
+            assert reject.status_code == 200, reject.text
+            found = (await client.get(URL, params={"q": tag, "status": "idea"})).json()
+            summary_before = (await client.get(URL)).json()["summary"]
+            active_idea_id = next(i for i in found["items"] if i["id"] == active)["idea"]["id"]
+            reject_active = await client.post(f"{URL}/{active}/ideas/{active_idea_id}/reject")
+            assert reject_active.status_code == 200, reject_active.text
+            after = (await client.get(URL, params={"q": tag, "status": "idea"})).json()
+            summary_after = (await client.get(URL)).json()["summary"]
+    assert {plain, active, rejected, banned} <= {i["id"] for i in before["items"]}
+    assert [i["id"] for i in found["items"]] == [active]
+    assert found["filter"] == "idea"
+    assert summary_before["ideas"] == before["summary"]["ideas"] - 1
+    assert after["items"] == []
+    assert summary_after["ideas"] == summary_before["ideas"] - 1
+
+
+@pytest.mark.asyncio
 async def test_admin_giveaway_story_toggle_and_ban(app_use_test_db, db_session, window, no_notify) -> None:
     eid, tid = await _entry(db_session, nick=_nick("tap"))
     with patch_admin_principal(user_id=4242):

@@ -59,7 +59,7 @@
   <script>
     (function () {
       var A = window.AdmAnalytics, esc = A.escapeHtml;
-      var FILTERS = [['all', 'Все'], ['no_story', 'Без сторис'], ['story', 'Со сторис'], ['banned', 'В бане']];
+      var FILTERS = [['all', 'Все'], ['no_story', 'Без сторис'], ['story', 'Со сторис'], ['idea', 'С идеей'], ['banned', 'В бане']];
       var state = { filter: 'all', q: '', items: [], summary: null, busy: {} };
       var seq = 0;
 
@@ -105,8 +105,11 @@
         document.getElementById('sub').textContent = 'Розыгрыш ' + phase + (s.ends_at ? ' · до ' + when(s.ends_at) : '');
       }
       function drawChips() {
+        var s = state.summary;
         document.getElementById('chips').innerHTML = FILTERS.map(function (f) {
-          return '<button type="button" class="gw-chip" data-filter="' + f[0] + '" aria-pressed="' + (state.filter === f[0]) + '">' + f[1] + '</button>';
+          var label = f[1];
+          if (f[0] === 'idea' && s && s.ideas != null) label += ' · ' + s.ideas;
+          return '<button type="button" class="gw-chip" data-filter="' + f[0] + '" aria-pressed="' + (state.filter === f[0]) + '">' + esc(label) + '</button>';
         }).join('');
       }
       function task(label, value, on) {
@@ -177,6 +180,7 @@
       function matchesFilter(it) {
         if (state.filter === 'banned') return it.banned;
         if (state.filter === 'story') return !it.banned && it.story;
+        if (state.filter === 'idea') return !it.banned && !!(it.idea && it.idea.active);
         if (state.filter === 'no_story') return !it.banned && !it.story;
         return true;
       }
@@ -243,6 +247,7 @@
         return send('GET', '/admin/giveaway' + qs).then(function (r) { return r.json(); }).then(function (data) {
           state.summary = data.summary || state.summary;
           drawKpis();
+          drawChips();
         }).catch(function () {});
       }
       document.getElementById('chips').addEventListener('click', function (ev) {
