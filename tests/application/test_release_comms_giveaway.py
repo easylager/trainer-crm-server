@@ -182,12 +182,9 @@ async def test_photo_draft_preview_and_dry_run(db_session, slug, segment):
     assert isinstance(args["photo"], FSInputFile)
     rows = args["reply_markup"].inline_keyboard
     assert rows[0][0].web_app.url == "https://glide.test/webapp/giveaway"
-    if segment == SEGMENT_GIVEAWAY_PARTICIPANTS:
-        assert len(rows) == 1 and rows[0][0].text == "Предложить идею"
-        assert all(b.callback_data != KK_PROMO_OPTOUT_CALLBACK for row in rows for b in row)
-    else:
-        assert len(rows) == 2 and rows[0][0].text == "Открыть конкурс"
-        assert rows[1][0].callback_data == KK_PROMO_OPTOUT_CALLBACK
+    expected = "Предложить идею" if segment == SEGMENT_GIVEAWAY_PARTICIPANTS else "Открыть конкурс"
+    assert len(rows) == 1 and rows[0][0].text == expected
+    assert all(b.callback_data != KK_PROMO_OPTOUT_CALLBACK for row in rows for b in row)
     assert not await db_session.scalar(text("SELECT count(*) FROM client_broadcast_log"))
 
 
