@@ -568,7 +568,8 @@ def build_webapp_markup(settings: Settings, spec: ReleaseCommsSpec) -> InlineKey
     if spec.button_text and spec.webapp_path and base.lower().startswith("https://"):
         path = spec.webapp_path if spec.webapp_path.startswith("/") else f"/{spec.webapp_path}"
         rows.append([InlineKeyboardButton(text=spec.button_text, web_app=WebAppInfo(url=f"{base}{path}"))])
-    if spec.audience == "clients" and spec.segment in PROMO_SEGMENTS:
+    # Участники конкурса сами вступили в него: рассылку про идею шлём без кнопки «Не присылать такое».
+    if spec.audience == "clients" and spec.segment in PROMO_SEGMENTS and spec.segment != SEGMENT_GIVEAWAY_PARTICIPANTS:
         rows.append([InlineKeyboardButton(text=KK_PROMO_OPTOUT_LABEL, callback_data=KK_PROMO_OPTOUT_CALLBACK)])
     return InlineKeyboardMarkup(inline_keyboard=rows) if rows else None
 
