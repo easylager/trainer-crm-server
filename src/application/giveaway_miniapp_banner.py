@@ -72,6 +72,7 @@ async def miniapp_giveaway_banner_participation(
             going_done=going,
             kk=kk,
             story=bool(entry.get("story_confirmed_at")),
+            idea=entry["idea"],
             referrals=referrals,
         )
         return {"joined": True, "tickets_count": int(tickets)}

@@ -11,7 +11,7 @@
   <link rel="stylesheet" href="/static/shared/glide-tokens.css?v=202612243" />
   <link rel="stylesheet" href="theme.css?v=202612243" />
   <link rel="stylesheet" href="mini-app-client-theme.css?v=202612243" />
-  <link rel="stylesheet" href="giveaway.css?v=202612243" />
+  <link rel="stylesheet" href="giveaway.css?v=202612244" />
   <script src="mini-app-telegram-chrome.js?v=202612243"></script>
 </head>
 <body class="gw-body">
@@ -68,11 +68,11 @@
         <span class="gw-chances-num" id="chancesNum">1</span>
         <span class="gw-chances-of" id="chancesOf">шанс</span>
       </p>
-      <div class="gw-meter" id="chancesMeter" role="progressbar" aria-valuemin="0" aria-valuemax="14" aria-valuenow="1" aria-label="Шансы в розыгрыше">
+      <div class="gw-meter" id="chancesMeter" role="progressbar" aria-valuemin="0" aria-valuemax="6" aria-valuenow="1" aria-label="Задания: 1 из 6">
         <span class="gw-meter-fill" id="chancesFill"></span>
       </div>
       <p class="gw-meter-caption">
-        <span id="baseTasksLine">Задания: 1 из 5</span>
+        <span id="baseTasksLine">Задания: 1 из 6</span>
         <span class="gw-meter-friends" id="friendsBonusLine" hidden></span>
       </p>
       <div class="gw-nick-row">
@@ -141,6 +141,21 @@
       </article>
     </section>
 
+    <section class="gw-card" id="ideaCard" hidden>
+      <div class="gw-task-top">
+        <span class="gw-check" id="ideaCheck" aria-hidden="true"></span>
+        <h2 class="gw-task-title" id="ideaTitle">Предложи идею, как улучшить Glide</h2>
+        <span class="gw-plus">+1</span>
+      </div>
+      <p class="gw-task-text" id="ideaHint" role="status"></p>
+      <form class="gw-form" id="ideaForm" hidden>
+        <textarea class="gw-input gw-idea-input" id="ideaInput" aria-labelledby="ideaTitle"
+          aria-describedby="ideaHint" rows="4" placeholder="Например, хочу видеть свободные места на катке"></textarea>
+        <button type="submit" class="gw-btn" id="ideaSubmit">Отправить идею</button>
+        <p class="gw-status is-err" id="ideaError" role="alert"></p>
+      </form>
+    </section>
+
     <section class="gw-card" id="summaryCard" hidden>
       <h2 class="gw-h2">Итог</h2>
       <p class="gw-summary-line" id="sumJoin">Вход: засчитано</p>
@@ -149,6 +164,7 @@
       <p class="gw-summary-line" id="sumKk">«Кто кого»: не засчитано</p>
       <p class="gw-summary-line" id="sumInvite">Друзья: 0</p>
       <p class="gw-summary-line" id="sumStory">Сторис со льда: не засчитано</p>
+      <p class="gw-summary-line" id="sumIdea">Идея для Glide: не засчитана</p>
       <p class="gw-summary-line gw-summary-total" id="sumTotal">Всего шансов: 1</p>
     </section>
 
@@ -163,6 +179,6 @@
       </ul>
     </details>
   </main>
-  <script src="giveaway.js?v=202612243"></script>
+  <script src="giveaway.js?v=202612244"></script>
 </body>
 </html>

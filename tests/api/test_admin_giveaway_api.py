@@ -12,6 +12,7 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
 
 from src.api.app import app
+from src.application.giveaway import submit_idea
 from src.application.giveaway_miniapp_banner import miniapp_giveaway_banner_state
 from tests.api.test_city_picks_api import patch_admin_principal
 from tests.shared.test_telegram_webapp import _build_signed_init_data
@@ -111,11 +112,13 @@ async def test_admin_giveaway_requires_admin(monkeypatch) -> None:
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         anon = await client.get(URL)
         listing = await client.get(URL, headers={"X-Telegram-Init-Data": raw})
+        reject = await client.post(f"{URL}/1/ideas/1/reject", headers={"X-Telegram-Init-Data": raw})
         story = await client.post(f"{URL}/1/story", headers={"X-Telegram-Init-Data": raw})
         csv = await client.get(f"{URL}/export.csv", headers={"X-Telegram-Init-Data": raw})
     assert anon.status_code in (401, 403)
     assert listing.status_code == 403
     assert story.status_code == 403
+    assert reject.status_code == 403
     assert csv.status_code == 403
 
 
@@ -248,3 +251,32 @@ def test_miniapp_banner_state_respects_flag_and_window() -> None:
     assert miniapp_giveaway_banner_state(now=before, settings=Settings(**base))["visible"] is False
     off = Settings(**{**base, "giveaway_banner_enabled": False})
     assert miniapp_giveaway_banner_state(now=during, settings=off)["visible"] is False
+
+
+@pytest.mark.asyncio
+async def test_admin_reject_idea_once(app_use_test_db, db_session, window, no_notify):
+    eid, tid = await _entry(db_session, nick=_nick("idea"))
+    body = "Покажи <img src=x onerror=alert(1)> на карте"
+    await submit_idea(db_session, telegram_id=tid, raw_idea=body)
+    with patch_admin_principal(user_id=4242):
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            listing = (await client.get(URL)).json()
+            item = next(i for i in listing["items"] if i["id"] == eid)
+            assert item["idea"]["text"] == body
+            assert item["idea"]["active"] is True
+            assert item["chances"] == 2
+            idea_id = item["idea"]["id"]
+            wrong = await client.post(f"{URL}/{eid + 1}/ideas/{idea_id}/reject")
+            assert wrong.status_code == 409
+            path = f"{URL}/{eid}/ideas/{idea_id}/reject"
+            result = await client.post(path)
+            assert result.status_code == 200
+            assert result.json()["notified"] is True
+            assert result.json()["item"]["chances"] == 1
+            assert result.json()["item"]["idea"]["active"] is False
+            assert (await client.post(path)).status_code == 409
+    assert len(no_notify) == 1
+    assert no_notify[0]["telegram_chat_id"] == tid
+    assert "новую идею" in no_notify[0]["html_text"]
+    assert "—" not in no_notify[0]["html_text"]
+    assert body not in no_notify[0]["html_text"]

@@ -91,13 +91,13 @@ async def main() -> int:
         "--limit",
         type=int,
         default=None,
-        help="Send to at most N recipients (by_clients: N new sends per run, journal already skipped)",
+        help="Send to at most N recipients (DB journal: N new sends per run)",
     )
     parser.add_argument(
         "--percent",
         type=float,
         default=None,
-        help="Only for segment by_clients: wave = first P%% of the audience in a stable order; "
+        help="For client campaigns with a DB journal: wave = first P%% of the audience in a stable order; "
         "run again with a larger P to send the rest of that wave",
     )
     parser.add_argument(
@@ -113,7 +113,10 @@ async def main() -> int:
         logger.error("Message file not found: %s", path)
         return 1
 
-    spec = parse_release_comms_file(path)
+    try:
+        spec = parse_release_comms_file(path)
+    except ValueError as exc:
+        parser.error(str(exc))
     settings = Settings()
 
     if args.chat_id is None and not args.dry_run:
@@ -157,7 +160,9 @@ async def main() -> int:
     if args.dry_run and result.sample_ids is not None:
         # Что именно уйдёт: текст и кнопки так, как их увидит человек.
         markup = build_webapp_markup(settings, spec)
-        print("--- text ---")
+        if spec.photo:
+            print(f"--- photo: {spec.photo} ---")
+        print("--- caption ---" if spec.photo else "--- text ---")
         print(spec.html_body)
         print("--- buttons ---")
         for line in describe_markup(markup):

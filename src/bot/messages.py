@@ -47,6 +47,8 @@ CLIENT_GIVEAWAY_UPCOMING = "Розыгрыш коньков скоро начн�
 CLIENT_GIVEAWAY_STORY_OK = (
     "Сторис со льда засчитали: +1 шанс в розыгрыше сертификата на коньки. Всего у тебя шансов: {chances}."
 )
+CLIENT_GIVEAWAY_IDEA_REJECTED = "Мы отклонили твою идею и сняли 1 шанс."
+CLIENT_GIVEAWAY_IDEA_RETRY = "Расскажи, что улучшить в Glide. За новую идею получишь +1 шанс."
 CLIENT_FALLBACK = "Катки, расписание и запись — в приложении."
 CLIENT_RINK_QUERY_REPLY = "Катки и расписание — в приложении."
 CLIENT_BUTTON_OPEN_RINKS = "Открыть катки"

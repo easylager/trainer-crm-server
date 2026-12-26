@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import csv
+import io
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -16,9 +18,12 @@ from src.application.giveaway import (
     export_tickets,
     get_giveaway_state,
     register_instagram,
+    reject_idea,
     restore_entry,
+    submit_idea,
     unconfirm_story,
 )
+from src.application.giveaway_miniapp_banner import miniapp_giveaway_banner_participation
 
 MINSK = timezone(timedelta(hours=3))
 START = datetime(2026, 12, 20, 0, 0, tzinfo=MINSK)
@@ -137,7 +142,7 @@ async def test_register_gives_one_chance(db_session, contest_window) -> None:
     assert state["chances"] == 1
     assert state["max_chances"] is None
     assert state["base_chances"] == 1
-    assert state["base_max_chances"] == 5
+    assert state["base_max_chances"] == 6
     assert state["referral"]["cap"] is None
     assert "startapp=giveaway_ref_" in (state["referral_link"] or "")
     assert state["tasks"]["join"]["done"] is True
@@ -815,14 +820,24 @@ async def test_all_base_tasks_plus_unlimited_friends_and_export_columns(db_sessi
             db_session, client_id=fid, telegram_id=ftid, raw_nick=f"max.f{i}", now=DURING, ref=tid
         )
 
+    await submit_idea(db_session, telegram_id=tid, raw_idea="Добавьте поиск по времени", now=DURING)
     # +1 story
     story_res = await confirm_story(db_session, instagram="max.fourteen", admin_telegram_id=1, now=DURING)
-    assert story_res["chances"] == 10
+    assert story_res["chances"] == 11
 
     state = await get_giveaway_state(db_session, client_id=cid, telegram_id=tid, now=DURING)
-    assert state["chances"] == 10
+    assert state["chances"] == 11
     assert state["max_chances"] is None
-    assert state["base_chances"] == 5
+    assert state["base_chances"] == 6
+    assert state["tasks"]["idea"]["done"] is True
+    assert sum(task["chances"] for task in state["tasks"].values()) == 11
+    banner = await miniapp_giveaway_banner_participation(db_session, telegram_id=tid, now=DURING)
+    assert banner["tickets_count"] == 11
+    admin = await admin_list_entries(db_session, query="max.fourteen", now=DURING)
+    assert admin["items"][0]["chances"] == 11
+    assert sum(admin["items"][0]["tasks"].values()) == 11
+    assert admin["items"][0]["tasks"]["idea"] == 1
+    assert admin["summary"]["tickets"] == 16
     assert state["rink_subscribed"] is True
     assert state["going_done"] is True
     assert state["tasks"]["kk"]["done"] is True
@@ -836,8 +851,15 @@ async def test_all_base_tasks_plus_unlimited_friends_and_export_columns(db_sessi
     assert row["kk"] is True
     assert row["story"] is True
     assert row["referrals"] == 5
-    assert row["chances"] == 10
-    assert row["ticket_to"] - row["ticket_from"] + 1 == 10
+    assert row["idea"] is True
+    assert row["chances"] == 11
+    assert row["ticket_to"] - row["ticket_from"] + 1 == 11
+    csv_rows = {r["instagram"]: r for r in csv.DictReader(io.StringIO(report["csv"]))}
+    assert csv_rows["max.fourteen"]["idea"] == "1"
+    assert csv_rows["max.fourteen"]["chances"] == "11"
+    assert csv_rows["max.f0"]["idea"] == "0"
+    assert report["ticket_count"] == 16
+    assert (await unconfirm_story(db_session, instagram="max.fourteen", now=DURING))["chances"] == 10
 
 
 @pytest.mark.asyncio
@@ -1002,3 +1024,80 @@ async def test_cancelled_future_going_mark_stays_uncredited(db_session, contest_
     assert cleared["going_done"] is False
     assert cleared["chances"] == 1
     assert await _admin_going(db_session, "cancel.going", DURING) is False
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("raw", ["", "   \n", "ок", "+++", "+" * 15, "я" * 14, "я" * 1001, "а" * 15 + "\x00"])
+async def test_invalid_idea(db_session, contest_window, raw) -> None:
+    tid = _tid()
+    cid = await _client(db_session, telegram_id=tid)
+    await register_instagram(db_session, client_id=cid, telegram_id=tid, raw_nick="idea.invalid", now=DURING)
+    with pytest.raises(GiveawayError) as exc:
+        await submit_idea(db_session, telegram_id=tid, raw_idea=raw, now=DURING)
+    assert exc.value.status == 400
+    state = await get_giveaway_state(db_session, client_id=cid, telegram_id=tid, now=DURING)
+    assert state["chances"] == 1
+
+
+@pytest.mark.asyncio
+async def test_idea_rejection_retry_and_stale_action(db_session, contest_window) -> None:
+    tid = _tid()
+    cid = await _client(db_session, telegram_id=tid)
+    nick = "idea.retry"
+    await register_instagram(db_session, client_id=cid, telegram_id=tid, raw_nick=nick, now=DURING)
+    first = await submit_idea(db_session, telegram_id=tid, raw_idea="  Покажи  \n  цены на лёд  ", now=DURING)
+    assert first["chances"] == 2
+    assert first["base_chances"] == 2
+    assert first["tasks"]["idea"] == {"done": True, "chances": 1, "rejected": False}
+    duplicate = await submit_idea(db_session, telegram_id=tid, raw_idea="Ещё одно предложение", now=DURING)
+    assert duplicate["chances"] == 2
+    item = (await admin_list_entries(db_session, query=nick, now=DURING))["items"][0]
+    assert item["idea"]["text"] == "Покажи цены на лёд"
+    action = dict(entry_id=item["id"], idea_id=item["idea"]["id"], admin_telegram_id=42)
+    result = await reject_idea(db_session, **action, now=DURING)
+    assert result == {"telegram_id": tid, "can_retry": True}
+    state = await get_giveaway_state(db_session, client_id=cid, telegram_id=tid, now=DURING)
+    assert state["chances"] == 1
+    assert state["tasks"]["idea"]["rejected"] is True
+    assert not state["tasks"]["idea"]["done"]
+    report = await export_tickets(db_session, now=DURING)
+    assert report["ticket_count"] == 1
+    assert report["participants"][0]["idea"] is False
+
+    second = await submit_idea(db_session, telegram_id=tid, raw_idea="я" * 15, now=DURING)
+    assert second["chances"] == 2
+    assert second["tasks"]["idea"]["rejected"] is False
+    with pytest.raises(GiveawayError, match="уже не активна"):
+        await reject_idea(db_session, **action, now=DURING)
+    rows = (await db_session.execute(
+        text("SELECT body, rejected_at, rejected_by FROM glide_giveaway_ideas WHERE entry_id = :id ORDER BY id"),
+        {"id": item["id"]},
+    )).all()
+    assert rows == [("Покажи цены на лёд", DURING, 42), ("я" * 15, None, None)]
+    assert (await export_tickets(db_session, now=DURING))["ticket_count"] == 2
+
+
+@pytest.mark.asyncio
+async def test_idea_deadline_and_ban(db_session, contest_window) -> None:
+    tid = _tid()
+    cid = await _client(db_session, telegram_id=tid)
+    nick = "idea.deadline"
+    await register_instagram(db_session, client_id=cid, telegram_id=tid, raw_nick=nick, now=DURING)
+    for now in (START - timedelta(seconds=1), AFTER):
+        with pytest.raises(GiveawayError):
+            await submit_idea(db_session, telegram_id=tid, raw_idea="я" * 15, now=now)
+    state = await submit_idea(db_session, telegram_id=tid, raw_idea="я" * 1000, now=END)
+    assert state["chances"] == 2
+    await disqualify_entry(db_session, instagram=nick, now=END)
+    assert (await export_tickets(db_session, now=AFTER))["ticket_count"] == 0
+    with pytest.raises(GiveawayError, match="приостановили"):
+        await submit_idea(db_session, telegram_id=tid, raw_idea="я" * 15, now=END)
+    await restore_entry(db_session, instagram=nick)
+    item = (await admin_list_entries(db_session, query=nick, now=AFTER))["items"][0]
+    result = await reject_idea(
+        db_session, entry_id=item["id"], idea_id=item["idea"]["id"], admin_telegram_id=51, now=AFTER
+    )
+    assert result["can_retry"] is False
+    assert (await export_tickets(db_session, now=AFTER))["ticket_count"] == 1
+    with pytest.raises(GiveawayError, match="закончился"):
+        await submit_idea(db_session, telegram_id=tid, raw_idea="я" * 15, now=AFTER)

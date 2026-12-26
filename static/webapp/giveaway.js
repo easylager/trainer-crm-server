@@ -10,6 +10,8 @@
   var timerId = null;
   var editing = false;
   var outsideTelegram = false;
+  var sendingIdea = false;
+  var loadVersion = 0;
 
   var els = {
     timerCard: document.getElementById('timerCard'),
@@ -41,6 +43,14 @@
     followPills: document.getElementById('followPills'),
     joinPills: document.getElementById('joinPills'),
     joinSteps: document.getElementById('joinSteps'),
+    ideaCard: document.getElementById('ideaCard'),
+    ideaCheck: document.getElementById('ideaCheck'),
+    ideaHint: document.getElementById('ideaHint'),
+    ideaForm: document.getElementById('ideaForm'),
+    ideaInput: document.getElementById('ideaInput'),
+    ideaSubmit: document.getElementById('ideaSubmit'),
+    ideaError: document.getElementById('ideaError'),
+    sumIdea: document.getElementById('sumIdea'),
     storyHint: document.getElementById('storyHint'),
     baseTasksLine: document.getElementById('baseTasksLine'),
     friendsBonusLine: document.getElementById('friendsBonusLine'),
@@ -181,16 +191,17 @@
 
   function renderChances(chances, baseDone, friends) {
     var current = Math.max(0, Number(chances || 0));
-    var base = Math.max(0, Math.min(5, Number(baseDone || 0)));
+    var max = Number(state.base_max_chances) || 6;
+    var base = Math.max(0, Math.min(max, Number(baseDone || 0)));
     if (els.chancesNum) els.chancesNum.textContent = String(current);
     if (els.chancesOf) els.chancesOf.textContent = plural(current, 'шанс', 'шанса', 'шансов');
-    if (els.chancesFill) els.chancesFill.style.width = (base / 5 * 100) + '%';
+    if (els.chancesFill) els.chancesFill.style.width = (base / max * 100) + '%';
     if (els.chancesMeter) {
-      els.chancesMeter.setAttribute('aria-valuemax', '5');
+      els.chancesMeter.setAttribute('aria-valuemax', String(max));
       els.chancesMeter.setAttribute('aria-valuenow', String(base));
-      els.chancesMeter.setAttribute('aria-label', 'Задания: ' + base + ' из 5');
+      els.chancesMeter.setAttribute('aria-label', 'Задания: ' + base + ' из ' + max);
     }
-    if (els.baseTasksLine) els.baseTasksLine.textContent = 'Задания: ' + base + ' из 5';
+    if (els.baseTasksLine) els.baseTasksLine.textContent = 'Задания: ' + base + ' из ' + max;
     if (els.friendsBonusLine) {
       if (friends > 0) {
         els.friendsBonusLine.hidden = false;
@@ -212,6 +223,7 @@
       els.joinCard.hidden = false;
       els.playCard.hidden = true;
       els.tasksCard.hidden = true;
+      els.ideaCard.hidden = true;
       els.summaryCard.hidden = true;
       els.endCard.hidden = true;
       if (els.banCard) els.banCard.hidden = true;
@@ -233,19 +245,32 @@
     var goingDone = !!(state.going_done || (state.tasks && state.tasks.going && state.tasks.going.done));
     var kkDone = !!(state.tasks && state.tasks.kk && state.tasks.kk.done);
     var storyDone = !!(state.tasks && state.tasks.story && state.tasks.story.done);
+    var idea = (state.tasks && state.tasks.idea) || {};
     var invite = (state.tasks && state.tasks.invite) || {};
     var inviteCount = Number(invite.count || state.referrals_count || 0);
     var inviteCredited = Math.max(0, Number(invite.credited != null ? invite.credited : inviteCount) || 0);
     var inviteDone = inviteCredited > 0;
     var baseDone = state.base_chances != null
       ? Number(state.base_chances)
-      : (1 + (rinkSubDone ? 1 : 0) + (goingDone ? 1 : 0) + (kkDone ? 1 : 0) + (storyDone ? 1 : 0));
+      : (1 + (rinkSubDone ? 1 : 0) + (goingDone ? 1 : 0) + (kkDone ? 1 : 0) + (storyDone ? 1 : 0) + (idea.done ? 1 : 0));
 
     els.tgGate.hidden = true;
     els.timerCard.hidden = false;
     els.joinCard.hidden = ended ? true : (registered && !editing);
     els.playCard.hidden = !registered;
     els.tasksCard.hidden = !registered || ended;
+    els.ideaCard.hidden = banned || ended || upcoming;
+    els.ideaForm.hidden = !registered || !!idea.done;
+    setCheck(els.ideaCheck, idea.done);
+    if (!registered) {
+      els.ideaHint.textContent = 'Сначала укажи свой ник в Instagram выше и вступи в розыгрыш.';
+    } else if (idea.done) {
+      els.ideaHint.textContent = 'Спасибо за идею! Мы добавили тебе 1 шанс.';
+    } else if (idea.rejected) {
+      els.ideaHint.textContent = 'Мы отклонили твою идею. Попробуй ещё раз и расскажи, чего тебе не хватает в Glide. Напиши от 15 до 1000 символов.';
+    } else {
+      els.ideaHint.textContent = 'Чего тебе не хватает в Glide? Напиши от 15 до 1000 символов.';
+    }
     els.summaryCard.hidden = !(registered && ended);
     els.endCard.hidden = !ended;
     els.nickSubmit.disabled = ended || upcoming;
@@ -319,6 +344,7 @@
           var totalTickets = Math.max(0, Number(state.chances || 0));
           els.sumTotal.textContent = 'Всего ' + plural(totalTickets, 'шанс', 'шанса', 'шансов') + ': ' + totalTickets;
         }
+        els.sumIdea.textContent = 'Идея для Glide: ' + (idea.done ? 'засчитана' : idea.rejected ? 'отклонена' : 'не засчитана');
         els.sumStory.textContent = 'Сторис со льда: ' + taskDoneLabel(storyDone);
       }
     } else if (upcoming) {
@@ -332,13 +358,16 @@
   }
 
   function load() {
+    var version = ++loadVersion;
     return api('/api/webapp/client/giveaway').then(function (data) {
+      if (version !== loadVersion) return;
       outsideTelegram = false;
       state = data;
       if (state.registered || state.joined) forgetRef();
       if (state.instagram && !editing) els.nickInput.value = state.instagram;
       render();
     }).catch(function (err) {
+      if (version !== loadVersion) return;
       if (err && (err.status === 401 || err.status === 403)) {
         showOutsideTelegram();
         return;
@@ -347,6 +376,35 @@
       els.formStatus.classList.add('is-err');
     });
   }
+
+  els.ideaForm.addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    if (sendingIdea || els.ideaCard.hidden || els.ideaForm.hidden) return;
+    var idea = els.ideaInput.value.trim().replace(/\s+/g, ' ');
+    var length = Array.from(idea).length;
+    if (length < 15 || length > 1000) {
+      els.ideaError.textContent = length < 15 ? 'Напиши хотя бы 15 символов.' : 'Сократи идею до 1000 символов.';
+      return;
+    }
+    sendingIdea = true;
+    els.ideaSubmit.disabled = true;
+    els.ideaError.textContent = '';
+    api('/api/webapp/client/giveaway/idea', {
+      method: 'POST',
+      body: JSON.stringify({ idea: idea })
+    }).then(function (data) {
+      loadVersion++;
+      state = data;
+      els.ideaInput.value = '';
+      render();
+    }).catch(function (err) {
+      els.ideaError.textContent = err.message;
+      if (err.status === 409) load();
+    }).then(function () {
+      sendingIdea = false;
+      els.ideaSubmit.disabled = false;
+    });
+  });
 
   els.nickForm.addEventListener('submit', function (ev) {
     ev.preventDefault();
