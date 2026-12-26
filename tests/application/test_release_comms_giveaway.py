@@ -168,11 +168,11 @@ async def test_dormant_needs_hmac(db_session, monkeypatch):
 @pytest.mark.parametrize("slug,segment", [("idea", SEGMENT_GIVEAWAY_PARTICIPANTS), ("return", SEGMENT_DORMANT)])
 async def test_photo_draft_preview_and_dry_run(db_session, slug, segment):
     spec = _campaign(slug)
-    assert spec.draft and spec.require_reachable and spec.segment == segment
+    assert not spec.draft and spec.require_reachable and spec.segment == segment
     bot = SimpleNamespace(send_photo=AsyncMock(return_value=SimpleNamespace(photo=[])))
     settings = Settings(webapp_base_url="https://glide.test")
     with pytest.raises(ValueError, match="draft"):
-        await broadcast_release_comms(db_session, spec, settings=settings, bot=bot)
+        await broadcast_release_comms(db_session, replace(spec, draft=True), settings=settings, bot=bot)
     dry = await broadcast_release_comms(db_session, spec, settings=settings, bot=bot, dry_run=True, chat_id=7)
     assert dry.would_send == 1 and not bot.send_photo.called
     result = await broadcast_release_comms(db_session, spec, settings=settings, bot=bot, chat_id=7, send_delay_sec=0)
