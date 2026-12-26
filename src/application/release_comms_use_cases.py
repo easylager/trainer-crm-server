@@ -311,6 +311,9 @@ _GIVEAWAY_SQL = text(f"""
         SELECT member_telegram_id FROM client_family_access_members
         UNION
         SELECT telegram_id FROM client_sessions
+        UNION
+        -- Участник конкурса получает рассылку, даже если его telegram_id нет в пуле выше.
+        SELECT telegram_id FROM glide_giveaway_entries WHERE :participants
     )
     SELECT p.telegram_id
     FROM pool p
@@ -332,7 +335,12 @@ _GIVEAWAY_SQL = text(f"""
     ) latest ON true
     WHERE p.telegram_id > 0
       AND (CAST(:tid AS bigint) IS NULL OR p.telegram_id = :tid)
-      AND (sc.country = 'BY' OR (cs.city_id IS NULL AND latest.country = 'BY'))
+      -- Участникам конкурса шлём независимо от страны: они уже вступили в конкурс.
+      AND (
+          :participants
+          OR sc.country = 'BY'
+          OR (cs.city_id IS NULL AND latest.country = 'BY')
+      )
       AND {_PROMO_OPT_IN}
     -- Демо-клиент тренера (sandbox) рассылку не получает, даже если открывал бот.
     AND NOT (

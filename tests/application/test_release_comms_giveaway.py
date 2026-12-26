@@ -86,9 +86,17 @@ async def test_giveaway_exclusions(db_session, monkeypatch, segment):
         await _recipient(db_session, by, entry=not entry),
         await _recipient(db_session, by, entry=True, banned=True),
         await _recipient(db_session, by, entry=entry, sandbox=True),
+    }
+    abroad = {
         await _recipient(db_session, await _ru_city(db_session), entry=entry),
         await _recipient(db_session, None, entry=entry),
     }
+    # Участникам конкурса страна не важна, а неактивным не-участникам по-прежнему нужна Беларусь.
+    if entry:
+        included_abroad = abroad
+    else:
+        included_abroad = set()
+        excluded |= abroad
     opted_out = await _recipient(db_session, by, entry=entry)
     await record_kk_promo_optout(db_session, opted_out)
     excluded.add(opted_out)
@@ -111,6 +119,7 @@ async def test_giveaway_exclusions(db_session, monkeypatch, segment):
     excluded.add(unreachable)
     ids = await fetch_audience_telegram_ids(db_session, "clients", segment=segment)
     assert eligible in ids
+    assert included_abroad <= set(ids)
     assert excluded.isdisjoint(ids)
 
 
@@ -317,7 +326,7 @@ async def test_family_country_follows_latest_booking_without_session_city(db_ses
     await _booking_at(db_session, owner_id, by)
     assert member in await fetch_audience_telegram_ids(db_session, "clients", segment=SEGMENT_GIVEAWAY_PARTICIPANTS)
     await _booking_at(db_session, owner_id, ru)
-    assert member not in await fetch_audience_telegram_ids(db_session, "clients", segment=SEGMENT_GIVEAWAY_PARTICIPANTS)
+    assert member in await fetch_audience_telegram_ids(db_session, "clients", segment=SEGMENT_GIVEAWAY_PARTICIPANTS)
 
 
 @pytest.mark.asyncio
@@ -409,3 +418,70 @@ async def test_rechecks_giveaway_before_delivery(db_session, monkeypatch, change
         text("SELECT count(*) FROM client_broadcast_log WHERE telegram_id = :tid AND campaign_key = :key"),
         {"tid": target, "key": spec.release_id},
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("city", ["none", "ru"])
+async def test_participant_without_belarus_city_is_included_and_rechecked(db_session, monkeypatch, city):
+    monkeypatch.setenv("CATALOG_ACTOR_HMAC_SECRET", "n" * 32)
+    by = await _city(db_session, "Минск")
+    abroad_city = None if city == "none" else await _ru_city(db_session)
+    await _recipient(db_session, by, entry=True)
+    target = await _recipient(db_session, abroad_city, entry=True)
+    assert not await db_session.scalar(
+        text(
+            "SELECT count(*) FROM bookings b JOIN clients c ON c.id = b.client_id WHERE c.telegram_id = :tid"
+        ),
+        {"tid": target},
+    )
+    ids = await fetch_audience_telegram_ids(db_session, "clients", segment=SEGMENT_GIVEAWAY_PARTICIPANTS)
+    assert target in ids
+
+    # Перепроверка перед отправкой использует тот же отбор и тоже не требует Беларусь.
+    spec = replace(_campaign("idea"), draft=False)
+    settings = Settings(webapp_base_url="https://glide.test")
+    bot = SimpleNamespace(id=987, send_photo=AsyncMock())
+    result = await broadcast_release_comms(db_session, spec, settings=settings, bot=bot, send_delay_sec=0)
+    sent_to = {call.kwargs["chat_id"] for call in bot.send_photo.await_args_list}
+    assert target in sent_to
+    assert result.failed == 0
+
+
+@pytest.mark.asyncio
+async def test_participant_outside_client_pool_is_included(db_session, monkeypatch):
+    monkeypatch.setenv("CATALOG_ACTOR_HMAC_SECRET", "p" * 32)
+    owner_id, _ = await _client(db_session)
+    tid = unique_test_telegram_id()
+    await db_session.execute(
+        text("INSERT INTO glide_giveaway_entries (client_id, telegram_id, instagram_nick) VALUES (:cid, :tid, :nick)"),
+        {"cid": owner_id, "tid": tid, "nick": f"pool{tid}"},
+    )
+    for table, column in [
+        ("clients", "telegram_id"),
+        ("client_sessions", "telegram_id"),
+        ("client_family_access_members", "member_telegram_id"),
+    ]:
+        assert not await db_session.scalar(
+            text(f"SELECT count(*) FROM {table} WHERE {column} = :tid"), {"tid": tid}
+        )
+    ids = await fetch_audience_telegram_ids(db_session, "clients", segment=SEGMENT_GIVEAWAY_PARTICIPANTS)
+    assert tid in ids
+
+    await db_session.execute(
+        text("UPDATE glide_giveaway_entries SET disqualified_at = now() WHERE telegram_id = :tid"), {"tid": tid}
+    )
+    ids = await fetch_audience_telegram_ids(db_session, "clients", segment=SEGMENT_GIVEAWAY_PARTICIPANTS)
+    assert tid not in ids
+
+
+@pytest.mark.asyncio
+async def test_dormant_still_requires_belarus(db_session, monkeypatch):
+    monkeypatch.setenv("CATALOG_ACTOR_HMAC_SECRET", "q" * 32)
+    by = await _city(db_session, "Минск")
+    eligible = await _recipient(db_session, by)
+    no_city = await _recipient(db_session, None)
+    ru = await _recipient(db_session, await _ru_city(db_session))
+    ids = await fetch_audience_telegram_ids(db_session, "clients", segment=SEGMENT_DORMANT)
+    assert eligible in ids
+    assert no_city not in ids
+    assert ru not in ids
