@@ -215,7 +215,8 @@
   function telegramLocationManager(telegram) {
     var lm = telegram && telegram.LocationManager;
     if (!lm || typeof lm.getLocation !== 'function') return null;
-    if (lm.isLocationAvailable === false) return null;
+    // До init Telegram может возвращать false даже на телефоне с GPS.
+    if (lm.isLocationAvailable === false && lm.isInited !== false) return null;
     return lm;
   }
 
@@ -360,6 +361,8 @@
           source: 'web',
           lat: Number(c.latitude),
           lon: Number(c.longitude),
+          accuracy: c.accuracy,
+          timestamp: pos.timestamp,
           canOpenSettings: false,
         });
       },
@@ -376,6 +379,7 @@
       },
       {
         timeout: deps.timeoutMs || DEFAULT_TIMEOUT_MS,
+        enableHighAccuracy: !!deps.enableHighAccuracy,
         maximumAge: deps.maximumAgeMs == null ? DEFAULT_MAX_AGE_MS : deps.maximumAgeMs,
       }
     );
@@ -390,6 +394,9 @@
             source: 'telegram',
             lat: Number(loc.latitude),
             lon: Number(loc.longitude),
+            accuracy: loc.horizontal_accuracy,
+            // LocationData не содержит времени. Фиксируем момент ответа Telegram.
+            timestamp: Date.now(),
             canOpenSettings: typeof lm.openSettings === 'function',
           });
           return;
@@ -427,7 +434,7 @@
    * @param {object} [deps.navigator] — window.navigator
    * @param {number} [deps.timeoutMs]
    * @param {function} [deps.setTimeout]
-   * @param {function} done — done({ status, source, lat, lon, canOpenSettings })
+   * @param {function} done — done({ status, source, lat, lon, accuracy, timestamp, canOpenSettings })
    */
   function requestLocation(deps, done) {
     deps = deps || {};

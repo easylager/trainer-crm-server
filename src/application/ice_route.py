@@ -27,13 +27,16 @@ def _window(start: datetime) -> dict:
     return {"started_at": start, "confirm_from": start + _MIN_TRAINING, "expires_at": start + _MAX_TRAINING}
 
 
-def _badge(rink: Rink, threshold: int, awarded_at: datetime) -> dict:
+def _reward(rink: Rink, threshold: int) -> dict:
     return {
         "threshold": threshold,
         "title": rink.rewards[THRESHOLDS.index(threshold)],
         "file": f"badges/{rink.id:02d}/{threshold:02d}.svg",
-        "awarded_at": awarded_at,
     }
+
+
+def _badge(rink: Rink, threshold: int, awarded_at: datetime) -> dict:
+    return {**_reward(rink, threshold), "awarded_at": awarded_at}
 
 
 _VISIBLE_SESSIONS = """
@@ -50,25 +53,60 @@ def _session_params(now: datetime) -> dict:
 
 async def summary(session: AsyncSession, account_key: int) -> dict:
     # The first badge is minted atomically with the first visit.
-    unlocked, badges = (
+    unlocked, badges, visits = (
         await session.execute(
             text("""
-                SELECT count(DISTINCT arena_id), count(*) FROM ice_route_badges WHERE account_key = :account
+                SELECT count(DISTINCT arena_id), count(*),
+                       (SELECT count(*) FROM ice_route_visits WHERE account_key = :account)
+                FROM ice_route_badges WHERE account_key = :account
             """),
             {"account": account_key},
         )
     ).one()
+    preview = []
+    if badges:
+        venues = await route_venues(session)
+        by_arena = {venue.arena_id: rink_id for rink_id, venue in venues.items()}
+        rows = (
+            await session.execute(
+                text("""
+                    SELECT b.arena_id, max(b.threshold) AS threshold,
+                           (SELECT count(*) FROM ice_route_visits v
+                            WHERE v.account_key = b.account_key AND v.arena_id = b.arena_id) AS visits,
+                           max(b.awarded_at) AS awarded_at
+                    FROM ice_route_badges b
+                    WHERE b.account_key = :account
+                    GROUP BY b.arena_id, b.account_key
+                    ORDER BY max(b.awarded_at) DESC
+                """),
+                {"account": account_key},
+            )
+        ).all()
+        for row in rows:
+            rink_id = by_arena.get(row.arena_id)
+            if rink_id is None:
+                continue
+            preview.append({
+                "file": f"badges/{rink_id:02d}/{row.threshold:02d}.svg",
+                "visits": row.visits,
+            })
     return {
+        "visits": visits,
         "rinks_unlocked": unlocked,
         "badges_unlocked": badges,
         "rinks_total": len(RINKS),
         "badges_total": len(RINKS) * len(THRESHOLDS),
+        "preview": preview,
     }
 
 
-async def ice_route(session: AsyncSession, account_key: int) -> dict:
+async def ice_route(session: AsyncSession, account_key: int, *, only_arena: int | None = None) -> dict:
     now = _now()
     venues = await route_venues(session)
+    if only_arena is not None:
+        venues = {key: v for key, v in venues.items() if v.arena_id == only_arena}
+        if not venues:
+            return {"server_time": now, "rinks": []}
     schedules = defaultdict(list)
     visible = [v.arena_id for v in venues.values() if v.schedule_mode != "season_closed"]
     slots = await session.execute(
@@ -127,6 +165,8 @@ async def ice_route(session: AsyncSession, account_key: int) -> dict:
     rinks = []
     for rink in RINKS:
         venue = venues.get(rink.id)
+        if only_arena is not None and not venue:
+            continue
         arena_id = venue.arena_id if venue else None
         rinks.append(
             {
@@ -139,6 +179,7 @@ async def ice_route(session: AsyncSession, account_key: int) -> dict:
                 "center": venue.center if venue else None,
                 "sessions": schedules[arena_id],
                 "visits": counts.get(arena_id, 0),
+                "rewards": [_reward(rink, t) for t in THRESHOLDS],
                 "badges": [_badge(rink, b.threshold, b.awarded_at) for b in awards[arena_id]],
                 "pending_training": _window(pending[arena_id]) if arena_id in pending else None,
             }

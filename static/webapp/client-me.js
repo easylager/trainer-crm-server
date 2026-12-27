@@ -1,5 +1,5 @@
 /**
- * Вкладка «Я» (TASK-370). Всё — из одного GET /api/webapp/client/me (контракт TASK-368).
+ * Вкладка «Я» (TASK-370). Профиль и записи из GET /api/webapp/client/me, маршрут и награды отдельно.
  *
  * screenModel(data, opts) — чистая функция: какие блоки и строки видны при каком ответе и что
  * в них написано. Её проверяют tests/js/client-me-model.test.js. Ниже — отрисовка по блокам:
@@ -454,12 +454,14 @@
     );
   }
 
-  var BLOCKS = ['header', 'stats', 'tiles', 'ice', 'app'];
+  var BLOCKS = ['header', 'stats', 'route', 'tiles', 'ice', 'app'];
 
   function blockParts(m) {
+    var route = root.IceRoute ? root.IceRoute.entries() : '';
     return {
       header: { key: JSON.stringify(m.header), html: headerHtml(m.header) },
       stats: { key: JSON.stringify(m.stats), html: statsHtml(m.stats) },
+      route: { key: route, html: route },
       tiles: { key: JSON.stringify([m.club, m.rink]), html: tilesHtml(m.club, m.rink) },
       ice: { key: JSON.stringify(m.ice), html: listHtml(m.ice, 'ice') },
       app: { key: JSON.stringify(m.app), html: listHtml(m.app, 'app') },
@@ -633,6 +635,9 @@
       if (afterCurrent === true) state.again = true;
       return state.loading;
     }
+    if (root.IceRoute) root.IceRoute.refreshMe(function () {
+      if (state.data) paint(state.data);
+    });
     var guess = profileGuess();
     var first = guess != null ? request(guess) : profilesReady().then(function () { return request(null); });
     state.loading = first
@@ -678,7 +683,10 @@
   function openSheet(act) {
     var d = state.data;
     if (!d) return;
-    if (act === 'name') {
+    if (act === 'route' || act === 'awards') {
+      haptic();
+      root.IceRoute.open(act);
+    } else if (act === 'name') {
       if (!root.ClientNameSheet) return;
       haptic();
       root.ClientNameSheet.open({ current: d.name, onSaved: afterSave });

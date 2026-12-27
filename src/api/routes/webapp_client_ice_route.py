@@ -32,10 +32,13 @@ class TrainingWindow(BaseModel):
     expires_at: datetime
 
 
-class Badge(BaseModel):
+class Reward(BaseModel):
     threshold: int
     title: str
     file: str
+
+
+class Badge(Reward):
     awarded_at: datetime
 
 
@@ -58,6 +61,7 @@ class RouteRink(BaseModel):
     center: tuple[float, float] | None
     sessions: list[Slot]
     visits: int
+    rewards: list[Reward]
     badges: list[Badge]
     pending_training: TrainingWindow | None
 
@@ -67,11 +71,18 @@ class IceRouteOut(BaseModel):
     rinks: list[RouteRink]
 
 
+class PreviewBadge(BaseModel):
+    file: str
+    visits: int
+
+
 class SummaryOut(BaseModel):
+    visits: int
     rinks_unlocked: int
     badges_unlocked: int
     rinks_total: int
     badges_total: int
+    preview: list[PreviewBadge]
 
 
 class PendingOut(BaseModel):
@@ -92,9 +103,11 @@ def _account(response: Response, principal: MiniAppPrincipal = Depends(get_clien
 
 
 @router.get("", response_model=IceRouteOut)
-async def get_route(session: AsyncSession = Depends(get_session), account: int = Depends(_account)):
+async def get_route(
+    arena_id: int | None = None, session: AsyncSession = Depends(get_session), account: int = Depends(_account)
+):
     """All route positions, including unmapped rinks, with ongoing and upcoming sessions for seven days."""
-    return await ice_route(session, account)
+    return await ice_route(session, account, only_arena=arena_id)
 
 
 @router.get("/summary", response_model=SummaryOut)

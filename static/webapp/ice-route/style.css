@@ -1,0 +1,167 @@
+/* Плитки «Я» и компактный вход на арене */
+.cm .ir-entry { padding: 0 0 13px; overflow: hidden; gap: 7px; }
+.cm .ir-entry strong, .cm .ir-entry .cm-tile__note { padding: 0 12px; text-align: left; }
+.cm .ir-entry strong { font: 700 15px/1.15 var(--g-font); }
+.ir-art {
+  width: 100%; height: 62px; display: flex; padding: 0 12px; box-sizing: border-box;
+  background: var(--g-accent-wash); align-items: center; margin-bottom: 3px;
+}
+.ir-art img { width: 42px; transform: rotate(-12deg); }
+.ir-art img + img { transform: rotate(10deg); margin-left: -12px; }
+.ir-art svg:first-of-type:not(:last-child) { margin-left: -9px; transform: rotate(14deg); }
+.ir-art svg:last-child { margin-left: auto; background: var(--g-surface); border-radius: 50%; padding: 3px; }
+.ir-art--map { background: var(--g-dark) url(minsk.svg) center 57% / cover; }
+#ir-arena .ir-mark { display: block; margin-top: 4px; color: var(--g-accent-ink); font-size: 14px; }
+.ir summary { color: var(--g-accent-ink); cursor: pointer; padding: 10px 0; font-weight: 600; }
+.ir details .ir-line { padding-bottom: 12px; }
+#ir-arena:empty { display: none; }
+#ir-arena { padding: 16px 16px 0; }
+#ir-arena .ir-catalog { background: var(--g-accent-wash); padding: 12px; border-radius: var(--g-r-md); }
+
+/* Полноэкранная карточка с собственным скроллом поверх текущей вкладки. */
+html.ir-active, html.ir-active body { overflow: hidden; }
+dialog.ir {
+  position: fixed; inset: 0; box-sizing: border-box; border: none; padding: 0;
+  width: 100%; height: 100%; max-width: 560px; max-height: 100%; margin: auto;
+  background: var(--g-bg); color: var(--g-ink); font: 15px/1.4 var(--g-font);
+  overflow: auto; overscroll-behavior: contain; overflow-wrap: anywhere;
+}
+.ir::backdrop { background: rgb(13 27 38 / 55%); }
+.ir *, #ir-arena * { box-sizing: border-box; }
+.ir-body, .ir-card, .ir-empty, #ir-preview { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+.ir-body { padding: 4px 16px calc(32px + env(safe-area-inset-bottom, 0px)); }
+.ir-top {
+  display: grid; align-items: center; grid-template-columns: 44px 1fr 44px;
+  position: sticky; top: 0; background: var(--g-bg); text-align: center; z-index: 2;
+  padding: max(10px, env(safe-area-inset-top, 0px)) 12px 10px;
+}
+.ir h2, .ir h3 { margin: 0; color: inherit; font: 400 19px/1.25 var(--g-font-display); }
+.ir h2 { outline: 0; font-size: clamp(15px, 4.3vw, 19px); }
+.ir-card { border-radius: var(--g-r-lg); box-shadow: var(--g-shadow); background: var(--g-surface); padding: 16px; }
+.ir-note { display: block; margin: 0; color: var(--g-ink-2); font: 400 13px/1.4 var(--g-font); }
+.ir-btn, .ir select, .ir input, .ir textarea {
+  appearance: none; cursor: pointer; border: none; border-radius: var(--g-r);
+  padding: 10px 12px; margin: 0; width: 100%; min-height: 44px; min-width: 0;
+  font: 600 15px/1.3 var(--g-font); text-decoration: none; text-align: center;
+  background: var(--g-chip); color: var(--g-ink); -webkit-tap-highlight-color: transparent;
+}
+.ir-btn { display: flex; align-items: center; justify-content: center; gap: 6px; }
+.ir-btn:active { opacity: .75; }
+.ir-btn:disabled { opacity: .6; cursor: wait; }
+.ir-btn:focus-visible { outline: 2px solid var(--g-accent-ink); }
+.ir .ir-primary { color: var(--g-on-accent); background: var(--g-accent); min-height: 50px; }
+.ir .ir-soft { background: var(--g-accent-wash); color: var(--g-accent-ink); }
+.ir .ir-round { font: 400 26px/1 var(--g-font); padding: 0; background: var(--g-surface); border-radius: 50%; }
+.ir-line, .ir-row { display: flex; align-items: center; gap: 10px; }
+.ir-line + .ir-line { border-top: 1px solid var(--g-line); padding-top: 12px; }
+.ir-line b { color: var(--g-accent-ink); }
+.ir-row { width: 100%; padding: 0; text-align: left; background: transparent; }
+.ir-row span { flex: 1; }
+.ir-row img { width: 42px; height: 42px; }
+.ir-row svg, .ir-line svg { flex: none; }
+.ir-row .ir-note { margin-top: 2px; }
+.ir-seg { display: flex; background: var(--g-seg); border-radius: var(--g-r); padding: 4px; }
+.ir-seg .ir-btn { background: transparent; font-size: 14px; padding: 6px; }
+.ir-seg .ir-btn[aria-pressed="true"] { background: var(--g-surface); box-shadow: var(--g-shadow); }
+.ir select { appearance: auto; background: var(--g-surface); text-align: left; font-size: 16px; }
+.ir input, .ir textarea { text-align: left; font-size: 16px; font-weight: 400; cursor: text; }
+.ir input { margin-top: 8px; }
+.ir-controls { display: flex; gap: 8px; }
+.ir-controls button { width: auto; min-width: 88px; }
+.ir-hero {
+  display: flex; flex-direction: column; gap: 4px; justify-content: flex-end; min-height: 148px;
+  color: var(--g-on-photo); padding: 18px; border-radius: var(--g-r-lg);
+  background: linear-gradient(transparent 12%, rgb(13 27 38 / 94%)), url(minsk.svg) center 56% / cover;
+}
+.ir-hero strong { font: 400 24px/1.15 var(--g-font-display); }
+.ir-map { position: relative; border-radius: var(--g-r-lg); aspect-ratio: 640/600; background: url(map.svg) center / cover; }
+.ir-map--by { aspect-ratio: 10/9; background: var(--g-accent-wash) url(belarus.svg) center / 100% 100% no-repeat; }
+.ir .ir-pin {
+  position: absolute; transform: translate(-50%,-50%); width: clamp(29px, 9vw, 40px); aspect-ratio: 1;
+  min-height: 0; border-radius: 50% 50% 50% 6px; padding: 0; border: 2px solid white;
+  color: var(--g-on-photo); background: var(--g-dark); box-shadow: 0 3px 6px #0d1b2640;
+}
+.ir .ir-pin.is-open { background: var(--glide-700); }
+.ir-strip { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
+.ir-strip .ir-btn { background: transparent; color: var(--g-muted); flex-direction: column; font-size: 12px; padding: 4px 1px; }
+.ir-strip img { aspect-ratio: 1; width: 100%; opacity: .57; }
+.ir-strip .is-open { color: var(--g-accent-ink); background: var(--g-accent-wash); }
+.ir-strip .is-open img { opacity: 1; }
+.ir-empty { justify-items: center; text-align: center; padding: 8px 0; }
+.ir-empty img { width: min(66%, 240px); }
+.ir-empty svg { width: 68px; height: 68px; }
+#ir-notice { color: var(--g-accent-ink); font-weight: 600; }
+#ir-notice:empty { display: none; }
+#ir-preview img { width: 100%; border-radius: var(--g-r-lg); }
+
+/* Входы на вкладке «Я»: маршрут отдельной строкой, ачивки карточкой как «Мои награды». */
+.ir-me { display: grid; gap: 12px; }
+.ir-route-card, .ir-awards-card {
+  box-sizing: border-box; display: flex; width: 100%; margin: 0; border: 0; cursor: pointer;
+  background: var(--g-surface); color: inherit; font: inherit; text-align: left;
+  box-shadow: var(--glide-shadow-card);
+}
+.ir-route-card { align-items: center; gap: 12px; padding: 10px 14px 10px 10px; border-radius: 20px; }
+.ir-route-card__art {
+  flex: none; width: 64px; height: 56px; border-radius: 14px;
+  background: var(--g-dark) url(minsk.svg) center 57% / cover;
+}
+.ir-route-card__text { flex: 1; min-width: 0; display: grid; gap: 3px; }
+.ir-route-card__text strong, .ir-awards-card__top strong { font: 700 16px/1.2 var(--g-font); }
+.ir-route-card__text span { color: var(--g-ink-2); font: 500 13px/1.3 var(--g-font); }
+.ir-route-card > svg, .ir-awards-card__n svg { flex: none; color: var(--g-muted); }
+.ir-awards-card { flex-direction: column; gap: 12px; padding: 14px 16px; border-radius: 16px; }
+.ir-awards-card__top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ir-awards-card__n { display: inline-flex; align-items: center; gap: 4px; color: var(--g-muted); font: 500 13px/1.3 var(--g-font); }
+.ir-awards-card__row { display: flex; align-items: center; gap: 14px; padding-top: 6px; min-height: 52px; }
+.ir-awards-card__hint { color: var(--g-ink-2); font: 500 13px/1.35 var(--g-font); }
+.ir-more { color: var(--g-muted); font: 500 13px/1.3 var(--g-font); }
+
+/* Медальоны и жёлтые наклейки со стенда «Мой стенд». */
+.ir-medal { position: relative; display: inline-flex; flex: none; }
+.ir-medal > img { width: 48px; height: 50px; display: block; }
+.ir-medal.is-dim > img, .ir-medal.is-dim .ir-disc { opacity: .45; filter: grayscale(.6); }
+.ir-pill {
+  position: absolute; top: -6px; right: -9px; display: inline-flex; align-items: center; gap: 3px;
+  padding: 3px 8px 3px 5px; border-radius: 10px; background: #ffd23f; color: #0d1424;
+  font: 700 13px/1 var(--g-font); font-variant-numeric: tabular-nums; transform: rotate(8deg);
+  box-shadow: 0 2px 0 rgba(90, 60, 0, .55);
+}
+.ir-awards-card .ir-pill { top: -5px; right: -8px; padding: 2px 6px 2px 4px; font-size: 11px; border-radius: 8px; box-shadow: 0 1px 0 rgba(90, 60, 0, .55); }
+.ir-disc {
+  border-radius: 50%; background: #fff; display: inline-flex; align-items: center; justify-content: center;
+  flex: none; box-shadow: 0 4px 14px rgba(0, 0, 0, .18); color: #0d1424;
+}
+.ir-disc img { object-fit: contain; }
+.ir-disc--txt { font-weight: 800; }
+.ir-disc--crown { width: 48px; height: 48px; color: #d99a00; }
+
+/* Полки стенда: три колонки, под каждым медальоном название и планка. */
+.ir-stand__head { display: grid; gap: 8px; padding: 4px 2px 0; }
+.ir-stand__head strong { font: 400 22px/1.2 var(--g-font-display); }
+.ir-stand__count { text-align: right; color: var(--g-muted); font: 500 13px/1.3 var(--g-font); margin-bottom: -6px; }
+.ir-sec { display: grid; gap: 6px; }
+.ir-lbl { font: 600 12px var(--g-font); letter-spacing: .06em; color: var(--g-muted); padding: 0 2px; }
+.ir-shelf { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: 14px; }
+.ir .ir-shelf__tile, .ir-shelf__tile {
+  position: relative; display: flex; flex-direction: column; align-items: center; gap: 8px;
+  min-height: 44px; padding: 10px 6px 16px; border: 0; background: transparent; color: var(--g-ink-2);
+  font: 600 12px/1.2 var(--g-font); text-align: center; width: 100%;
+}
+.ir-shelf__tile .ir-medal > img { width: 64px; height: 66px; }
+.ir-shelf__n { overflow-wrap: anywhere; }
+.ir-shelf__tile .ir-ledge, .ir-ledge {
+  display: block; height: 8px; border-radius: 4px; background: var(--g-chip); border-top: 2px solid var(--g-line);
+}
+.ir-shelf__tile .ir-ledge { position: absolute; left: 0; right: 0; bottom: 0; }
+.ir-body > .ir-ledge { margin-top: -4px; }
+.ir-plqs { display: flex; gap: 10px; }
+.ir-plq {
+  flex: 1; min-width: 0; position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px;
+  padding: 16px 10px 14px; border: 1px solid var(--g-line); border-radius: 16px; background: var(--g-surface); text-align: center;
+}
+.ir-plq__crown { color: #ffd23f; display: inline-flex; }
+.ir-plq.is-dim .ir-plq__crown { color: var(--g-line); }
+.ir-plq__t { font: 700 14px/1.2 var(--g-font); }
+.ir-plq .ir-pill { top: -8px; right: -4px; font-size: 15px; }
+.ir-line .ir-crown { flex: none; color: #d99a00; }

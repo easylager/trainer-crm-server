@@ -2537,7 +2537,9 @@
     if (title) title.textContent = capitalize(state.card.venue_noun) || 'Площадка';
     try {
       var heroHtml = renderHero();
+      var showRoute = skatingCard() && global.IceRoute;
       var restHtml =
+        (showRoute ? '<div id="ir-arena"></div>' : '') +
         renderIceTabs() +
         renderLearnSlot() +
         renderHereMatches() +
@@ -2568,6 +2570,7 @@
       bindHeroFallbacks(root);
       bindAvatarFallbacks(root);
       mountLearn();
+      if (showRoute) global.IceRoute.mountArena(Number(state.card.id));
     } catch (err) {
       if (global.console && global.console.error) {
         global.console.error('arena-card paint failed', err);

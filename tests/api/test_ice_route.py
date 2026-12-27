@@ -99,6 +99,14 @@ async def test_manifest_resolves_distinct_database_ids(client, db_session):
     rows = await _rinks(client)
     assert [r["rink_id"] for r in rows] == list(range(49))
     assert [r["arena_id"] for r in rows] == ids
+    for row, rink in zip(rows, RINKS, strict=True):
+        assert row["badges"] == []
+        assert row["rewards"] == [
+            {"threshold": t, "title": title, "file": f"badges/{rink.id:02d}/{t:02d}.svg"}
+            for t, title in zip(THRESHOLDS, rink.rewards, strict=True)
+        ]
+    assert (await client.get(BASE, params={"arena_id": ids[7]})).json()["rinks"] == [rows[7]]
+    assert (await client.get(BASE, params={"arena_id": 0})).json()["rinks"] == []
     assert all(r["sessions"] == [] and r["center"] == [LAT, LON] for r in rows)
 
 
@@ -143,7 +151,8 @@ async def test_live_schedule_and_user_isolation(client, db_session):
     assert first.json()["session_id"] == now and first.json()["new_badge"]["file"] == "badges/01/01.svg"
     assert (await client.post(POST, json=_fix(aid, session_id=now))).status_code == 409
     other = _auth(6555555552)
-    assert (await client.get(SUMMARY, headers=other)).json()["rinks_unlocked"] == 0
+    summary = (await client.get(SUMMARY, headers=other)).json()
+    assert summary["rinks_unlocked"] == summary["visits"] == 0
     assert (await client.post(POST, json=_fix(aid), headers=other)).json()["visits"] == 1
     await db_session.execute(text("DELETE FROM ice_sessions WHERE id=:id"), {"id": now})
     assert (await client.post(POST, json=_fix(aid))).json()["detail"] == "no_active_session"
@@ -238,10 +247,15 @@ async def test_per_rink_milestones_and_summary(client, db_session, monkeypatch):
     await _insert_session(db_session, other, starts_at=moment)
     assert (await client.post(POST, json=_fix(other))).json()["visits"] == 1
     assert (await client.get(SUMMARY)).json() == {
+        "visits": 22,
         "rinks_unlocked": 2,
         "badges_unlocked": 6,
         "rinks_total": 49,
         "badges_total": 245,
+        "preview": [
+            {"file": "badges/03/01.svg", "visits": 1},
+            {"file": "badges/00/20.svg", "visits": 21},
+        ],
     }
     rows = await _rinks(client)
     assert [b["threshold"] for b in rows[0]["badges"]] == list(THRESHOLDS)
