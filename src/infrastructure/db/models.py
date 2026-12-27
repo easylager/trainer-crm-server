@@ -3426,3 +3426,38 @@ class GlideGiveawayIdea(Base):
     submitted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     rejected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     rejected_by: Mapped[int | None] = mapped_column(BigInteger())
+
+
+class IceRouteVisit(Base):
+    __tablename__ = "ice_route_visits"
+    __table_args__ = (
+        CheckConstraint("(ice_session_id IS NULL) <> (training_date IS NULL)", name="ck_ice_route_visit_kind"),
+        UniqueConstraint("account_key", "ice_session_id", name="uq_ice_route_session"),
+        UniqueConstraint("account_key", "arena_id", "training_date", name="uq_ice_route_training_day"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    account_key: Mapped[int] = mapped_column(BigInteger)
+    arena_id: Mapped[int] = mapped_column(ForeignKey("arenas.id"))
+    visited_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # Historical ID only: ice_sessions rows are purged after expiry.
+    ice_session_id: Mapped[Optional[int]] = mapped_column(Integer)
+    training_date: Mapped[Optional[date]] = mapped_column(Date)
+
+
+class IceRoutePendingTraining(Base):
+    __tablename__ = "ice_route_pending_trainings"
+
+    account_key: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    arena_id: Mapped[int] = mapped_column(ForeignKey("arenas.id"), primary_key=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class IceRouteBadge(Base):
+    __tablename__ = "ice_route_badges"
+    __table_args__ = (CheckConstraint("threshold IN (1, 3, 5, 10, 20)", name="ck_ice_route_threshold"),)
+
+    account_key: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    arena_id: Mapped[int] = mapped_column(ForeignKey("arenas.id"), primary_key=True)
+    threshold: Mapped[int] = mapped_column(SmallInteger, primary_key=True)
+    awarded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
