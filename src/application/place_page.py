@@ -2563,6 +2563,13 @@ def _b_coach_entry(card: Mapping[str, Any], *, first: bool) -> str:
     )
 
 
+def _shop_brands(card: Mapping[str, Any]) -> list[str]:
+    raw = card.get("shop_brands")
+    if not isinstance(raw, list):
+        return []
+    return [str(b).strip() for b in raw if str(b or "").strip()]
+
+
 def _b_onsite(card: Mapping[str, Any], *, cta_url: str | None, trainers_listed: bool = False) -> str:
     from src.application.catalog_icons import icon_svg
     from src.application.style_b import section
@@ -2580,6 +2587,16 @@ def _b_onsite(card: Mapping[str, Any], *, cta_url: str | None, trainers_listed: 
         ]
         if chips:
             body += f'<div class="b-chips">{"".join(chips)}</div>'
+        brands = _shop_brands(card)
+        if brands:
+            if chips:
+                body += '<p class="b-shop-brands__h">Бренды в магазине</p>'
+            body += '<div class="b-chips b-shop-brands">' + "".join(
+                f'<span class="b-chip">{_esc(b)}</span>' for b in brands
+            ) + "</div>"
+            body += '<p class="b-shop-brands__note">Примерно такой ассортимент, наличие лучше уточнить в магазине.</p>'
+            if not chips:
+                return section("Бренды в магазине", body, klass="b-sec--place")
         return section("Что здесь можно сделать", body, klass="b-sec--place")
     food = _food_partner(card)
     chips = [

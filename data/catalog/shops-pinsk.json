@@ -31,7 +31,12 @@
         "fri": ["09:00", "17:30"],
         "sat": null,
         "sun": null
-      }
+      },
+      "brands": [
+        "CCM",
+        "Warrior",
+        "Daoust"
+      ]
     }
   ]
 }

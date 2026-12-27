@@ -51,7 +51,12 @@
           "11:00",
           "18:00"
         ]
-      }
+      },
+      "brands": [
+        "Bauer",
+        "CCM",
+        "Warrior"
+      ]
     },
     {
       "key": "hotice",
@@ -96,7 +101,13 @@
           "11:00",
           "19:00"
         ]
-      }
+      },
+      "brands": [
+        "CCM",
+        "Sherwood",
+        "Mad Guy",
+        "HEAD"
+      ]
     },
     {
       "key": "figurist",
@@ -243,7 +254,10 @@
           "18:00"
         ],
         "sun": null
-      }
+      },
+      "brands": [
+        "Powerslide"
+      ]
     },
     {
       "key": "icecity",
@@ -293,7 +307,15 @@
           "10:00",
           "19:00"
         ]
-      }
+      },
+      "brands": [
+        "CCM",
+        "Sherwood",
+        "Warrior",
+        "Prime",
+        "Mad Guy",
+        "Rush"
+      ]
     },
     {
       "key": "konek-bel",
@@ -444,7 +466,17 @@
           "11:00",
           "20:00"
         ]
-      }
+      },
+      "brands": [
+        "CCM",
+        "Bauer",
+        "Graf",
+        "Jackson",
+        "Edea",
+        "Risport",
+        "Wifa",
+        "Botas"
+      ]
     },
     {
       "key": "hockey-service",
@@ -544,7 +576,10 @@
           "17:00"
         ]
       },
-      "photo": "photos/minsk/sport-ice-palace.jpg"
+      "photo": "photos/minsk/sport-ice-palace.jpg",
+      "brands": [
+        "Bauer"
+      ]
     },
     {
       "key": "sport-ice-gorky-park",
@@ -587,7 +622,10 @@
           "18:00"
         ],
         "sun": null
-      }
+      },
+      "brands": [
+        "Bauer"
+      ]
     },
     {
       "key": "figuristshop",
@@ -635,7 +673,16 @@
           "11:00",
           "20:00"
         ]
-      }
+      },
+      "brands": [
+        "Jackson",
+        "Graf",
+        "Wifa",
+        "Edea",
+        "Risport",
+        "MK",
+        "Wilson"
+      ]
     }
   ],
   "rink_sharpening": [

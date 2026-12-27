@@ -54,7 +54,13 @@
       },
       "source_url": "https://n3plaza.by/services/shops/sportmaster/",
       "hours_note": "Страница ТЦ без телефона магазина; на карточке горячая линия сети. Часы — режим ТЦ",
-      "photo": "photos/sportmaster/soligorsk-n3.jpg"
+      "photo": "photos/sportmaster/soligorsk-n3.jpg",
+      "brands": [
+        "Bauer",
+        "CCM",
+        "Fischer",
+        "Nordway"
+      ]
     }
   ]
 }

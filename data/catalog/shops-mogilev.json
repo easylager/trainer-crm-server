@@ -55,7 +55,13 @@
       },
       "source_url": "https://www.be-in.ru/network/1566-sportmaster-addresses-belarus/",
       "hours_note": "Адрес, телефоны и часы — справочник be-in.ru, не страница ТЦ",
-      "photo": "photos/sportmaster/mogilev-pervomayskaya.jpg"
+      "photo": "photos/sportmaster/mogilev-pervomayskaya.jpg",
+      "brands": [
+        "Bauer",
+        "CCM",
+        "Fischer",
+        "Nordway"
+      ]
     },
     {
       "key": "sportextreme",
@@ -86,7 +92,15 @@
         "fri": ["10:00", "18:00"],
         "sat": null,
         "sun": null
-      }
+      },
+      "brands": [
+        "Atemi",
+        "КХЛ",
+        "Sky",
+        "SOCHY",
+        "Action",
+        "MAXCITY"
+      ]
     }
   ]
 }

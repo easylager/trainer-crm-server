@@ -53,7 +53,13 @@
         ]
       },
       "source_url": "https://secret-tc.by/shops-category/sportmaster",
-      "photo": "photos/sportmaster/gomel-secret.jpg"
+      "photo": "photos/sportmaster/gomel-secret.jpg",
+      "brands": [
+        "Bauer",
+        "CCM",
+        "Fischer",
+        "Nordway"
+      ]
     },
     {
       "key": "starsport",
@@ -84,7 +90,13 @@
         "fri": ["08:30", "17:00"],
         "sat": null,
         "sun": null
-      }
+      },
+      "brands": [
+        "Specter",
+        "E'spo",
+        "Exon",
+        "Sher-Wood"
+      ]
     }
   ]
 }

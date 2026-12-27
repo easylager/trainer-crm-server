@@ -1988,7 +1988,22 @@
       offLabel: off ? windowMissLabel(opts.window) + (isSession ? ' · ближайший' : '') : '',
       callHref: callHref,
       badge: String(item.center_badge || '').trim(),
+      // Бренды магазина: какие фирмы там бывают. Пусто — строки на карточке нет.
+      brands: shopBrandsLine(item),
     };
+  }
+
+  var SHOP_BRANDS_ON_CARD = 4;
+
+  function shopBrandsLine(item) {
+    if (!item || String(item.venue_type || '') !== 'shop' || !Array.isArray(item.shop_brands)) return '';
+    var brands = item.shop_brands
+      .map(function (b) { return String(b || '').trim(); })
+      .filter(Boolean);
+    if (!brands.length) return '';
+    var shown = brands.slice(0, SHOP_BRANDS_ON_CARD).join(', ');
+    var rest = brands.length - SHOP_BRANDS_ON_CARD;
+    return 'Бренды: ' + shown + (rest > 0 ? ' и ещё ' + rest : '');
   }
 
   /**

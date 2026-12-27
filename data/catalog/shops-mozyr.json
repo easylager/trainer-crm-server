@@ -55,7 +55,13 @@
       },
       "source_url": "https://bobrovski.by/shops/sport-master/",
       "hours_note": "Телефон и карточка — сайт ТЦ. Города «Мозырь» в by-cities-prod.csv нет: импорт упрётся в city not found, пока город не заведён",
-      "photo": "photos/sportmaster/mozyr-bobrovski.jpg"
+      "photo": "photos/sportmaster/mozyr-bobrovski.jpg",
+      "brands": [
+        "Bauer",
+        "CCM",
+        "Fischer",
+        "Nordway"
+      ]
     }
   ],
   "_import_blocker": "Города «Мозырь» нет в data/by-cities-prod.csv. load_catalog_shops.py вернёт city not found, пока город не заведён в базе."

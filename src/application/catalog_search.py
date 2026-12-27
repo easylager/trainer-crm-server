@@ -247,6 +247,17 @@ def _token_kind(word: str, tokens: list[str], *, typos: bool) -> str | None:
     return None
 
 
+def _brand_label(word: str, brands: Any) -> str | None:
+    """Бренд магазина, на который попало слово запроса («bauer» → «Bauer»)."""
+    if not isinstance(brands, (list, tuple)):
+        return None
+    for brand in brands:
+        label = str(brand or "").strip()
+        if label and _token_kind(word, words_of(label), typos=False):
+            return label
+    return None
+
+
 def _service_label(word: str, amenities: Mapping[str, Any] | None) -> str:
     for stem_prefix, key, label in _SERVICE_STEMS:
         if word.startswith(stem_prefix) or stem_prefix in word:
@@ -377,6 +388,10 @@ def score_place(
                     snip = address
                 if snip:
                     _consider(found, 42, "blurb", snip)
+        brand = _brand_label(word, row.get("brands"))
+        if brand:
+            hint = f"{brand} · {address}" if address else brand
+            _consider(found, 46, "brand", hint)
         service = _service_label(word, amenities)
         if service:
             hint = f"{service} · {address}" if address else service

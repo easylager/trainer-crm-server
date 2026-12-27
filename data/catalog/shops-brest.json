@@ -55,7 +55,13 @@
       },
       "source_url": "https://gallery-grand.by/about-gallery-grand/",
       "hours_note": "Часы — режим ТЦ на gallery-grand.by/contacts/; телефон магазина — be-in.ru",
-      "photo": "photos/sportmaster/brest-gallery-grand.jpg"
+      "photo": "photos/sportmaster/brest-gallery-grand.jpg",
+      "brands": [
+        "Bauer",
+        "CCM",
+        "Fischer",
+        "Nordway"
+      ]
     }
   ]
 }

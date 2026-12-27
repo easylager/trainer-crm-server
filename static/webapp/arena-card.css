@@ -1469,3 +1469,7 @@ button.arena-info__tel--copy {
 .arena-icepane .arena-h-row .arena-h { display: none; }
 .arena-icepane .arena-h-row { justify-content: flex-end; }
 .arena-icepane .arena-h-row:not(:has(> :not(.arena-h))) { display: none; }
+
+/* Бренды магазина внутри блока услуг. */
+.arena-shop-brands-h { margin-top: 14px; font-weight: var(--app-weight-semibold, 600); color: var(--glide-text); }
+.arena-shop-brands + .arena-sub { margin-top: 8px; }

@@ -55,7 +55,13 @@
       },
       "source_url": "https://triniti-grodno.by/magazinyi/sportmaster.html",
       "hours_note": "Часы — страница ТЦ; телефон магазина — be-in.ru",
-      "photo": "photos/sportmaster/grodno-triniti.jpg"
+      "photo": "photos/sportmaster/grodno-triniti.jpg",
+      "brands": [
+        "Bauer",
+        "CCM",
+        "Fischer",
+        "Nordway"
+      ]
     }
   ]
 }

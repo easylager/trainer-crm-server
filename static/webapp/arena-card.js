@@ -1236,12 +1236,36 @@
         v.disciplines.map(function (d) { return '<span>' + esc(d) + '</span>'; }).join('') +
         '</div>'
       : '';
+    var brands = shopBrandsOf(state.card);
+    if (!v.tiles.length && !v.disciplines.length) return renderShopBrands(brands, true);
     return (
       '<div class="arena-sec"><p class="arena-h">Что здесь можно сделать</p>' +
       (tiles ? '<div class="arena-svcs">' + tiles + '</div>' : '') +
       tags +
+      renderShopBrands(brands, false) +
       '</div>'
     );
+  }
+
+  function shopBrandsOf(card) {
+    var list = card && Array.isArray(card.shop_brands) ? card.shop_brands : [];
+    return list
+      .map(function (b) { return String(b || '').trim(); })
+      .filter(Boolean);
+  }
+
+  /** Бренды магазина: какие фирмы там бывают. Наличие конкретной модели не обещаем. */
+  function renderShopBrands(brands, standalone) {
+    if (!brands.length) return '';
+    var chips =
+      '<div class="arena-amen arena-svc-for arena-shop-brands">' +
+      brands.map(function (b) { return '<span>' + esc(b) + '</span>'; }).join('') +
+      '</div>';
+    var body =
+      '<p class="' + (standalone ? 'arena-h' : 'arena-sub arena-shop-brands-h') + '">Бренды в магазине</p>' +
+      chips +
+      '<p class="arena-sub">Примерно такой ассортимент, наличие лучше уточнить в магазине.</p>';
+    return standalone ? '<div class="arena-sec">' + body + '</div>' : body;
   }
 
   function rowHtml(row) {

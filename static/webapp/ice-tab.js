@@ -1687,6 +1687,11 @@
       '</span>' +
       head +
       (facts ? '<span class="ice-board__facts">' + facts + '</span>' : '') +
+      (v.brands
+        ? '<span class="ice-board__brands">' +
+          esc(v.brands) +
+          '</span>'
+        : '') +
       (v.depth
         ? '<span class="ice-board__depth' + (v.stale ? ' ice-board__depth--stale' : '') + '">' +
           esc(v.depth) +
@@ -2092,6 +2097,7 @@
         v.depth,
         v.name,
         v.where,
+        v.brands,
         v.photo,
         v.offWindow ? '1' : '0',
       ].join('\u001f');

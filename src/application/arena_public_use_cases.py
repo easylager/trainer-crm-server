@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.application.arena_visit_info import visit_view
 from src.application.arena_media import attach_arena_media_payloads
+from src.application.catalog_shop_brands import attach_shop_brands, brands_for_shop
 from src.application.catalog_search import query_wants_ohm, rank_cities, rank_people, rank_places
 from src.application.arena_profile import (
     AMENITY_LABELS_RU,
@@ -621,6 +622,8 @@ def _public_list_item(item: dict[str, Any], *, intent: str, today: date) -> dict
         payload["shop_services"] = [k for k in SHOP_SERVICE_KEYS if amenities.get(k) is True]
         payload["shop_disciplines"] = [k for k in SHOP_DISCIPLINE_KEYS if amenities.get(k) is True]
         payload["opening_hours"] = _as_mapping(item.get("opening_hours"))
+        # Бренды магазина: примерный ассортимент из data/catalog/shops-<город>.json.
+        attach_shop_brands(payload)
     if _is_hockey_center(item):
         hours = _as_mapping(item.get("opening_hours"))
         badge = str(hours.get("center_badge") or "").strip()
@@ -2430,6 +2433,8 @@ async def get_public_arena_card(
     from src.application.arena_partners import partners_for_arena
 
     card["partners"] = partners_for_arena(int(row["id"]), today=_today_minsk())
+    if card["venue_type"] == VENUE_TYPE_SHOP:
+        attach_shop_brands(card)
     # TASK-329: когда каток обычно выкладывает расписание. Одна сборка на Mini App и сайт.
     from src.application.schedule_waves import schedule_card_fields
 
@@ -2886,6 +2891,12 @@ async def search_public_ice(
                 "venue_type": normalize_venue_type(raw["venue_type"]),
                 "amenities": _search_amenities(raw["amenities"]),
                 "blurb": scrub_dossier_leaks_from_public_text(raw["blurb"]) or "",
+                # Поиск по бренду («bauer», «edea») находит магазины, где эта фирма бывает.
+                "brands": (
+                    brands_for_shop(raw["city_name"], raw["name"])
+                    if normalize_venue_type(raw["venue_type"]) == VENUE_TYPE_SHOP
+                    else []
+                ),
             }
         )
     ohm_ids: set[int] = set()

@@ -1196,6 +1196,15 @@ body.ice-view-map .ice-shop-filters.is-expanded .ice-shop-filters__panel {
   line-height: 1.45;
 }
 
+/* Бренды магазина: спокойная строка под часами работы, без обещания наличия. */
+.ice-board__brands {
+  display: block;
+  padding: 4px var(--app-space-4) 0;
+  font-size: var(--app-text-caption);
+  color: var(--glide-hint);
+  line-height: 1.45;
+}
+
 .ice-board__status {
   color: var(--glide-text);
   font-weight: var(--app-weight-medium);

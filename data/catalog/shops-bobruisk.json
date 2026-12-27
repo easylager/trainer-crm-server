@@ -55,7 +55,13 @@
       },
       "source_url": "http://tckarusel.by/bobruisk/",
       "hours_note": "Часы 9:00–21:00 — сайт ТЦ; телефон магазина — be-in.ru",
-      "photo": "photos/sportmaster/bobruisk-karusel.jpg"
+      "photo": "photos/sportmaster/bobruisk-karusel.jpg",
+      "brands": [
+        "Bauer",
+        "CCM",
+        "Fischer",
+        "Nordway"
+      ]
     }
   ]
 }

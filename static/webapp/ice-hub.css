@@ -70,6 +70,8 @@ body.ice-hub .ice-board__depth {
 }
 body.ice-hub .ice-board__go { color: var(--g-accent-ink); }
 body.ice-hub .ice-board__facts + .ice-board__depth { margin-top: 10px; }
+body.ice-hub .ice-board__brands { padding: 4px 16px 0; font: 400 14px/1.35 var(--g-font); color: var(--g-muted); }
+body.ice-hub .ice-board__brands + .ice-board__depth { margin-top: 10px; }
 body.ice-hub .ice-board__head:last-child { padding-bottom: 14px; }
 body.ice-hub .ice-board__invite {
   top: 10px; right: 10px; height: 40px; padding: 0 16px; border-radius: var(--g-r-pill); background: #fff; color: var(--g-dark);

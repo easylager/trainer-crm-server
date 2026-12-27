@@ -55,7 +55,13 @@
       },
       "source_url": "https://triomall.by/",
       "hours_note": "Якорь на сайте ТЦ; телефон — be-in.ru; часы до 21:00 — relax.by",
-      "photo": "photos/sportmaster/vitebsk-trio.jpg"
+      "photo": "photos/sportmaster/vitebsk-trio.jpg",
+      "brands": [
+        "Bauer",
+        "CCM",
+        "Fischer",
+        "Nordway"
+      ]
     }
   ]
 }
