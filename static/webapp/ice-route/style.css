@@ -100,6 +100,7 @@ dialog.ir {
   box-sizing: border-box; display: flex; width: 100%; margin: 0; border: 0; cursor: pointer;
   background: var(--g-surface); color: inherit; font: inherit; text-align: left;
   box-shadow: var(--glide-shadow-card);
+  min-width: 0;
 }
 .ir-route-card { align-items: center; gap: 12px; padding: 10px 14px 10px 10px; border-radius: 20px; }
 .ir-route-card__art {
@@ -113,7 +114,15 @@ dialog.ir {
 .ir-awards-card { flex-direction: column; gap: 12px; padding: 14px 16px; border-radius: 16px; }
 .ir-awards-card__top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .ir-awards-card__n { display: inline-flex; align-items: center; gap: 4px; color: var(--g-muted); font: 500 13px/1.3 var(--g-font); }
-.ir-awards-card__row { display: flex; align-items: center; gap: 14px; padding-top: 6px; min-height: 52px; }
+/* Шесть медальонов и «+N» ужимаются вместе со строкой, чтобы «+N» не обрезалось на узких экранах. */
+.ir-awards-card__row {
+  display: flex; align-items: center; gap: clamp(6px, 3.5vw, 14px); padding-top: 6px; min-height: 52px;
+  max-width: 100%; overflow: hidden;
+}
+.ir-awards-card .ir-medal { flex: 0 1 48px; min-width: 0; }
+.ir-awards-card .ir-medal > img { width: 100%; max-width: 48px; height: auto; aspect-ratio: 48 / 50; }
+.ir-awards-card .ir-disc { width: 100% !important; max-width: 48px; height: auto !important; aspect-ratio: 1; }
+.ir-awards-card .ir-more { flex: none; }
 .ir-awards-card__hint { color: var(--g-ink-2); font: 500 13px/1.35 var(--g-font); }
 .ir-more { color: var(--g-muted); font: 500 13px/1.3 var(--g-font); }
 

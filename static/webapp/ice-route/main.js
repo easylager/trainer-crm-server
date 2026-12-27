@@ -170,20 +170,23 @@
     if (['route', 'rink', 'group', 'awards'].includes(current().screen)) paint(dialog.scrollTop);
   }
 
-  let hockeyLoading = false, hockeyError = false;
+  let hockeyLoading = false, hockeyError = false, clubsTried = false;
   async function loadHockey() {
     if (hockeyLoading) return;
     hockeyLoading = true;
     hockeyError = false;
-    try {
-      profile = await api('hockey/profile');
+    // Клубы с логотипами нужны стенду «Кто кого» и при открытии с карточки катка, где вкладку «Я» не открывали.
+    const jobs = [api('hockey/profile').then(data => {
+      profile = data;
       meChanged?.();
-    } catch {
-      hockeyError = true;
-    } finally {
-      hockeyLoading = false;
-      if (current()?.screen === 'awards' && current().tab === 'game') paint();
+    }).catch(() => { hockeyError = true; })];
+    if (!clubs) {
+      clubsTried = true;
+      jobs.push(api('hockey/clubs').then(data => { clubs = data.items || []; }).catch(() => {}));
     }
+    await Promise.all(jobs);
+    hockeyLoading = false;
+    if (current()?.screen === 'awards' && current().tab === 'game') paint();
   }
 
   function content(page) {
@@ -191,7 +194,7 @@
     if (page.screen === 'awards') {
       tabs = V.segments([['album', 'Ледовый маршрут'], ['game', 'Кто кого']], page.tab);
       if (page.tab === 'game') {
-        if (!profile && !hockeyError) loadHockey();
+        if ((!profile && !hockeyError) || (!clubs && !clubsTried)) loadHockey();
         return tabs + (profile ? V.game(profile, clubs) : hockeyError
           ? V.card('Не удалось загрузить награды.' + V.action('retry-game', 'Повторить') + V.action('play', 'Открыть игру'))
           : 'Загружаю награды…');
@@ -246,10 +249,16 @@
       if (signal.aborted) return;
       file = result;
       fileUrl = URL.createObjectURL(file);
+      let canShare = false;
+      try {
+        canShare = !!navigator.canShare?.({ files: [file] });
+      } catch {}
+      // В Telegram на iOS ссылка blob: с download не скачивает файл и открывает его без кнопки «Назад».
+      const inTelegram = !!tg()?.initData;
       box.innerHTML = `<img alt="Карточка для отправки" src="${fileUrl}">
-        ${navigator.canShare?.({ files: [file] }) ? V.action('share', 'Отправить другу', 'ir-primary') : ''}
-        <a class="ir-btn" href="${fileUrl}" download="Glide.png">Скачать PNG</a>
-        <p class="ir-note">Или удерживай картинку, чтобы сохранить её.</p><div id="ir-notice" role="status"></div>`;
+        ${canShare ? V.action('share', 'Отправить другу', 'ir-primary') : ''}
+        ${inTelegram ? '' : `<a class="ir-btn" href="${fileUrl}" download="Glide.png">Скачать PNG</a>`}
+        <p class="ir-note">${inTelegram ? 'Удерживай картинку, чтобы сохранить её.' : 'Или удерживай картинку, чтобы сохранить её.'}</p><div id="ir-notice" role="status"></div>`;
     } catch {
       if (!signal.aborted) box.textContent = 'Не удалось создать картинку. Попробуй ещё раз.';
     }
@@ -259,7 +268,7 @@
     return new Promise((resolve, reject) => {
       const timeout = setTimeout(() => reject(new Error('error')), 25000);
       root.CatalogGeoModel.requestLocation({
-        navigator, telegram: tg(), maximumAgeMs: 0, enableHighAccuracy: true, timeoutMs: 18000,
+        navigator, telegram: tg(), maximumAgeMs: 0, enableHighAccuracy: true, timeoutMs: 18000, requireAccuracy: true,
       }, fix => {
         clearTimeout(timeout);
         resolve(fix);
@@ -279,7 +288,7 @@
     try {
       fix = await locate();
       if (page !== current()) return;
-      const body = M.checkin(r, mode, session, fix);
+      const body = M.checkin(r, mode, session, fix, offset);
       notice.textContent = 'Проверяю визит…';
       ++loadId;
       const result = await api('ice-route/checkin', body);
@@ -317,7 +326,7 @@
       case 'back': return back();
       case 'close': return close();
       case 'reload': return reload();
-      case 'retry-game': return loadHockey();
+      case 'retry-game': clubsTried = false; return loadHockey();
       case 'route':
       case 'awards': {
         const index = stack.findIndex(p => p.screen === key);
@@ -325,7 +334,7 @@
         stack.length = index + 1;
         return paint(current().scroll);
       }
-      case 'game':
+      case 'game': clubsTried = false; // повторный заход на вкладку пробует догрузить клубы после сетевой ошибки
       case 'album': page.tab = key; return paint();
       case 'play':
         close();

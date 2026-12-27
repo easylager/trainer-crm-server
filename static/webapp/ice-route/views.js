@@ -68,7 +68,7 @@
       ? (summary.visits ? `Катки ${summary.rinks_unlocked}/${summary.rinks_total} · ${M.visits(summary.visits)}`
         : 'Отметь первый визит на катке')
       : 'Выбери каток на карте';
-    const earned = summary && profile ? summary.badges_unlocked + M.hockeyCount(profile) : null;
+    const earned = summary || profile ? ((summary && summary.badges_unlocked) || 0) + (profile ? M.hockeyCount(profile) : 0) : null;
     const total = earned == null ? '' : earned ? M.awards(earned) : 'Пока пусто';
     const hint = earned === 0
       ? '<span class="ir-awards-card__hint">Первый значок откроется за визит на каток, короны дают в «Кто кого».</span>'

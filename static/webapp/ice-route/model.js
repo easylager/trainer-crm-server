@@ -52,13 +52,15 @@
     auth: 'Открой Glide заново в Telegram, чтобы продолжить.',
   };
 
-  function checkin(rink, mode, sessionId, fix) {
+  function checkin(rink, mode, sessionId, fix, clockOffset = 0) {
     if (fix.status !== 'granted') throw new Error(fix.status);
     if (!Number.isFinite(fix.accuracy) || fix.accuracy <= 0 || fix.accuracy > 60) throw new Error('poor_accuracy');
     if (!Number.isFinite(fix.timestamp)) throw new Error('stale_location');
     const body = {
       mode, arena_id: rink.arena_id, latitude: fix.lat, longitude: fix.lon,
-      accuracy: fix.accuracy, measured_at: new Date(fix.timestamp).toISOString(),
+      // Время замера переводим на часы сервера: спешащие часы телефона не должны давать stale_location.
+      accuracy: fix.accuracy,
+      measured_at: new Date(fix.timestamp + (Number.isFinite(clockOffset) ? clockOffset : 0)).toISOString(),
     };
     if (mode === 'mass') body.session_id = sessionId;
     return body;

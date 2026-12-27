@@ -385,10 +385,17 @@
     );
   }
 
-  function requestFromTelegram(lm, finish) {
+  function requestFromTelegram(lm, finish, deps) {
     try {
       lm.getLocation(function (loc) {
         if (loc && loc.latitude != null && loc.longitude != null) {
+          // Часть клиентов Telegram (Android, Desktop) отдаёт точку без horizontal_accuracy.
+          // Для чекина точность обязательна, поэтому такой замер перепроверяем веб-геолокацией.
+          var accuracy = Number(loc.horizontal_accuracy);
+          if (deps && deps.requireAccuracy && !(accuracy > 0) && webGeolocation(deps.navigator)) {
+            requestFromWeb(deps, finish);
+            return;
+          }
           finish({
             status: GEO_STATUS.GRANTED,
             source: 'telegram',
@@ -434,6 +441,7 @@
    * @param {object} [deps.navigator] — window.navigator
    * @param {number} [deps.timeoutMs]
    * @param {function} [deps.setTimeout]
+   * @param {boolean} [deps.requireAccuracy] — если Telegram отдал точку без точности, взять замер из navigator.geolocation
    * @param {function} done — done({ status, source, lat, lon, accuracy, timestamp, canOpenSettings })
    */
   function requestLocation(deps, done) {
@@ -451,7 +459,7 @@
       return;
     }
     if (lm.isInited) {
-      requestFromTelegram(lm, finish);
+      requestFromTelegram(lm, finish, deps);
       return;
     }
 
@@ -466,7 +474,7 @@
           requestFromWeb(deps, finish);
           return;
         }
-        requestFromTelegram(lm, finish);
+        requestFromTelegram(lm, finish, deps);
       });
     } catch (e) {
       requestFromWeb(deps, finish);

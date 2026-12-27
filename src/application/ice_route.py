@@ -284,7 +284,8 @@ async def checkin(
         {"key": f"ice-route:{account_key}:{arena_id}"},
     )
     now = _now()
-    if not -timedelta(seconds=5) <= now - measured_at <= timedelta(seconds=60):
+    # Часы телефона могут спешить на десятки секунд: пускаем замер до минуты вперёд.
+    if not -timedelta(seconds=60) <= now - measured_at <= timedelta(seconds=60):
         raise CheckinError("stale_location")
     venues = await route_venues(session)
     rink = next((r for r in RINKS if r.id in venues and venues[r.id].arena_id == arena_id), None)
@@ -324,12 +325,15 @@ async def checkin(
     )
     award = None
     if count in THRESHOLDS:
-        await session.execute(
+        inserted = await session.scalar(
             text("""
                 INSERT INTO ice_route_badges (account_key, arena_id, threshold, awarded_at)
                 VALUES (:account, :arena, :threshold, :now)
+                ON CONFLICT (account_key, arena_id, threshold) DO NOTHING
+                RETURNING threshold
             """),
             {**key, "now": now, "threshold": count},
         )
-        award = _badge(rink, count, now)
+        if inserted is not None:
+            award = _badge(rink, count, now)
     return {"status": "counted", "visits": count, "new_badge": award, "session_id": session_id}

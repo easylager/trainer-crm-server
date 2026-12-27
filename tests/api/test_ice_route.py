@@ -171,7 +171,7 @@ async def test_live_schedule_and_user_isolation(client, db_session):
         {"latitude": "NaN"},
         {"measured_at": "2026-12-27T20:00:00"},
         {"measured_at": (NOW - timedelta(seconds=61)).isoformat()},
-        {"measured_at": (NOW + timedelta(seconds=6)).isoformat()},
+        {"measured_at": (NOW + timedelta(seconds=61)).isoformat()},
         {"account_key": 1},
         {"visits": 20},
         {"badges": [1]},
@@ -299,3 +299,33 @@ async def test_address_fallback_cannot_reuse_another_rinks_profile(client, db_se
     rows = await _rinks(client)
     assert rows[1]["arena_id"] == aid
     assert rows[2]["arena_id"] is None
+
+
+async def test_clock_ahead_within_a_minute_is_accepted(client, db_session):
+    aid = await _arena(db_session, 1)
+    await _insert_session(db_session, aid, starts_at=NOW)
+    ahead = (NOW + timedelta(seconds=30)).isoformat()
+    response = await client.post(POST, json=_fix(aid, measured_at=ahead))
+    assert response.status_code == 200, response.text
+    assert response.json()["visits"] == 1
+    too_far = (NOW + timedelta(seconds=61)).isoformat()
+    rejected = await client.post(POST, json=_fix(aid, "training", measured_at=too_far))
+    assert rejected.status_code == 422
+
+
+async def test_existing_badge_row_is_not_awarded_twice(client, db_session):
+    aid = await _arena(db_session, 1)
+    await _insert_session(db_session, aid, starts_at=NOW)
+    first = await client.post(POST, json=_fix(aid))
+    assert first.status_code == 200, first.text
+    assert first.json()["new_badge"]["threshold"] == 1
+    # Визит убрали вручную, а выданный значок остался: повторный порог не должен падать.
+    await db_session.execute(text("DELETE FROM ice_route_visits WHERE arena_id = :aid"), {"aid": aid})
+    again = await client.post(POST, json=_fix(aid))
+    assert again.status_code == 200, again.text
+    assert again.json()["visits"] == 1
+    assert again.json()["new_badge"] is None
+    badges = await db_session.scalar(
+        text("SELECT count(*) FROM ice_route_badges WHERE arena_id = :aid"), {"aid": aid}
+    )
+    assert badges == 1

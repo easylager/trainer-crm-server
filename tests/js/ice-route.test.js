@@ -120,3 +120,107 @@ test('каждый из 245 значков несёт эмблему своег�
   }
   assert.match(fs.readFileSync(path.join(route, 'badges/00/01.svg'), 'utf8'), /M-25 5Q-16 -23/);
 });
+
+const vm = require('node:vm');
+
+function telegramWithoutAccuracy(accuracy, web) {
+  const calls = { web: 0, options: null };
+  const telegram = { LocationManager: { isInited: true, getLocation(cb) {
+    cb({ latitude: 53, longitude: 27, ...(accuracy === undefined ? {} : { horizontal_accuracy: accuracy }) });
+  } } };
+  const navigator = web && { geolocation: { getCurrentPosition(ok, fail, opts) {
+    calls.web++;
+    calls.options = opts;
+    if (web === 'denied') return fail({ code: 1, PERMISSION_DENIED: 1 });
+    ok({ coords: { latitude: 53.1, longitude: 27.1, accuracy: 15 }, timestamp: 5000 });
+  } } };
+  return { calls, deps: { telegram, navigator, maximumAgeMs: 0, enableHighAccuracy: true } };
+}
+
+test('Telegram без точности: чекин перепроверяет замер через navigator.geolocation', () => {
+  for (const accuracy of [undefined, null, 0, -1]) {
+    const { calls, deps } = telegramWithoutAccuracy(accuracy, 'ok');
+    let fix;
+    geo.requestLocation({ ...deps, requireAccuracy: true }, result => { fix = result; });
+    assert.equal(calls.web, 1, String(accuracy));
+    assert.equal(calls.options.enableHighAccuracy, true);
+    assert.equal(calls.options.maximumAge, 0);
+    assert.equal(fix.source, 'web');
+    assert.equal(M.checkin(rink(), 'mass', 7, fix).accuracy, 15);
+  }
+});
+
+test('без requireAccuracy и при нормальной точности Telegram поведение прежнее', () => {
+  let plain = telegramWithoutAccuracy(undefined, 'ok');
+  let fix;
+  geo.requestLocation(plain.deps, result => { fix = result; });
+  assert.equal(plain.calls.web, 0);
+  assert.equal(fix.source, 'telegram');
+  assert.equal(fix.accuracy, undefined);
+
+  const good = telegramWithoutAccuracy(18, 'ok');
+  geo.requestLocation({ ...good.deps, requireAccuracy: true }, result => { fix = result; });
+  assert.equal(good.calls.web, 0);
+  assert.equal(fix.source, 'telegram');
+  assert.equal(fix.accuracy, 18);
+
+  const noWeb = telegramWithoutAccuracy(null, null);
+  geo.requestLocation({ ...noWeb.deps, requireAccuracy: true }, result => { fix = result; });
+  assert.equal(fix.source, 'telegram');
+  assert.throws(() => M.checkin(rink(), 'mass', 7, fix), /poor_accuracy/);
+
+  const denied = telegramWithoutAccuracy(0, 'denied');
+  geo.requestLocation({ ...denied.deps, requireAccuracy: true }, result => { fix = result; });
+  assert.equal(fix.status, 'denied');
+});
+
+test('время замера переводится на часы сервера, если часы телефона спешат', () => {
+  const fix = { status: 'granted', lat: 53, lon: 27, accuracy: 10, timestamp: Date.parse('2026-12-27T20:00:30Z') };
+  const offset = Date.parse('2026-12-27T20:00:00Z') - Date.parse('2026-12-27T20:00:30Z');
+  assert.equal(M.checkin(rink(), 'mass', 1, fix, offset).measured_at, '2026-12-27T20:00:00.000Z');
+  assert.equal(M.checkin(rink(), 'mass', 1, fix).measured_at, '2026-12-27T20:00:30.000Z');
+  assert.equal(M.checkin(rink(), 'mass', 1, fix, undefined).measured_at, '2026-12-27T20:00:30.000Z');
+  const main = fs.readFileSync(path.join(route, 'main.js'), 'utf8');
+  assert.match(main, /M\.checkin\(r, mode, session, fix, offset\)/);
+  assert.match(main, /requireAccuracy: true/);
+});
+
+function loadViews() {
+  const context = { window: {}, IceRouteModel: M, IceRouteShare: { asset: file => '/static/webapp/ice-route/' + file } };
+  context.window = context;
+  vm.runInNewContext(fs.readFileSync(path.join(route, 'views.js'), 'utf8'), context);
+  return context.IceRouteViews;
+}
+
+test('счётчик «Ачивки» на вкладке «Я» не пропадает, если загрузилась только одна из сводок', () => {
+  const V = loadViews();
+  const summary = { visits: 3, rinks_unlocked: 2, rinks_total: 49, badges_unlocked: 2, preview: [] };
+  const profile = { crowns: [{ kind: 'league_month' }], titles: [{}] };
+  assert.match(V.entries(summary, undefined, undefined), /ir-awards-card__n">2 награды/);
+  assert.match(V.entries(undefined, profile, []), /ir-awards-card__n">2 награды/);
+  assert.match(V.entries(summary, profile, []), /ir-awards-card__n">4 награды/);
+  assert.match(V.entries({ ...summary, badges_unlocked: 0 }, undefined, undefined), /Пока пусто/);
+  assert.doesNotMatch(V.entries(undefined, undefined, undefined), /награды|Пока пусто/);
+});
+
+test('строка медальонов «Ачивки» помещается на узком экране', () => {
+  const css = fs.readFileSync(path.join(route, 'style.css'), 'utf8');
+  assert.match(css, /\.ir-awards-card__row \{[^}]*overflow: hidden/);
+  assert.match(css, /\.ir-awards-card\s*\{[^}]*min-width: 0/);
+  assert.match(css, /\.ir-awards-card \.ir-medal \{ flex: 0 1 48px; min-width: 0; \}/);
+  assert.match(css, /\.ir-awards-card \.ir-more \{ flex: none; \}/);
+});
+
+test('экспорт PNG: canShare в try/catch, в Telegram без ссылки blob на скачивание', () => {
+  const main = fs.readFileSync(path.join(route, 'main.js'), 'utf8');
+  assert.match(main, /try \{\s*canShare = !!navigator\.canShare/);
+  assert.match(main, /inTelegram \? '' : `<a class="ir-btn" href="\$\{fileUrl\}" download="Glide\.png"/);
+  assert.doesNotMatch(main, /\$\{navigator\.canShare/);
+});
+
+test('стенд «Кто кого» догружает клубы, если их ещё нет', () => {
+  const main = fs.readFileSync(path.join(route, 'main.js'), 'utf8');
+  const load = main.slice(main.indexOf('async function loadHockey()'), main.indexOf('function content('));
+  assert.match(load, /if \(!clubs\) \{[\s\S]*api\('hockey\/clubs'\)/);
+  assert.match(main, /\|\| \(!clubs && !clubsTried\)\) loadHockey\(\)/);
+});
