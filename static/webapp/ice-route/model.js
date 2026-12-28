@@ -119,6 +119,28 @@
     return ['Пойдём кататься?', rink.city + ', ' + rink.name, rink.address, meet].filter(Boolean).join('\n');
   }
 
+  // Выбранный сеанс: тот, что нажали, иначе единственный сеанс на это время.
+  function inviteSlot(rink, date, picked) {
+    if (!date) return null;
+    const same = (rink.sessions || []).filter(s => localInput(s.starts_at) === date);
+    const slot = same.find(s => s.session_id === picked) || (same.length === 1 ? same[0] : null);
+    return slot ? slot.session_id : null;
+  }
+
+  // Страница катка /p/... по ?s= сразу показывает этот сеанс и кнопку «Я иду».
+  function inviteUrl(rink, sessionId) {
+    if (!sessionId) return rink.url;
+    let url;
+    try {
+      url = new URL(rink.url);
+    } catch {
+      return rink.url;
+    }
+    if (!url.pathname.startsWith('/p/')) return rink.url;
+    url.searchParams.set('s', String(sessionId));
+    return url.href;
+  }
+
   // С одной арены на другую ClientShell.navigate не уводит: для оболочки это повторное нажатие на ту же страницу.
   function arenaHop(path, pathname, shell) {
     if (!path.startsWith('arena?') || !/\/arena(\.html)?\/?$/.test(pathname || '')) return null;
@@ -127,7 +149,7 @@
   }
 
   const model = { visits, needed, awards, arenaHop, hockeyCount, earned, next, collection, stats, training, active,
-    errors, checkin, applyResult, time, day, span, when, until, localInput, invitation, isStale, MAX_ACCURACY };
+    errors, checkin, applyResult, time, day, span, when, until, localInput, invitation, inviteSlot, inviteUrl, isStale, MAX_ACCURACY };
   if (typeof module === 'object' && module.exports) module.exports = model;
   else root.IceRouteModel = model;
 })(globalThis);

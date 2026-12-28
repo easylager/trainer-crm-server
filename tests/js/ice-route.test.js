@@ -380,3 +380,158 @@ test('каток без координат не предлагает чекин,
   const done = V.rink({ ...r, sessions: [{ ...r.sessions[0], counted: true }] }, { mode: 'mass' }, now);
   assert.doesNotMatch(done, /data-ir="check/);
 });
+
+test('приглашение на выбранный сеанс ведёт на /p/...?s= и не трогает /c/', () => {
+  const r = { ...rink(), url: 'https://glideclub.by/p/minsk/zamok', sessions: [
+    { session_id: 11, starts_at: '2026-12-28T18:10:00Z' },
+    { session_id: 12, starts_at: '2026-12-28T20:00:00Z' },
+    { session_id: 13, starts_at: '2026-12-28T20:00:00Z' },
+  ] };
+  assert.equal(M.inviteSlot(r, '2026-12-28T21:10', 11), 11);
+  assert.equal(M.inviteSlot(r, '2026-12-28T21:10', null), 11);
+  assert.equal(M.inviteSlot(r, '2026-12-28T23:00', 13), 13);
+  assert.equal(M.inviteSlot(r, '2026-12-28T23:00', null), null);
+  assert.equal(M.inviteSlot(r, '2026-12-28T22:00', 11), null);
+  assert.equal(M.inviteSlot(r, '', 11), null);
+  assert.equal(M.inviteUrl(r, 11), 'https://glideclub.by/p/minsk/zamok?s=11');
+  assert.equal(M.inviteUrl(r, null), r.url);
+  assert.equal(M.inviteUrl({ url: 'https://glideclub.by/p/minsk/zamok?src=tg#x' }, 5), 'https://glideclub.by/p/minsk/zamok?src=tg&s=5#x');
+  assert.equal(M.inviteUrl({ url: 'https://glideclub.by/p/minsk/zamok?s=1' }, 5), 'https://glideclub.by/p/minsk/zamok?s=5');
+  assert.equal(M.inviteUrl({ url: 'https://glideclub.by/c/luninec' }, 5), 'https://glideclub.by/c/luninec');
+  assert.equal(M.inviteUrl({ url: 'не ссылка' }, 5), 'не ссылка');
+});
+
+test('отправка приглашения передаёт ссылку на выбранный сеанс', async () => {
+  const { context } = loadEntry();
+  context.IceRouteModel = M;
+  context.URLSearchParams = URLSearchParams;
+  let shared;
+  context.Telegram = { WebApp: { initData: 'x', openTelegramLink: link => { shared = new URL(link).searchParams.get('url'); } } };
+  vm.runInNewContext(fs.readFileSync(path.join(route, 'share.js'), 'utf8'), context);
+  const r = { ...rink(), url: 'https://glideclub.by/p/minsk/zamok', sessions: [{ session_id: 7, starts_at: '2026-12-28T18:10:00Z' }] };
+  context.IceRouteShare.invite(r, '2026-12-28T21:10', 7);
+  assert.equal(shared, 'https://glideclub.by/p/minsk/zamok?s=7');
+  context.IceRouteShare.invite(r, '');
+  assert.equal(shared, r.url);
+  context.Telegram = undefined;
+  context.navigator = { share: async data => { shared = data.url; } };
+  await context.IceRouteShare.invite(r, '2026-12-28T21:10', 7);
+  assert.equal(shared, 'https://glideclub.by/p/minsk/zamok?s=7');
+});
+
+function linkedEntry(href) {
+  const { context, added } = loadEntry();
+  const url = new URL(href);
+  context.location = { href: url.href, search: url.search };
+  context.URL = URL;
+  context.URLSearchParams = URLSearchParams;
+  context.Telegram = { WebApp: { initData: 'x' } };
+  context.fetch = () => new Promise(() => {});
+  const replaced = [];
+  context.history = { state: null, replaceState: (_, __, next) => {
+    replaced.push(next);
+    const u = new URL(next);
+    context.location.href = u.href;
+    context.location.search = u.search;
+  } };
+  const opened = [];
+  for (const name of ['CatalogGeoModel', 'KtoKogoModel', 'IceRouteModel', 'IceRouteShare', 'IceRouteViews']) context[name] = {};
+  context.IceRouteScreen = { open: (...args) => opened.push(args) };
+  return { context, added, replaced, opened };
+}
+
+test('ссылка ?ice_route= на вкладке «Я» один раз открывает чекин этого катка', async () => {
+  const { context, added, replaced, opened } = linkedEntry('https://glide.example/webapp/client-me?ice_route=0&init_data=a#tgWebAppData=b');
+  context.IceRoute.refreshMe(() => {});
+  assert.deepEqual(replaced, ['https://glide.example/webapp/client-me?init_data=a#tgWebAppData=b']);
+  added[0].onload();
+  await new Promise(r => setImmediate(r));
+  assert.deepEqual(opened, [['checkin', 0, undefined]]);
+  context.IceRoute.refreshMe(() => {});
+  await new Promise(r => setImmediate(r));
+  assert.equal(opened.length, 1);
+});
+
+test('без ссылки или с кривой ссылкой маршрут сам не открывается', () => {
+  for (const query of ['', '?ice_route=', '?ice_route=abc', '?x_ice_route=3']) {
+    const { context, added, replaced } = linkedEntry('https://glide.example/webapp/client-me' + query);
+    context.IceRoute.refreshMe(() => {});
+    assert.equal(added.length, 0, query);
+    assert.equal(replaced.length, 0, query);
+  }
+});
+
+async function screen(rinks, now) {
+  const { context } = loadEntry();
+  context.IceRouteModel = M;
+  vm.runInNewContext(fs.readFileSync(path.join(route, 'share.js'), 'utf8'), context);
+  vm.runInNewContext(fs.readFileSync(path.join(route, 'views.js'), 'utf8'), context);
+  const nodes = {};
+  const node = sel => nodes[sel] || (nodes[sel] = { value: '', textContent: '', focus() {}, classList: { add() {}, remove() {} } });
+  const chips = rinks[0].sessions.map(s => ({ dataset: { ir: 'slot:' + s.session_id }, setAttribute(k, v) { this[k] = v; } }));
+  const handlers = {};
+  const dialog = {
+    innerHTML: '', scrollTop: 0, setAttribute() {}, showModal() {}, close() {}, remove() {},
+    classList: { add() {} },
+    addEventListener: (type, fn) => { handlers[type] = fn; },
+    querySelector: node,
+    querySelectorAll: sel => sel === '.ir-chip' ? chips : [],
+  };
+  Object.assign(context.document, {
+    createElement: () => dialog, body: { appendChild() {} }, addEventListener() {},
+    documentElement: { classList: { add() {}, remove() {} } },
+  });
+  context.Telegram = { WebApp: { initData: 'x' } };
+  context.fetch = async () => ({ ok: true, status: 200, json: async () => ({ server_time: now, rinks }) });
+  context.setTimeout = () => 0;
+  context.clearTimeout = () => {};
+  const sent = [];
+  context.IceRouteShare = { ...context.IceRouteShare, invite: (...args) => sent.push(args) };
+  vm.runInNewContext(fs.readFileSync(path.join(route, 'main.js'), 'utf8'), context);
+  const click = key => handlers.click({ target: { closest: () => ({ dataset: { ir: key } }) } });
+  const open = async (...args) => {
+    context.IceRouteScreen.open(...args);
+    await new Promise(r => setImmediate(r));
+  };
+  return { dialog, node, chips, handlers, click, open, sent };
+}
+
+test('экран checkin открывает массовое катание катка поверх маршрута', async () => {
+  const r = { ...rink(), center: [53, 27], url: 'https://glideclub.by/p/minsk/zamok',
+    pending_training: { confirm_from: '2026-12-28T19:00:00Z', expires_at: '2026-12-28T21:00:00Z' },
+    sessions: [{ session_id: 9, starts_at: '2026-12-28T18:00:00Z', ends_at: '2026-12-28T19:00:00Z' }] };
+  const s = await screen([r], '2026-12-28T18:05:00Z');
+  await s.open('checkin', 0);
+  assert.match(s.dialog.innerHTML, /data-ir="check:9"/);
+  assert.doesNotMatch(s.dialog.innerHTML, /Каток пока недоступен/);
+  await s.click('back');
+  assert.match(s.dialog.innerHTML, /Ледовый маршрут/);
+});
+
+test('«Назад» с чекина по ссылке открывает маршрут города этого катка', async () => {
+  const sessions = [{ session_id: 9, starts_at: '2026-12-28T18:00:00Z', ends_at: '2026-12-28T19:00:00Z' }];
+  const minsk = { ...rink(), center: [53, 27], sessions };
+  const gomel = { ...rink(), rink_id: 20, arena_id: 77, city: 'Гомель', name: 'Гомельский', center: [52, 31], sessions };
+  const s = await screen([minsk, gomel], '2026-12-28T18:05:00Z');
+  await s.open('checkin', 20);
+  await s.click('back');
+  assert.match(s.dialog.innerHTML, /<option selected>Гомель<\/option>/);
+  assert.doesNotMatch(s.dialog.innerHTML, /<option selected>Минск<\/option>/);
+});
+
+test('выбор сеанса в приглашении подставляет ?s= в текст и в отправку', async () => {
+  const r = { ...rink(), center: [53, 27], url: 'https://glideclub.by/p/minsk/zamok', sessions: [
+    { session_id: 21, starts_at: '2026-12-28T19:00:00Z', ends_at: '2026-12-28T20:00:00Z' },
+    { session_id: 22, starts_at: '2026-12-28T19:00:00Z', ends_at: '2026-12-28T20:00:00Z' },
+  ] };
+  const s = await screen([r], '2026-12-28T18:05:00Z');
+  await s.open('checkin', 0);
+  await s.click('invite');
+  await s.click('slot:22');
+  assert.match(s.node('#ir-message').value, /\nhttps:\/\/glideclub\.by\/p\/minsk\/zamok\?s=22$/);
+  assert.deepEqual(s.chips.map(c => c['aria-pressed']), ['false', 'true']);
+  await s.click('send');
+  assert.deepEqual(s.sent[0].slice(1), ['2026-12-28T22:00', 22]);
+  s.handlers.input({ target: { id: 'ir-date', value: '2026-12-28T23:30' } });
+  assert.match(s.node('#ir-message').value, /\nhttps:\/\/glideclub\.by\/p\/minsk\/zamok$/);
+});

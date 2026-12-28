@@ -18,6 +18,7 @@ from src.application.arena_rating import (
     public_ice_note_text,
     rating_column_ready,
 )
+from src.application.ice_going_checkin import has_route_visit
 from src.shared.notification_hours import NOTIFICATION_TZ, is_within_notification_hours
 from src.shared.public_display import format_clock, format_public_name, short_day_word
 
@@ -97,6 +98,14 @@ def load_text(*, place: str, when: str) -> str:
     return (
         f"Сеанс на катке «{_place(place)}» {html.escape(when)}. "
         "Сколько было народу?\n"
+        "По твоему ответу кто-то выберет, во сколько ехать."
+    )
+
+
+def checked_in_load_text(*, place: str, when: str) -> str:
+    return (
+        f"Твой визит на каток «{_place(place)}» ({html.escape(when)}) уже засчитан в Ледовом маршруте.\n"
+        "Сколько было народу на льду?\n"
         "По твоему ответу кто-то выберет, во сколько ехать."
     )
 
@@ -323,36 +332,43 @@ async def due_rows(session: AsyncSession, *, now: datetime, limit: int = BATCH) 
     return [dict(row) for row in rows]
 
 
-async def claim_ask(session: AsyncSession, *, client_id: int, ice_session_id: int) -> int | None:
+async def claim_ask(
+    session: AsyncSession,
+    *,
+    client_id: int,
+    ice_session_id: int,
+    checked_in_at: datetime | None = None,
+) -> int | None:
+    """checked_in_at: визит уже подтверждён в маршруте, начинаем сразу с вопроса о загрузке."""
+    params: dict[str, Any] = {"cid": int(client_id), "sid": int(ice_session_id)}
+    cols, vals = "status", "'sent'"
+    if checked_in_at is not None:
+        cols, vals = "status, went, answered_at", "'load', true, :answered"
+        params["answered"] = checked_in_at
     if await going_ask_arena_column_ready(session):
-        insert_sql = """
+        insert_sql = f"""
             INSERT INTO ice_going_asks (
-                client_id, ice_session_id, arena_id, session_weekday, session_starts_hhmm, status
+                client_id, ice_session_id, arena_id, session_weekday, session_starts_hhmm, {cols}
             )
             SELECT :cid,
                    s.id,
                    s.arena_id,
                    EXTRACT(ISODOW FROM s.local_date)::int - 1,
                    to_char(s.starts_at_local, 'HH24:MI'),
-                   'sent'
+                   {vals}
             FROM ice_sessions s
             WHERE s.id = :sid
             ON CONFLICT (client_id, ice_session_id) DO NOTHING
             RETURNING id
         """
     else:
-        insert_sql = """
-            INSERT INTO ice_going_asks (client_id, ice_session_id, status)
-            VALUES (:cid, :sid, 'sent')
+        insert_sql = f"""
+            INSERT INTO ice_going_asks (client_id, ice_session_id, {cols})
+            VALUES (:cid, :sid, {vals})
             ON CONFLICT (client_id, ice_session_id) DO NOTHING
             RETURNING id
         """
-    row = (
-        await session.execute(
-            text(insert_sql),
-            {"cid": int(client_id), "sid": int(ice_session_id)},
-        )
-    ).first()
+    row = (await session.execute(text(insert_sql), params)).first()
     await session.flush()
     return int(row[0]) if row else None
 
@@ -620,17 +636,24 @@ async def send_due(session: AsyncSession, bot: Any, *, now: datetime | None = No
     today = moment.astimezone(ZoneInfo(MINSK_TZ)).date()
     sent = 0
     for row in await due_rows(session, now=moment):
+        client_id, session_id = int(row["client_id"]), int(row["ice_session_id"])
+        checked_in = await has_route_visit(session, client_id=client_id, ice_session_id=session_id)
         ask_id = await claim_ask(
-            session, client_id=int(row["client_id"]), ice_session_id=int(row["ice_session_id"])
+            session, client_id=client_id, ice_session_id=session_id, checked_in_at=moment if checked_in else None
         )
         if ask_id is None:
             continue
         when = when_line(row["local_date"], row["starts_at_local"], row["ends_at_local"], today=today)
+        place = str(row["arena_name"] or "")
+        if checked_in:
+            body, markup = checked_in_load_text(place=place, when=when), load_keyboard(ask_id)
+        else:
+            body, markup = went_text(place=place, when=when), went_keyboard(ask_id)
         try:
             msg = await bot.send_message(
                 chat_id=int(row["telegram_id"]),
-                text=went_text(place=str(row["arena_name"] or ""), when=when),
-                reply_markup=went_keyboard(ask_id),
+                text=body,
+                reply_markup=markup,
                 disable_web_page_preview=True,
             )
         except Exception as exc:

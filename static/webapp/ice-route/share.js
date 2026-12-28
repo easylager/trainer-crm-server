@@ -6,13 +6,14 @@
   const stamp = version ? '?v=' + version[1] : '';
   const asset = file => '/static/webapp/ice-route/' + file + stamp;
 
-  function invite(rink, date) {
+  function invite(rink, date, picked) {
     const text = M.invitation(rink, date);
+    const url = M.inviteUrl(rink, M.inviteSlot(rink, date, picked));
     const tg = root.Telegram?.WebApp;
     if (tg?.initData && tg.openTelegramLink) {
-      tg.openTelegramLink('https://t.me/share/url?' + new URLSearchParams({ url: rink.url, text }));
+      tg.openTelegramLink('https://t.me/share/url?' + new URLSearchParams({ url, text }));
     } else if (navigator.share) {
-      return navigator.share({ text, url: rink.url });
+      return navigator.share({ text, url });
     } else {
       return copy();
     }
