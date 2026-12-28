@@ -228,18 +228,14 @@
   }
 
 
-  const MAP_MIN_ZOOM = 5.5;
-  const MAP_MAX_ZOOM = 16;
-
-  // Короткие подписи для пилюль на карте.
   const SHORT_NAMES = {
     0: 'Немига',
     1: 'ТЦ Замок',
     2: 'Юность',
-    3: 'DiaMond',
+    3: 'Diamond',
     4: 'Чижовка',
     5: 'Стадион',
-    6: 'Lays',
+    6: 'Lay’s',
     7: 'Лайм',
     8: 'Ледовый дворец',
     9: 'СДЮШОР',
@@ -291,264 +287,151 @@
     return name.length > 18 ? name.slice(0, 17).trim() + '…' : name;
   }
 
-  function hasMapCenter(r) {
-    return Array.isArray(r?.center) && r.center.length === 2 && r.center.every(Number.isFinite);
+  // Для scripts/build_ice_route_maps.py и точек в приложении. Файл, широта и долгота центра, ширина в км.
+  const FRAMES = {
+    "": ["by", 53.68, 27.98, 697],
+    "Минск": ["minsk", 53.895, 27.529, 16.5],
+    "Минск-Арена": ["minsk-arena", 53.9354, 27.481, 0.86],
+    "Центр Минска": ["minsk-center", 53.903, 27.561, 3.7],
+    "Гомель": ["gomel", 52.434, 30.98, 11.6],
+    "Витебск": ["vitebsk", 55.177, 30.21, 6.2],
+    "Могилёв": ["mogilev", 53.896, 30.34, 6.4],
+    "Брест": ["brest", 52.089, 23.71, 7.8],
+    "Гродно": ["grodno", 53.674, 23.827, 9.7],
+    "Мозырь": ["mozyr", 52.033, 29.252, 4.1],
+    "Барановичи": ["baranovichi", 53.14, 26.013, 6.5],
+    "Силичи": ["silichi", 54.157, 27.832, 2.1],
+    "Жодино": ["zhodino", 54.094, 28.322, 4.8],
+    "Берёза": ["bereza", 52.531, 24.981, 4.4],
+    "Ивацевичи": ["ivacevichi", 52.716, 25.338, 4.5],
+    "Кобрин": ["kobrin", 52.211, 24.36, 4.8],
+    "Лунинец": ["luninec", 52.253, 26.797, 4.5],
+    "Пинск": ["pinsk", 52.119, 26.114, 6.3],
+    "Пружаны": ["pruzhany", 52.56, 24.467, 4.5],
+    "Новополоцк": ["novopolock", 55.53, 28.654, 5.5],
+    "Орша": ["orsha", 54.516, 30.439, 5.6],
+    "Жлобин": ["zhlobin", 52.902, 30.043, 5.6],
+    "Светлогорск": ["svetlogorsk", 52.632, 29.734, 5.3],
+    "Лида": ["lida", 53.893, 25.312, 5.2],
+    "Островец": ["ostrovec", 54.611, 25.961, 3.8],
+    "Молодечно": ["molodechno", 54.306, 26.856, 5.5],
+    "Раубичи": ["raubichi", 54.065, 27.735, 2.4],
+    "Солигорск": ["soligorsk", 52.786, 27.536, 4.5],
+    "Бобруйск": ["bobruysk", 53.143, 29.236, 6.8],
+    "Горки": ["gorki", 54.28, 30.998, 4.6],
+    "Шклов": ["shklov", 54.207, 30.3, 4.4],
+  };
+
+  const REGIONS = [
+    ['Брестская', 82, 242, ['Брест', 'Барановичи', 'Берёза', 'Ивацевичи', 'Кобрин', 'Лунинец', 'Пинск', 'Пружаны']],
+    ['Витебская', 197, 70, ['Витебск', 'Новополоцк', 'Орша']],
+    ['Гомельская', 240, 247, ['Гомель', 'Жлобин', 'Мозырь', 'Светлогорск']],
+    ['Гродненская', 69, 141, ['Гродно', 'Лида', 'Островец']],
+    ['Минская', 162, 166, ['Минск', 'Жодино', 'Молодечно', 'Раубичи', 'Силичи', 'Солигорск']],
+    ['Могилёвская', 268, 149, ['Могилёв', 'Бобруйск', 'Горки', 'Шклов']],
+  ];
+
+  function regions(rows) {
+    return REGIONS.map(([name, x, y, cities]) => ({
+      name, x, y, rows: rows.filter(r => cities.includes(r.city)),
+    }));
   }
 
-  function latLonToWorld(lat, lon, zoom) {
-    const size = 256 * Math.pow(2, zoom);
-    const clamped = Math.max(-85.0511, Math.min(85.0511, lat));
-    const sin = Math.sin(clamped * Math.PI / 180);
-    return {
-      x: ((lon + 180) / 360) * size,
-      y: (0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)) * size,
-    };
+  const WIDTH = 356, HEIGHT = 320;
+  function point(frame, rink) {
+    if (!Array.isArray(rink.center) || rink.center.length !== 2 || !rink.center.every(Number.isFinite)) return null;
+    const [, lat, lon, km] = frame;
+    const scale = WIDTH * 111.3 / km;
+    const x = WIDTH / 2 + (rink.center[1] - lon) * Math.cos(lat * Math.PI / 180) * scale;
+    const y = HEIGHT / 2 + (lat - rink.center[0]) * scale;
+    // Не прижимаем потерянные координаты к краю. Все катки остаются в списке.
+    return x >= 12 && x <= WIDTH - 12 && y >= 12 && y <= HEIGHT - 12 ? { x, y, rink } : null;
   }
 
-  function worldToLatLon(wx, wy, zoom) {
-    const size = 256 * Math.pow(2, zoom);
-    const lon = (wx / size) * 360 - 180;
-    const n = Math.PI - (2 * Math.PI * wy) / size;
-    const lat = (180 / Math.PI) * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
-    return { lat, lon };
+  function pin(group) {
+    const x = group.reduce((s, p) => s + p.x, 0) / group.length;
+    const y = group.reduce((s, p) => s + p.y, 0) / group.length;
+    const rows = group.map(p => p.rink);
+    const label = rows.length === 1 ? shortName(rows[0]) : ru.countRu(rows.length, 'каток', 'катка', 'катков');
+    const width = 32 + label.length * 7.1 + (/[А-ЯЁ]{4}/.test(label) ? 8 : 0);
+    return { x, y, rows, label, width };
   }
 
-  function fitMapBounds(rinks, width, height, isCountry = false) {
-    const pts = (rinks || []).filter(hasMapCenter).map(r => r.center);
-    if (!pts.length) {
-      return isCountry ? { lat: 53.7, lon: 27.95, zoom: 6.1 } : { lat: 53.9, lon: 27.56, zoom: 11.2 };
-    }
-    if (pts.length === 1) {
-      return { lat: pts[0][0], lon: pts[0][1], zoom: 13.2 };
-    }
-    let minLat = Infinity, maxLat = -Infinity, minLon = Infinity, maxLon = -Infinity;
-    for (const [lat, lon] of pts) {
-      if (lat < minLat) minLat = lat;
-      if (lat > maxLat) maxLat = lat;
-      if (lon < minLon) minLon = lon;
-      if (lon > maxLon) maxLon = lon;
-    }
-    const midLat = (minLat + maxLat) / 2;
-    const midLon = (minLon + maxLon) / 2;
-    if (Math.abs(maxLat - minLat) < 0.0005 && Math.abs(maxLon - minLon) < 0.0005) {
-      return { lat: midLat, lon: midLon, zoom: 12.6 };
-    }
-    const padX = 46;
-    const padTop = 54;
-    const padBottom = 48;
-    const availW = Math.max(80, width - padX * 2);
-    const availH = Math.max(80, height - padTop - padBottom);
-    const nw0 = latLonToWorld(maxLat, minLon, 0);
-    const se0 = latLonToWorld(minLat, maxLon, 0);
-    const spanX = Math.max(1e-6, se0.x - nw0.x);
-    const spanY = Math.max(1e-6, se0.y - nw0.y);
-    const zx = Math.log2(availW / spanX);
-    const zy = Math.log2(availH / spanY);
-    const maxFit = isCountry ? 8.5 : 13.6;
-    const zoom = Math.max(MAP_MIN_ZOOM, Math.min(maxFit, Math.min(zx, zy)));
-    // Центрируем в проекции Меркатора с лёгким смещением под нижнюю подпись.
-    const nw = latLonToWorld(maxLat, minLon, zoom);
-    const se = latLonToWorld(minLat, maxLon, zoom);
-    const center = worldToLatLon((nw.x + se.x) / 2, (nw.y + se.y) / 2 + (padBottom - padTop) / 4, zoom);
-    return { lat: center.lat, lon: center.lon, zoom };
-  }
-
-  function visibleTiles(view) {
-    const { lat, lon, zoom, width, height } = view;
-    const tileZ = Math.max(5, Math.min(17, Math.floor(zoom)));
-    const scale = Math.pow(2, zoom - tileZ);
-    const tilePx = 256 * scale;
-    const center = latLonToWorld(lat, lon, zoom);
-    const originX = center.x - width / 2;
-    const originY = center.y - height / 2;
-    const maxIdx = Math.pow(2, tileZ) - 1;
-    const minTx = Math.max(0, Math.floor(originX / tilePx) - 1);
-    const maxTx = Math.min(maxIdx, Math.floor((originX + width) / tilePx) + 1);
-    const minTy = Math.max(0, Math.floor(originY / tilePx) - 1);
-    const maxTy = Math.min(maxIdx, Math.floor((originY + height) / tilePx) + 1);
-    // ArcGIS World Topo Map: светлая зимняя палитра, без ключа API.
-    const tiles = [];
-    for (let ty = minTy; ty <= maxTy; ty++) {
-      for (let tx = minTx; tx <= maxTx; tx++) {
-        tiles.push({
-          key: tileZ + '/' + tx + '/' + ty,
-          left: tx * tilePx - originX,
-          top: ty * tilePx - originY,
-          size: tilePx + 0.6,
-          url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/' + tileZ + '/' + ty + '/' + tx,
-        });
+  // Плашка и указатель составляют одну кнопку 36 единиц высотой.
+  // Положение перебираем в координатах картинки, без измерений DOM.
+  function positions(pin) {
+    const { x, y, width } = pin;
+    const boxes = [];
+    for (const below of [false, true]) {
+      const top = below ? y - 4 : y - 32;
+      if (top < 3 || top + 36 > HEIGHT - 3) continue;
+      for (const offset of [width / 2, 14, width - 14]) {
+        const left = Math.max(5, Math.min(x - offset, WIDTH - width - 5));
+        boxes.push({ ...pin, top, left, below });
       }
     }
-    return tiles;
+    return boxes;
   }
 
-  function boxOverlap(a, b) {
-    const ox = Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x));
-    const oy = Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
-    return ox * oy;
+  function place(pins) {
+    const placed = [];
+    // Ограничиваем перебор и на плотной карте с совпадающими координатами.
+    let remaining = 80;
+    function fit(i) {
+      if (i === pins.length) return true;
+      if (--remaining < 0) return false;
+      for (const box of positions(pins[i])) {
+        const { left, top, width } = box;
+        if (placed.some(p => left < p.left + p.width + 1 && p.left < left + width + 1 && Math.abs(top - p.top) < 37)) continue;
+        if (pins.some(p => p !== pins[i] && p.x > left - 5 && p.x < left + width + 5 && p.y > top - 5 && p.y < top + 41)) continue;
+        placed.push(box);
+        if (fit(i + 1)) return true;
+        placed.pop();
+      }
+      return false;
+    }
+    return fit(0) ? placed : null;
   }
 
-  function layoutMapPins(rinks, view) {
-    const { lat, lon, zoom, width, height, cluster } = view;
-    const center = latLonToWorld(lat, lon, zoom);
-    const originX = center.x - width / 2;
-    const originY = center.y - height / 2;
-    const valid = (rinks || []).filter(hasMapCenter);
-    const raw = valid.map(r => {
-      const w = latLonToWorld(r.center[0], r.center[1], zoom);
-      return { rink: r, x: w.x - originX, y: w.y - originY };
-    });
+  function cityPins(points) {
+    const groups = points.slice().sort((a, b) => a.y - b.y).map(p => [p]);
+    while (groups.length) {
+      const pins = groups.map(pin);
+      const placed = place(pins);
+      if (placed) return placed;
 
-    // Кластеризуем близкие катки и на карте страны, и в городе (пока масштаб не раскроет их отдельно).
-    const isCountryCluster = Boolean(cluster) && zoom < 9.5;
-    const clusterRadius = isCountryCluster ? 54 : (zoom >= MAP_MAX_ZOOM - 0.3 ? 18 : 38);
-    const groups = [];
-    for (const p of raw) {
-      let best = null;
-      let bestDist = Infinity;
-      for (const g of groups) {
-        const d = Math.hypot(g.x - p.x, g.y - p.y);
-        if (d < clusterRadius && d < bestDist) {
-          best = g;
-          bestDist = d;
+      // Если подписи не помещаются, объединяем ближайшую пару, сохраняя все катки.
+      let min = Infinity, a, b;
+      pins.forEach((p, i) => {
+        for (let j = i + 1; j < pins.length; j++) {
+          const d = Math.hypot(p.x - pins[j].x, p.y - pins[j].y);
+          if (d < min) { min = d; a = i; b = j; }
         }
-      }
-      if (!best) {
-        groups.push({ x: p.x, y: p.y, items: [p] });
-      } else {
-        best.items.push(p);
-        best.x = best.items.reduce((s, i) => s + i.x, 0) / best.items.length;
-        best.y = best.items.reduce((s, i) => s + i.y, 0) / best.items.length;
-      }
+      });
+      groups[a].push(...groups.splice(b, 1)[0]);
     }
-    // Сливаем пары кластеров, чьи центры после добавления точек оказались ближе clusterRadius.
-    for (;;) {
-      let bi = -1, bj = -1, bd = clusterRadius;
-      for (let i = 0; i < groups.length; i++) {
-        for (let j = i + 1; j < groups.length; j++) {
-          const d = Math.hypot(groups[i].x - groups[j].x, groups[i].y - groups[j].y);
-          if (d < bd) { bd = d; bi = i; bj = j; }
-        }
-      }
-      if (bi < 0) break;
-      groups[bi].items.push(...groups[bj].items);
-      groups[bi].x = groups[bi].items.reduce((s, i) => s + i.x, 0) / groups[bi].items.length;
-      groups[bi].y = groups[bi].items.reduce((s, i) => s + i.y, 0) / groups[bi].items.length;
-      groups.splice(bj, 1);
+    return [];
+  }
+
+  function routeMap(city, rows) {
+    if (!Object.prototype.hasOwnProperty.call(FRAMES, city)) return null;
+    const frame = FRAMES[city];
+    const points = rows.map(r => point(frame, r)).filter(Boolean);
+    if (city && !points.length) return null;
+    return { file: 'maps/' + frame[0] + '.webp', points, pins: city ? cityPins(points) : regions(rows) };
+  }
+
+  function detailMap(rows) {
+    if (!rows.length || rows.some(r => r.city !== 'Минск')) return null;
+    for (const title of ['Минск-Арена', 'Центр Минска']) {
+      const map = routeMap(title, rows);
+      if (map && map.pins.length === rows.length) return { ...map, title };
     }
-
-    const items = groups.map(g => {
-      if (g.items.length === 1) {
-        const r = g.items[0].rink;
-        return {
-          kind: 'rink',
-          rink: r,
-          action: 'rink:' + r.rink_id,
-          label: isCountryCluster ? r.city : shortName(r),
-          aria: isCountryCluster ? r.name + ' (' + r.city + ')' : r.name,
-          visited: r.visits > 0,
-          x: g.x,
-          y: g.y,
-        };
-      }
-      const sorted = [...g.items].sort((a, b) =>
-        (b.rink.visits > 0 ? 1 : 0) - (a.rink.visits > 0 ? 1 : 0) || a.rink.rink_id - b.rink.rink_id
-      );
-      const ids = sorted.map(i => i.rink.rink_id);
-      let label, aria;
-      if (isCountryCluster) {
-        const cities = [...new Set(sorted.map(i => i.rink.city))];
-        label = cities.length === 1 ? cities[0] : cities[0] + ' +' + (cities.length - 1);
-        aria = cities.join(', ') + ' (' + sorted.length + ')';
-      } else {
-        label = shortName(sorted[0].rink) + ' +' + (sorted.length - 1);
-        aria = sorted.map(i => i.rink.name).join(', ') + ' (' + sorted.length + ')';
-      }
-      return {
-        kind: 'cluster',
-        ids,
-        action: 'group:' + ids.join(','),
-        count: sorted.length,
-        label,
-        aria,
-        visited: sorted.some(i => i.rink.visits > 0),
-        x: g.x,
-        y: g.y,
-      };
-    });
-
-    // Оставляем только видимые маркеры и жёстко привязываем подпись вплотную к своему пину (<= 3px).
-    const visible = items.filter(it => it.x > -40 && it.x < width + 40 && it.y > -40 && it.y < height + 40);
-    const pinBoxes = visible.map(it => ({ x: it.x - 15, y: it.y - 36, w: 30, h: 36 }));
-    const uiBoxes = [
-      { x: width - 46, y: height - 86, w: 46, h: 86 },
-      { x: 0, y: height - 24, w: 96, h: 24 },
-    ];
-
-    const candList = visible.map(it => {
-      const w = Math.max(40, Math.round(it.label.length * 6.3 + 18));
-      const h = 22;
-      // Горизонтальный сдвиг допустим только пока остриё пина остаётся прямо над/под пилюлей.
-      const clampTightX = rawX => {
-        const sc = Math.max(6, Math.min(width - w - 6, rawX));
-        return Math.max(it.x - w + 8, Math.min(it.x - 8, sc));
-      };
-      return [
-        { pos: 'below', x: clampTightX(it.x - w / 2),  y: it.y + 3,          w, h, pen: 0 },
-        { pos: 'below', x: clampTightX(it.x - 16),     y: it.y + 3,          w, h, pen: 2 },
-        { pos: 'below', x: clampTightX(it.x - w + 16), y: it.y + 3,          w, h, pen: 2 },
-        { pos: 'above', x: clampTightX(it.x - w / 2),  y: it.y - 36 - h - 3, w, h, pen: 4 },
-        { pos: 'above', x: clampTightX(it.x - 16),     y: it.y - 36 - h - 3, w, h, pen: 6 },
-        { pos: 'above', x: clampTightX(it.x - w + 16), y: it.y - 36 - h - 3, w, h, pen: 6 },
-        { pos: 'right', x: it.x + 17,                  y: it.y - 28,         w, h, pen: 7 },
-        { pos: 'left',  x: it.x - 17 - w,              y: it.y - 28,         w, h, pen: 7 },
-      ];
-    });
-
-    const chosen = new Array(visible.length).fill(null);
-    const scoreBox = (idx, c) => {
-      const outX = Math.max(0, 6 - c.x) + Math.max(0, c.x + c.w - (width - 6));
-      const outY = Math.max(0, 6 - c.y) + Math.max(0, c.y + c.h - (height - 6));
-      let score = c.pen + (outX * c.h + outY * c.w) * 160;
-      const padBox = { x: c.x - 3, y: c.y - 3, w: c.w + 6, h: c.h + 6 };
-      for (let j = 0; j < chosen.length; j++) {
-        if (j === idx || !chosen[j]) continue;
-        score += boxOverlap(padBox, chosen[j]) * 90;
-      }
-      const nearBox = { x: c.x - 10, y: c.y - 10, w: c.w + 20, h: c.h + 20 };
-      for (let p = 0; p < pinBoxes.length; p++) {
-        score += boxOverlap(p === idx ? c : padBox, pinBoxes[p]) * 130;
-        if (p !== idx && boxOverlap(nearBox, pinBoxes[p]) > 0) score += 120;
-      }
-      for (const ub of uiBoxes) score += boxOverlap(padBox, ub) * 50;
-      return score;
-    };
-
-    const order = visible.map((_, i) => i).sort((a, b) => (visible[b].visited ? 1 : 0) - (visible[a].visited ? 1 : 0) || (visible[b].count || 1) - (visible[a].count || 1) || visible[a].y - visible[b].y || visible[a].x - visible[b].x);
-    for (let pass = 0; pass < 4; pass++) {
-      for (const i of order) {
-        let best = candList[i][0], bestScore = Infinity;
-        for (const c of candList[i]) {
-          const s = scoreBox(i, c);
-          if (s < bestScore) { bestScore = s; best = c; }
-        }
-        chosen[i] = best;
-      }
-    }
-
-    for (let i = 0; i < visible.length; i++) {
-      const best = chosen[i];
-      visible[i].labelX = Math.round(best.x);
-      visible[i].labelY = Math.round(best.y);
-      visible[i].labelW = best.w;
-      visible[i].labelPos = best.pos;
-    }
-
-    return visible;
+    return null;
   }
 
   const model = { visits, needed, awards, arenaHop, hockeyCount, earned, next, collection, stats, training, active,
-    errors, checkin, applyResult, distanceMetres, nearestRinks, formatDistance, locateOutcome, silentFix, AT_RINK_M, time, day, span, when, until, localInput, invitation, inviteSlot, inviteUrl, isStale, MAX_ACCURACY, MAP_MIN_ZOOM, MAP_MAX_ZOOM, SHORT_NAMES, shortName, latLonToWorld, worldToLatLon, fitMapBounds, visibleTiles, layoutMapPins };
+    errors, checkin, applyResult, distanceMetres, nearestRinks, formatDistance, locateOutcome, silentFix, AT_RINK_M, time, day, span, when, until, localInput, invitation, inviteSlot, inviteUrl, isStale, MAX_ACCURACY, shortName, routeMap, detailMap, regions, FRAMES };
   if (typeof module === 'object' && module.exports) module.exports = model;
   else root.IceRouteModel = model;
 })(globalThis);

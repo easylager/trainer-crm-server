@@ -614,10 +614,11 @@ async function routeScreen(rinks, { fix, silent } = {}) {
   vm.runInNewContext(fs.readFileSync(path.join(route, 'share.js'), 'utf8'), context);
   vm.runInNewContext(fs.readFileSync(path.join(route, 'views.js'), 'utf8'), context);
   const handlers = {};
+  const status = { innerHTML: '' };
   const dialog = {
     innerHTML: '', scrollTop: 0, setAttribute() {}, showModal() {}, close() {}, remove() {},
     classList: { add() {} }, addEventListener: (type, fn) => { handlers[type] = fn; },
-    querySelector: () => ({ textContent: '', classList: { add() {}, remove() {} }, focus() {} }), // route
+    querySelector: sel => sel === '.ir-near' ? status : ({ textContent: '', classList: { add() {}, remove() {} }, focus() {} }),
     querySelectorAll: () => [],
   };
   Object.assign(context.document, {
@@ -636,7 +637,7 @@ async function routeScreen(rinks, { fix, silent } = {}) {
   const click = key => handlers.click({ target: { closest: () => ({ dataset: { ir: key } }) } });
   context.IceRouteScreen.open('route', undefined, 'Минск');
   for (let i = 0; i < 5; i++) await new Promise(r => setImmediate(r));
-  return { dialog, click, requests: () => requests, opened: () => context.IceRouteScreen.isOpen() };
+  return { dialog, status, click, requests: () => requests, opened: () => context.IceRouteScreen.isOpen() };
 }
 
 const settle = async () => { for (let i = 0; i < 5; i++) await new Promise(r => setImmediate(r)); };
@@ -663,38 +664,38 @@ test('«Я на катке»: два катка в 300 м дают выбор с
   const s = await routeScreen([place(1, 'Первый', 120), place(2, 'Второй', -210)], { fix: granted(0) });
   await s.click('locate');
   await settle();
-  assert.match(s.dialog.innerHTML, /Рядом несколько катков/);
-  assert.match(s.dialog.innerHTML, /Первый<\/strong><span class="ir-note">Минск · 120 м/);
-  assert.match(s.dialog.innerHTML, /Второй<\/strong><span class="ir-note">Минск · 210 м/);
+  assert.match(s.status.innerHTML, /Рядом несколько катков/);
+  assert.match(s.status.innerHTML, /Первый<\/strong><span class="ir-note">Минск · 120 м/);
+  assert.match(s.status.innerHTML, /Второй<\/strong><span class="ir-note">Минск · 210 м/);
 });
 
 test('«Я на катке»: ближайший каток от 300 м до 20 км показывается карточкой', async () => {
   const s = await routeScreen([place(1, 'Олимпик', 1400), place(2, 'Дальний', 8000)], { fix: granted(0) });
   await s.click('locate');
   await settle();
-  assert.match(s.dialog.innerHTML, /<strong>Ближайший каток<\/strong>/);
-  assert.match(s.dialog.innerHTML, /data-ir="rink:1"[^>]*>[\s\S]*?Олимпик<\/strong><span class="ir-note">Минск · 1,4 км/);
-  assert.doesNotMatch(s.dialog.innerHTML, /Дальний<\/strong><span class="ir-note">Минск · 8/);
+  assert.match(s.status.innerHTML, /<strong>Ближайший каток<\/strong>/);
+  assert.match(s.status.innerHTML, /data-ir="rink:1"[^>]*>[\s\S]*?Олимпик<\/strong><span class="ir-note">Минск · 1,4 км/);
+  assert.doesNotMatch(s.status.innerHTML, /Дальний<\/strong><span class="ir-note">Минск · 8/);
 });
 
 test('«Я на катке»: дальше 20 км спокойная строка, при ошибке GPS подсказка и поддержка', async () => {
   const far = await routeScreen([place(1, 'Ледовый', 34000, { city: 'Борисов' })], { fix: granted(0) });
   await far.click('locate');
   await settle();
-  assert.match(far.dialog.innerHTML, /Ближайший каток: Ледовый \(Борисов\), 34 км/);
+  assert.match(far.status.innerHTML, /Ближайший каток: Ледовый \(Борисов\), 34 км/);
 
   const denied = await routeScreen([place(1, 'А', 100)], { fix: { status: 'denied' } });
   await denied.click('locate');
   await settle();
-  assert.match(denied.dialog.innerHTML, /Включи геолокацию, чтобы определить каток рядом/);
-  assert.doesNotMatch(denied.dialog.innerHTML, /client-support/);
-  assert.doesNotMatch(denied.dialog.innerHTML, /is-error/);
+  assert.match(denied.status.innerHTML, /Включи геолокацию, чтобы определить каток рядом/);
+  assert.doesNotMatch(denied.status.innerHTML, /client-support/);
+  assert.doesNotMatch(denied.status.innerHTML, /is-error/);
 
   const failed = await routeScreen([place(1, 'А', 100)], { fix: { status: 'error' } });
   await failed.click('locate');
   await settle();
-  assert.match(failed.dialog.innerHTML, /Включи геолокацию, чтобы определить каток рядом/);
-  assert.match(failed.dialog.innerHTML, /href="\/webapp\/client-support"/);
+  assert.match(failed.status.innerHTML, /Включи геолокацию, чтобы определить каток рядом/);
+  assert.match(failed.status.innerHTML, /href="\/webapp\/client-support"/);
 });
 
 test('тихая подсказка «Ты у катка» появляется только рядом с катком и ведёт на него', async () => {
@@ -702,18 +703,18 @@ test('тихая подсказка «Ты у катка» появляется 
     geolocation: { getCurrentPosition: ok => ok({ coords: { latitude: 53 + dLat(north), longitude: 27 } }) } });
 
   const s = await routeScreenBrowser([place(1, 'Минск-Арена', 80)], grantedNav(0));
-  assert.match(s.dialog.innerHTML, /Ты у катка «Минск-Арена» · Отметиться/);
+  assert.match(s.status.innerHTML, /Ты у катка «Минск-Арена» · Отметиться/);
   await s.click('rink:1');
   assert.match(s.dialog.innerHTML, /ir-title--rink/);
 
   const away = await routeScreenBrowser([place(1, 'Минск-Арена', 900)], grantedNav(0));
-  assert.doesNotMatch(away.dialog.innerHTML, /Ты у катка/);
+  assert.doesNotMatch(away.status.innerHTML, /Ты у катка/);
 
   let asked = 0;
   const prompt = await routeScreenBrowser([place(1, 'Минск-Арена', 80)], { permissions: { query: async () => ({ state: 'prompt' }) },
     geolocation: { getCurrentPosition() { asked++; } } });
   assert.equal(asked, 0);
-  assert.doesNotMatch(prompt.dialog.innerHTML, /Ты у катка/);
+  assert.doesNotMatch(prompt.status.innerHTML, /Ты у катка/);
 });
 
 async function routeScreenBrowser(rinks, nav) {
@@ -721,77 +722,81 @@ async function routeScreenBrowser(rinks, nav) {
   return s;
 }
 
-test('карта маршрута: короткие подписи, автоподгонка границ и раскладка пинов', () => {
-  assert.equal(M.shortName({ rink_id: 0, name: 'Каток на Немиге' }), 'Немига');
-  assert.equal(M.shortName({ rink_id: 1, name: 'ТЦ Замок' }), 'ТЦ Замок');
-  assert.equal(M.shortName({ rink_id: 999, name: 'Очень длинное название нового катка' }), 'Очень длинное наз…');
+// География маршрута из каталога Glide. Для отметки на катке приложение
+// всегда использует ответ API, эти координаты нужны только проверкам.
+const centers = require('../fixtures/ice_route_centers.json');
+const places = require('../../data/ice-route.json').map(r => ({
+  ...rink(), rink_id: r.id, name: r.name, city: r.city, address: r.address, center: centers[r.id],
+}));
 
-  const single = M.fitMapBounds([{ center: [52.1046, 23.7586] }], 358, 316, false);
-  assert.equal(single.lat, 52.1046);
-  assert.equal(single.lon, 23.7586);
-  assert.equal(single.zoom, 13.2);
-
-  const dup = M.fitMapBounds([{ center: [53.9, 27.5] }, { center: [53.9, 27.5] }], 358, 316, false);
-  assert.ok(Number.isFinite(dup.zoom) && dup.zoom >= M.MAP_MIN_ZOOM && dup.zoom <= M.MAP_MAX_ZOOM);
-
-  const minskRinks = [
-    { rink_id: 0, city: 'Минск', name: 'Каток на Немиге', center: [53.9063, 27.5515], visits: 2 },
-    { rink_id: 1, city: 'Минск', name: 'ТЦ Замок', center: [53.9265, 27.5177], visits: 0 },
-    { rink_id: 5, city: 'Минск', name: 'Конькобежный стадион', center: [53.9367, 27.4820], visits: 0 },
-    { rink_id: 11, city: 'Минск', name: 'Минск-Арена', center: [53.9360, 27.4818], visits: 0 },
-  ];
-  const fit = M.fitMapBounds(minskRinks, 358, 316, false);
-  const pins = M.layoutMapPins(minskRinks, { ...fit, width: 358, height: 316, cluster: false });
-  // Близкие Минск-Арена и Конькобежный стадион собираются в кластер на общем масштабе города.
-  assert.equal(pins.length, 3);
-  assert.equal(pins.find(p => p.kind === 'rink' && p.rink.rink_id === 0).visited, true);
-  assert.equal(pins.find(p => p.kind === 'rink' && p.rink.rink_id === 1).visited, false);
-  const arenaCluster = pins.find(p => p.kind === 'cluster');
-  assert.ok(arenaCluster);
-  assert.equal(arenaCluster.count, 2);
-  assert.deepEqual(arenaCluster.ids, [5, 11]);
-  // Каждая подпись жёстко привязана вплотную к своему пину (<= 4px от рамки пина).
-  for (const p of pins) {
-    const px1 = p.x - 15, px2 = p.x + 15, py1 = p.y - 36, py2 = p.y;
-    const lx1 = p.labelX, lx2 = p.labelX + p.labelW, ly1 = p.labelY, ly2 = p.labelY + 22;
-    const dx = Math.max(0, px1 - lx2, lx1 - px2);
-    const dy = Math.max(0, py1 - ly2, ly1 - py2);
-    assert.ok(Math.hypot(dx, dy) <= 4.5, 'подпись уехала от пина ' + p.label + ': dx=' + dx + ' dy=' + dy);
+test('на карте страны шесть областей, у каждого катка есть область и карта города', () => {
+  const country = M.routeMap('', places);
+  assert.equal(country.pins.length, 6);
+  assert.equal(country.points.length, places.length);
+  const ids = rows => rows.map(r => r.rink_id).sort((a, b) => a - b);
+  assert.deepEqual(ids(country.pins.flatMap(p => p.rows)), ids(places));
+  for (const city of new Set(places.map(r => r.city))) {
+    const rows = places.filter(r => r.city === city);
+    const map = M.routeMap(city, rows);
+    assert.deepEqual(ids(map.pins.flatMap(p => p.rows)), ids(rows), city);
+    assert.ok(fs.existsSync(path.join(route, map.file)), city);
+    for (const p of map.pins) {
+      assert.ok(p.x >= p.left && p.x <= p.left + p.width && p.y >= p.top && p.y <= p.top + 36);
+      assert.ok(!map.pins.some(q => q !== p && p.left < q.left + q.width &&
+        q.left < p.left + p.width && Math.abs(p.top - q.top) < 36), city);
+    }
   }
-  // При сильном приближении кластер Минск-Арены раскрывается на отдельные катки.
-  const zoomed = M.layoutMapPins(minskRinks, { lat: 53.9363, lon: 27.4819, zoom: 15.8, width: 358, height: 316, cluster: false });
-  assert.equal(zoomed.filter(p => p.kind === 'rink').length, 2);
-
-  // В режиме «Вся Беларусь» близкие катки собираются в кластер.
-  const byFit = M.fitMapBounds(minskRinks, 358, 316, true);
-  const clusters = M.layoutMapPins(minskRinks, { ...byFit, zoom: 6.2, width: 358, height: 316, cluster: true });
-  assert.equal(clusters.length, 1);
-  assert.equal(clusters[0].kind, 'cluster');
-  assert.equal(clusters[0].count, 4);
-  assert.equal(clusters[0].visited, true);
 });
 
-test('карточка карты показывает выбор города, счётчик, пины с подписями и «Я на катке»', () => {
-  const V = loadViews();
-  const rows = [
-    { ...rink(), rink_id: 0, city: 'Минск', name: 'Каток на Немиге', center: [53.9063, 27.5515], visits: 1, badges: [rink().rewards[0]] },
-    { ...rink(), rink_id: 1, city: 'Минск', name: 'ТЦ Замок', center: [53.9265, 27.5177], visits: 0, badges: [] },
-    { ...rink(), rink_id: 21, city: 'Брест', name: 'Брестский ледовый дворец спорта', center: [52.1046, 23.7586], visits: 0, badges: [] },
-  ];
-  const minskHtml = V.route(rows, { city: 'Минск' }, Date.now());
-  assert.match(minskHtml, /class="ir-map-card"/);
-  assert.match(minskHtml, /id="ir-city"/);
-  assert.match(minskHtml, /1 из 2 катков/);
-  assert.match(minskHtml, /class="ir-pin is-open"[^>]*data-ir="rink:0"/);
-  assert.match(minskHtml, /class="ir-pin"[^>]*data-ir="rink:1"/);
-  // У непосещённых пинов спокойная точка, без иконки замка.
-  assert.doesNotMatch(minskHtml, /<rect[^>]*rx="1.6"/);
-  assert.ok(minskHtml.includes('<circle cx="15" cy="14" r="3.8" fill="#fff"/>'));
-  assert.match(minskHtml, />Немига</);
-  assert.match(minskHtml, />ТЦ Замок</);
-  assert.match(minskHtml, /data-ir="locate"/);
+test('плотные группы Минска раскрываются на картах с отдельными кнопками катков', () => {
+  const map = M.routeMap('Минск', places.filter(r => r.city === 'Минск'));
+  const groups = map.pins.filter(p => p.rows.length > 1);
+  assert.equal(groups.length, 2);
+  for (const group of groups) {
+    const detail = M.detailMap(group.rows);
+    assert.ok(fs.existsSync(path.join(route, detail.file)));
+    assert.equal(detail.pins.length, group.rows.length);
+    assert.ok(detail.pins.every(p => p.rows.length === 1));
+  }
+  assert.equal(M.shortName({ rink_id: 999, name: 'Очень длинное название нового катка' }), 'Очень длинное наз…');
+});
 
-  const brestHtml = V.route(rows, { city: 'Брест' }, Date.now());
-  assert.match(brestHtml, /0 из 1 катка/);
-  assert.match(brestHtml, />Ледовый дворец</);
+test('метка следует за координатами, совпавшие точки доступны списком, неизвестные не выдумываются', () => {
+  const a = { ...places[0], center: [53.895, 27.529] };
+  const b = { ...places[1], center: a.center };
+  const map = M.routeMap('Минск', [a, b]);
+  assert.equal(map.pins.length, 1);
+  assert.deepEqual(map.pins[0].rows, [a, b]);
+  assert.equal(map.pins[0].x, 178);
+  assert.equal(map.pins[0].y, 160);
+  assert.equal(M.detailMap([a, b]), null);
+  assert.equal(M.routeMap('Новый город', [a]), null);
+  const noCenter = { ...a, center: null };
+  assert.equal(M.routeMap('Минск', [noCenter, { ...b, center: [0, 0] }]), null);
+  const html = loadViews().route([noCenter], { city: 'Минск' });
+  assert.doesNotMatch(html, /ir-map-stage/);
+  assert.match(html, /data-ir="rink:0"/);
+  assert.match(html, /data-ir="locate"/);
+});
+
+test('карта загружает одну местную подложку, имя и статус входят в кнопку катка', () => {
+  const V = loadViews();
+  const rows = [{ ...places[0], visits: 1, badges: [rink().rewards[0]] }, places[1], places[21]];
+  const html = V.route(rows, { city: 'Минск' });
+  assert.match(html, /id="ir-city"/);
+  assert.match(html, /1 из 2 катков/);
+  assert.match(html, /maps\/minsk\.webp\?v=123/);
+  assert.doesNotMatch(html, /\/tile\/|arcgisonline|brest\.webp|ir-pin__lbl|🔒/);
+  assert.match(html, /class="ir-pin is-visited[^"]*" data-ir="rink:0"[^>]*уже был[^>]*>[^]*?<b>Немига<\/b>/);
+  assert.match(html, /class="ir-pin[^"]*" data-ir="rink:1"[^>]*ещё не был[^>]*>[^]*?<b>ТЦ Замок<\/b>/);
+  assert.match(html, /data-ir="locate"/);
+
+  const brest = V.route(rows, { city: 'Брест' });
+  assert.match(brest, /0 из 1 катка/);
+  assert.match(brest, /maps\/brest\.webp/);
+  assert.match(brest, />Ледовый дворец</);
+  const by = V.route(rows, { city: '' });
+  assert.match(by, /maps\/by\.webp/);
+  assert.match(by, /data-ir="region:/);
+  assert.doesNotMatch(by, /maps\/(minsk|brest)/);
 });

@@ -20,14 +20,15 @@ def _fresh_stamp():
     mod.reset_asset_stamp_for_tests()
 
 
-def test_stamp_is_digits_and_follows_static_content(monkeypatch, tmp_path) -> None:
-    (tmp_path / "a.js").write_text("one", encoding="utf-8")
+@pytest.mark.parametrize("asset", ["a.js", "minsk.webp"])
+def test_stamp_is_digits_and_follows_static_content(monkeypatch, tmp_path, asset) -> None:
+    (tmp_path / asset).write_text("one", encoding="utf-8")
     monkeypatch.setattr(mod, "_ROOTS", (tmp_path,))
     first = mod.asset_stamp()
     assert first.isdigit() and 6 <= len(first) <= 16
     mod.reset_asset_stamp_for_tests()
     assert mod.asset_stamp() == first, "те же файлы — та же метка (у всех реплик одного деплоя)"
-    (tmp_path / "a.js").write_text("two", encoding="utf-8")
+    (tmp_path / asset).write_text("two", encoding="utf-8")
     mod.reset_asset_stamp_for_tests()
     assert mod.asset_stamp() != first, "правка файла — новая метка, руками её двигать не надо"
     (tmp_path / "notes.txt").write_text("not served as asset", encoding="utf-8")

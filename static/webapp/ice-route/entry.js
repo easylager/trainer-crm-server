@@ -106,7 +106,7 @@
     const place = showCity ? esc(r.city) : esc(r.address);
     const sub = catalog
       ? (state || 'Отметься здесь и получи значок')
-      : showCity ? [place, state].filter(Boolean).join(' · ') : (state || place);
+      : [place, state].filter(Boolean).join(' · ');
     const ready = catalog && (r.sessions || []).some(s => s.active_now && !s.counted);
     const mark = catalog && r.center && r.arena_id && (ready || r.pending_training)
       ? '<span class="ir-mark">' + (r.pending_training ? 'К тренировке' : 'Отметить визит') + '</span>' : '';

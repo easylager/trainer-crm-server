@@ -6,10 +6,11 @@ const path = require('node:path');
 const assert = require('node:assert/strict');
 const base = path.resolve(__dirname, '../..');
 const manifest = require('../../data/ice-route.json');
+const centers = require('../fixtures/ice_route_centers.json');
 const model = require('../../static/webapp/ice-route/model.js');
 
 async function run(browser) {
-  const page = await browser.newPage({ viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true });
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   page.setDefaultTimeout(4500);
   const errors = [], posts = [];
   const stamp = Date.now();
@@ -17,7 +18,7 @@ async function run(browser) {
   let elapsed = 0;
   let failViews = false, holdReload, holdSummary, sixMedals = false, rejectWith = null;
   const rinks = manifest.map(r => ({
-    ...r, rink_id: r.id, arena_id: 100 + r.id, center: [53.9, 27.5], visits: 0, badges: [],
+    ...r, rink_id: r.id, arena_id: 100 + r.id, center: centers[r.id], visits: 0, badges: [],
     rewards: r.rewards.map((title, i) => {
       const threshold = [1, 3, 5, 10, 20][i];
       return { title, threshold, file: `badges/${String(r.id).padStart(2, '0')}/${String(threshold).padStart(2, '0')}.svg` };
@@ -128,11 +129,58 @@ async function run(browser) {
     await shot('me');
     await entry('route').click();
     await page.locator('.ir-pin').first().waitFor();
-    assert.equal(await page.locator('.ir-pin').count(), 13);
-    await shot('map');
+    const map = page.locator('.ir-map-stage');
+    const pins = page.locator('.ir-pin');
+    async function checkMap(name) {
+      await map.evaluate(async el => {
+        await document.fonts.ready;
+        const img = new Image();
+        img.src = getComputedStyle(el).backgroundImage.slice(5, -2);
+        await img.decode();
+      });
+      const issues = await map.evaluate(el => {
+        const bounds = el.getBoundingClientRect();
+        const buttons = [...el.querySelectorAll('button, a')];
+        const boxes = buttons.map(b => b.getBoundingClientRect());
+        return buttons.filter((button, i) => {
+          const b = boxes[i], label = button.querySelector('b');
+          return b.left < bounds.left || b.right > bounds.right || b.top < bounds.top || b.bottom > bounds.bottom ||
+            (label && label.scrollWidth > label.clientWidth) ||
+            boxes.some((a, j) => i !== j && a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top);
+        }).map(b => b.innerText);
+      });
+      assert.deepEqual(issues, [], name);
+      await shot(name);
+    }
+    await checkMap('minsk');
+    const groups = page.locator('.ir-pin[data-ir^="group:"]');
+    assert.equal(await groups.count(), 2);
+    for (const [i, name] of ['minsk-arena', 'minsk-center'].entries()) {
+      const ids = (await groups.nth(i).getAttribute('data-ir')).slice(6).split(',');
+      await groups.nth(i).tap();
+      await checkMap(name);
+      assert.equal(await pins.count(), ids.length);
+      await pins.first().tap();
+      await page.locator('.ir-title--rink').waitFor();
+      await click('back');
+      await click('back');
+    }
+    await page.selectOption('#ir-city', 'Гродно');
+    await checkMap('grodno');
+    await page.selectOption('#ir-city', 'Гомель');
+    await checkMap('gomel');
     await page.selectOption('#ir-city', '');
     assert.equal(await page.locator('.ir-row').count(), 49);
-    await shot('by');
+    await checkMap('by');
+    await map.getByText('Брестская').tap();
+    await page.getByText('Брест', { exact: true }).tap();
+    await checkMap('brest');
+    assert.equal(await pins.count(), 2);
+    await pins.first().tap();
+    await page.locator('.ir-title--rink').waitFor();
+    await click('back');
+    assert.equal(await page.locator('#ir-city').inputValue(), 'Брест');
+    await page.selectOption('#ir-city', 'Минск');
     await click('rink:0');
     await shot('rink');
     assert.match(await page.textContent('#ir-title'), new RegExp(rinks[0].name));

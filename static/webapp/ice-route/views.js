@@ -13,42 +13,62 @@
 
   const ledge = '<span class="ir-ledge" aria-hidden="true"></span>';
 
-  const pinPath = 'M15 2C8.37 2 3 7.37 3 14c0 8.5 10.6 18.8 11.4 19.6a.85.85 0 0 0 1.2 0C16.4 32.8 27 22.5 27 14 27 7.37 21.63 2 15 2Z';
-  const rinkPinSvg = '<svg class="ir-pin__svg" width="30" height="36" viewBox="0 0 30 36" aria-hidden="true">' +
-    '<path class="ir-pin__body" d="' + pinPath + '"/>' +
-    '<circle cx="15" cy="14" r="3.8" fill="#fff"/></svg>';
-  const openPinSvg = '<svg class="ir-pin__svg" width="30" height="36" viewBox="0 0 30 36" aria-hidden="true">' +
-    '<path class="ir-pin__body" d="' + pinPath + '"/>' +
-    '<path d="M10.4 14.3 13.5 17.4 19.8 11.1" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-  const clusterPinSvg = count => '<svg class="ir-pin__svg" width="30" height="36" viewBox="0 0 30 36" aria-hidden="true">' +
-    '<path class="ir-pin__body" d="' + pinPath + '"/>' +
-    '<text x="15" y="18.2" text-anchor="middle" fill="#fff" font-size="11.5" font-weight="800">' + count + '</text></svg>';
-  const caretSvg = '<svg class="ir-city-pick__caret" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M4 6.2 8 10.8 12 6.2H4Z"/></svg>';
+  const caretSvg = '<svg class="ir-city-pick__caret" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m4 6 4 4 4-4"/></svg>';
   const rinkWord = n => (n % 10 === 1 && n % 100 !== 11 ? 'катка' : 'катков');
+  const progress = rows => `${rows.filter(r => r.visits > 0).length} из ${rows.length} ${rinkWord(rows.length)}`;
+  const pos = (x, y) => `left:${x / 3.56}%;top:${y / 3.2}%`;
+  const mark = visited => `<i class="ir-dot${visited ? ' is-visited' : ''}" aria-hidden="true"></i>`;
 
-  function renderMapTiles(view) {
-    return M.visibleTiles(view).map(t =>
-      `<img class="ir-map-tile" data-tile="${t.key}" src="${t.url}" alt="" draggable="false" decoding="async" style="left:${t.left.toFixed(1)}px;top:${t.top.toFixed(1)}px;width:${t.size.toFixed(1)}px;height:${t.size.toFixed(1)}px">`).join('');
+  function cityPin(p) {
+    const { rows, label, x, top, left, width, below } = p;
+    const multi = rows.length > 1;
+    const key = (multi ? 'group:' : 'rink:') + rows.map(r => r.rink_id).join(',');
+    const visited = rows.filter(r => r.visits > 0).length;
+    const state = visited === rows.length ? ' is-visited' : visited ? ' is-partial' : '';
+    const desc = multi ? progress(rows) : visited ? 'уже был' : 'ещё не был';
+    const aria = rows.map(r => r.name).join(', ') + ', ' + desc;
+    return `<button type="button" class="ir-pin${state}${below ? ' is-below' : ''}" data-ir="${key}"
+      aria-label="${esc(aria)}" style="${pos(left, top)};width:${width / 3.56}%;--tip:${100 * (x - left) / width}%">
+      <span>${mark(visited === rows.length)}<b>${esc(label)}</b></span></button>`;
   }
 
-  function renderMapPins(rows, view) {
-    const items = M.layoutMapPins(rows, view);
-    return items.map(it => {
-      const state = it.visited ? ' is-open' : '';
-      const svg = it.kind === 'cluster' ? clusterPinSvg(it.count) : (it.visited ? openPinSvg : rinkPinSvg);
-      const pin = `<button type="button" class="ir-pin${state}" data-ir="${it.action}" aria-label="${esc(it.aria)}" style="left:${it.x.toFixed(1)}px;top:${it.y.toFixed(1)}px">${svg}</button>`;
-      const lbl = `<button type="button" class="ir-pin__lbl${state}" data-ir="${it.action}" tabindex="-1" aria-hidden="true" style="left:${it.labelX}px;top:${it.labelY}px">${esc(it.label)}</button>`;
-      return pin + lbl;
-    }).join('');
+  function countryPins(map) {
+    const dots = map.points.map(p => `<i aria-hidden="true" class="ir-town" style="${pos(p.x, p.y)}"></i>`);
+    return dots.join('') + map.pins.map(({ name, rows, x, y }, i) => rows.length ?
+      `<button type="button" class="ir-region" data-ir="region:${i}" style="${pos(x, y)}">
+        <strong>${esc(name)}</strong><span>${progress(rows)}</span></button>` : '').join('');
+  }
+
+  function region(rows) {
+    return card([...new Set(rows.map(r => r.city))].sort((a, b) => a.localeCompare(b, 'ru')).map(city => {
+      const items = rows.filter(r => r.city === city);
+      return `<div class="ir-line">${action('city:' + items[0].rink_id,
+        `<span><strong>${esc(city)}</strong>${note(progress(items))}</span>${chevron}`, 'ir-row')}</div>`;
+    }).join(''));
+  }
+
+  function mapStage(map, title, country = false) {
+    return `<div class="ir-map-stage" role="region" aria-label="Карта катков, ${esc(title)}"
+      style="background-image:url('${esc(E.asset(map.file))}')">
+      ${country ? countryPins(map) : map.pins.map(cityPin).join('')}
+      <a class="ir-map-attr" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a>
+    </div>`;
+  }
+
+  function group(rows) {
+    const map = M.detailMap(rows);
+    const inset = map ? `<section class="ir-map-card">
+      <div class="ir-map-head"><strong>${esc(map.title)}</strong><span class="ir-map-count">${progress(rows)}</span></div>
+      ${mapStage(map, map.title)}</section>` : '';
+    return inset + list(rows, false, false);
   }
 
   function mapCard(rows, cities, page) {
-    const scope = M.stats(rows);
-    const isCountry = !page.city;
-    const width = 358, height = 316;
-    const fit = M.fitMapBounds(rows, width, height, isCountry);
-    const view = { ...fit, width, height, cluster: isCountry };
     const title = page.city || 'Вся Беларусь';
+    const map = M.routeMap(page.city, rows);
+    const legend = page.city
+      ? `<span>${mark(true)}Уже был</span><span>${mark(false)}Ещё нет</span>`
+      : '<span>Выбери область</span>';
     return `<section class="ir-map-card">
       <div class="ir-map-head">
         <label class="ir-city-pick">
@@ -56,18 +76,10 @@
           <select aria-label="Город" id="ir-city"><option value="">Вся Беларусь</option>
           ${cities.map(c => `<option ${c === page.city ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
         </label>
-        <span class="ir-map-count">${scope.rinks_unlocked} из ${scope.rinks_total} ${rinkWord(scope.rinks_total)}</span>
+        <span class="ir-map-count">${progress(rows)}</span>
       </div>
-      <div class="ir-map-stage" data-country="${isCountry ? '1' : '0'}" role="region" aria-label="${esc(isCountry ? 'Карта катков Беларуси' : 'Карта катков: ' + title)}">
-        <div class="ir-map-tiles" aria-hidden="true">${renderMapTiles(view)}</div>
-        <div class="ir-map-pins">${renderMapPins(rows, view)}</div>
-        <div class="ir-map-zoom" aria-label="Масштаб карты">
-          <button type="button" class="ir-map-zbtn" data-map-act="in" aria-label="Приблизить">+</button>
-          <button type="button" class="ir-map-zbtn" data-map-act="out" aria-label="Отдалить">−</button>
-          <button type="button" class="ir-map-zbtn is-hidden" data-map-act="reset" aria-label="Показать все катки">↺</button>
-        </div>
-        <span class="ir-map-attr" aria-hidden="true">© Esri · OSM</span>
-      </div>
+      ${map ? mapStage(map, title, !page.city) : ''}
+      <div class="ir-map-foot"><div class="ir-key">${map ? legend : note('Адреса в списке ниже')}</div>${locateButton(page.near)}</div>
     </section>`;
   }
 
@@ -115,15 +127,13 @@
     const rows = rinks.filter(r => !page.city || r.city === page.city);
     const pending = rinks.filter(r => M.training(r, now) !== 'start');
     const share = s.rinks_total ? Math.round(s.rinks_unlocked / s.rinks_total * 100) : 0;
-    return `<div class="ir-hero"><strong>${s.rinks_unlocked} из ${s.rinks_total} катков</strong>
+    return `<button type="button" data-ir="awards" class="ir-hero"><strong>${s.rinks_unlocked} из ${s.rinks_total} катков</strong>
       <span>${s.visits ? M.visits(s.visits) + ' · ' + M.awards(s.badges_unlocked) : 'Отметься на катке и получи первый значок'}</span>
-      <span class="ir-bar" aria-hidden="true"><i style="width:${share}%"></i></span></div>
+      <span class="ir-bar" aria-hidden="true"><i style="width:${share}%"></i></span>
+      <span class="ir-hero-link">Мои значки · ${s.badges_unlocked} из ${s.badges_total}${chevron}</span></button>
       ${pending.map(r => action('rink:' + r.rink_id, '<span>Тренировка идёт · ' + esc(r.name) + '</span>' + chevron, 'ir-soft ir-link')).join('')}
-      ${s.visits ? '' : note('Выбери каток и отметься, когда придёшь кататься. За первый визит получишь значок, а всего на каждом катке их пять.')}
-      ${action('awards', '<span>Мои значки · ' + s.badges_unlocked + ' из ' + s.badges_total + '</span>' + chevron, 'ir-soft ir-link')}
       ${mapCard(rows, cities, page)}
-      ${locateButton(page.near)}
-      ${nearBlock(rinks, page)}
+      <div class="ir-near" aria-live="polite">${nearBlock(rinks, page)}</div>
       ${page.city ? list(rows, false, false) : byCity(rows)}`;
   }
 
@@ -321,5 +331,5 @@
       ${note('Это просто приглашение, билеты вы покупаете сами.')}`);
   }
 
-  root.IceRouteViews = { action, card, esc, supportLink, entries, standModel, rinkRow, segments, route, list, album, game, rink, badge, invitation , renderMapTiles, renderMapPins };
+  root.IceRouteViews = { action, card, esc, supportLink, entries, standModel, rinkRow, segments, route, list, album, game, rink, badge, invitation, region, group, nearBlock, locateButton };
 })(window);
