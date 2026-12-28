@@ -138,12 +138,37 @@ describe('нативная «назад» Telegram (MiniAppBack)', () => {
     assert.equal(h.S.view, 'list');
   });
 
-  it('на списке стрелки нет, даже если история длинная: это корень раздела, а не глубина', async () => {
+  it('пришли на список с другого экрана (например с катка) — нативная стрелка видна и возвращает обратно', async () => {
     const back = stub();
-    boot({ historyLength: 3, showcase: { items: [trainer(1), trainer(2)] }, session: PHONE, miniAppBack: back });
+    const h = boot({ search: '?arena_id=3&city_id=1', historyLength: 3, showcase: { items: [trainer(1), trainer(2)] }, session: PHONE, miniAppBack: back });
     await tick();
-    assert.equal(back.log.set.length, 0);
-    assert.ok(back.log.clear > 0);
+    assert.ok(back.log.set.length > 0, 'стрелка включена на списке при входе из приложения');
+    back.log.set[back.log.set.length - 1]();
+    assert.equal(h.ctx.history.left, 1);
+  });
+
+  it('пришли с катка без тренеров (?from_arena=42) и WebView не отдаёт историю — стрелка возвращает на arena?ref=42', async () => {
+    const back = stub();
+    const h = boot({ search: '?from_arena=42&city_id=1', historyLength: 1, showcase: { items: [trainer(1), trainer(2)] }, session: PHONE, miniAppBack: back });
+    await tick();
+    assert.ok(back.log.set.length > 0, 'стрелка включена по from_arena даже без history');
+    back.log.set[back.log.set.length - 1]();
+    assert.deepEqual([...h.ctx.navigated], ['arena?ref=42']);
+  });
+
+  it('пришли с катка → открыли тренера → «назад» в список (стрелка остаётся) → «назад» на каток', async () => {
+    const back = stub();
+    const h = boot({ search: '?arena_id=3&city_id=1', historyLength: 2, showcase: { items: [trainer(1), trainer(2)] }, session: PHONE, routes: [slotsRoute], miniAppBack: back });
+    await tick();
+    h.click({ 'data-act': 'trainer', 'data-tid': 1 });
+    await tick();
+    assert.equal(h.S.view, 'trainer');
+    back.log.set[back.log.set.length - 1]();
+    assert.equal(h.S.view, 'list');
+    assert.equal(h.ctx.history.left, 0);
+    assert.ok(back.log.set.length >= 2, 'после возврата в список стрелка остаётся включённой');
+    back.log.set[back.log.set.length - 1]();
+    assert.equal(h.ctx.history.left, 1);
   });
 });
 

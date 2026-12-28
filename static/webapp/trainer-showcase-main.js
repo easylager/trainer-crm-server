@@ -300,8 +300,8 @@
     var prev = S.stack.pop();
     if (!prev) {
       // Корень витрины (или тренер по прямой ссылке): есть откуда пришли — туда; иначе тренер → список.
-      // from=hub — вход из приложения (SPEC §8.1.7): «Назад» на хаб, даже если WebView не отдал referrer.
-      if (CAME_FROM || fromHub()) {
+      // from=hub / from_arena — вход из приложения (SPEC §8.1.7): «Назад» обратно, даже если WebView не отдал referrer.
+      if (CAME_FROM || fromHub() || fromArena()) {
         leave();
         return;
       }
@@ -326,10 +326,15 @@
     return Number(history.length) > 1;
   }
 
+  /** Каток, с которого нажали «Выбрать тренера», когда на самом катке тренеров ещё нет. */
+  function fromArena() {
+    return num(qs.get('from_arena'));
+  }
+
   /** Уйти с витрины туда, откуда пришли (каток, «Поиск», главная, «Сохранённые»). */
   function leave() {
-    var arenaId = num(qs.get('arena_id'));
-    // WebView не отдаёт историю, хотя карточку открыли с катка: возвращаем на эту арену явно.
+    var arenaId = fromArena() || num(qs.get('arena_id'));
+    // WebView не отдаёт историю, хотя витрину открыли с катка: возвращаем на эту арену явно.
     if (!historyCanBack() && arenaId) {
       navigate('arena?ref=' + arenaId);
       return;
@@ -339,6 +344,9 @@
 
   window.addEventListener('popstate', function () {
     back();
+  });
+  window.addEventListener('pageshow', function (ev) {
+    if (ev && ev.persisted) syncBack();
   });
 
   function navigate(path) {
@@ -2637,13 +2645,11 @@
   function syncBack() {
     var Back = window.MiniAppBack;
     if (!Back) return;
-    // Список — корень раздела «Поиск» (панель вкладок под рукой): стрелки нет. Она появляется,
-    // только когда идём вглубь (карточка тренера, неделя, запись) и ведёт на шаг назад.
-    // Карточка по внешней ссылке — тоже корень (SPEC §8.1.3): стрелки нет (флаг выключен — rootCard() ложен).
-    // Скелет ещё «список», но ссылка с катка уже известна: не гасим стрелку до карточки,
-    // иначе Telegram после hide() её больше не показывает.
-    var arriving = CAME_FROM && S.view === 'list' && !S.trainer && !!num(qs.get('trainer_id'));
-    if (((S.view !== 'list' || S.stack.length) && !rootCard()) || arriving) Back.set(back);
+    // Витрина — не корневая вкладка («Поиск» ведёт на ice): если пришли с катка или другого экрана
+    // приложения, показываем нативную стрелку Telegram и возвращаем обратно. Холодная ссылка без
+    // истории (и внешняя карточка тренера — rootCard(), SPEC §8.1.3) остаётся без стрелки.
+    var canBack = S.view !== 'list' || S.stack.length > 0 || CAME_FROM || fromHub() || !!fromArena();
+    if (canBack && !rootCard()) Back.set(back);
     else Back.clear();
   }
 
