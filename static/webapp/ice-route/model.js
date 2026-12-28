@@ -148,8 +148,87 @@
     return shell.withInit(shell.webappBasePath() + path);
   }
 
+  // То же расстояние, что на сервере при чекине (src/application/ice_route.py).
+  function distanceMetres(lat1, lon1, lat2, lon2) {
+    return Math.hypot((lat1 - lat2) * 111300, (lon1 - lon2) * 111300 * Math.cos(lat2 * Math.PI / 180));
+  }
+
+  const AT_RINK_M = 300;
+  const NEARBY_M = 20000;
+
+  function hasCenter(r) {
+    return Array.isArray(r.center) && r.center.length === 2 && r.center.every(Number.isFinite)
+      && !r.season_closed && r.schedule_mode !== 'season_closed';
+  }
+
+  function nearestRinks(rinks, lat, lon) {
+    return (rinks || []).filter(hasCenter)
+      .map(rink => ({ rink, metres: distanceMetres(lat, lon, rink.center[0], rink.center[1]) }))
+      .sort((a, b) => a.metres - b.metres);
+  }
+
+  function formatDistance(metres) {
+    if (metres < 1000) {
+      const rounded = Math.round(metres / 10) * 10;
+      if (rounded < 1000) return rounded + ' м';
+    }
+    const km = metres / 1000;
+    if (km < 9.95) return (Math.round(km * 10) / 10).toFixed(1).replace('.', ',').replace(',0', '') + ' км';
+    return Math.round(km) + ' км';
+  }
+
+  // Что показать после «Я на катке»: открыть каток, дать выбрать из соседних, показать ближайший или строку.
+  function locateOutcome(rinks, lat, lon) {
+    const sorted = nearestRinks(rinks, lat, lon);
+    if (!sorted.length) return { kind: 'none' };
+    const close = sorted.filter(item => item.metres <= AT_RINK_M);
+    if (close.length === 1) return { kind: 'open', rink: close[0].rink };
+    if (close.length > 1) return { kind: 'choice', items: close };
+    return { kind: sorted[0].metres <= NEARBY_M ? 'near' : 'far', rink: sorted[0].rink, metres: sorted[0].metres };
+  }
+
+  // Тихий замер: только если доступ к геопозиции уже разрешён, системный запрос никогда не показываем.
+  function silentFix(deps = {}) {
+    const telegram = deps.telegram;
+    const nav = deps.navigator;
+    return new Promise(resolve => {
+      const point = (lat, lon) => resolve(Number.isFinite(Number(lat)) && Number.isFinite(Number(lon)) && lat != null && lon != null
+        ? { lat: Number(lat), lon: Number(lon) } : null);
+      const lm = telegram && telegram.LocationManager;
+      // telegram-web-app.js создаёт LocationManager и в обычном браузере, но там он не инициализирован.
+      const old = telegram && typeof telegram.isVersionAtLeast === 'function' && !telegram.isVersionAtLeast('8.0');
+      if (lm && typeof lm.getLocation === 'function' && lm.isInited && !old) {
+        if (lm.isLocationAvailable !== true || lm.isAccessGranted !== true) return resolve(null);
+        try {
+          lm.getLocation(loc => loc ? point(loc.latitude, loc.longitude) : resolve(null));
+        } catch {
+          resolve(null);
+        }
+        return;
+      }
+      // Внутри Telegram без LocationManager веб-геолокация может показать свой запрос.
+      if (telegram && telegram.initData) return resolve(null);
+      const query = nav && nav.permissions && nav.permissions.query;
+      if (typeof query !== 'function' || !nav.geolocation || typeof nav.geolocation.getCurrentPosition !== 'function') return resolve(null);
+      let asked;
+      try {
+        asked = nav.permissions.query({ name: 'geolocation' });
+      } catch {
+        return resolve(null);
+      }
+      Promise.resolve(asked).then(status => {
+        if (!status || status.state !== 'granted') return resolve(null);
+        nav.geolocation.getCurrentPosition(
+          pos => pos && pos.coords ? point(pos.coords.latitude, pos.coords.longitude) : resolve(null),
+          () => resolve(null),
+          { maximumAge: 60000, timeout: 10000 },
+        );
+      }, () => resolve(null));
+    });
+  }
+
   const model = { visits, needed, awards, arenaHop, hockeyCount, earned, next, collection, stats, training, active,
-    errors, checkin, applyResult, time, day, span, when, until, localInput, invitation, inviteSlot, inviteUrl, isStale, MAX_ACCURACY };
+    errors, checkin, applyResult, distanceMetres, nearestRinks, formatDistance, locateOutcome, silentFix, AT_RINK_M, time, day, span, when, until, localInput, invitation, inviteSlot, inviteUrl, isStale, MAX_ACCURACY };
   if (typeof module === 'object' && module.exports) module.exports = model;
   else root.IceRouteModel = model;
 })(globalThis);

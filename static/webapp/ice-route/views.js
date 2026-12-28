@@ -53,6 +53,45 @@
     }).join('') + '</div>';
   }
 
+
+  const locateIcon = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="7.5"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22"/></svg>';
+
+  function locateButton(near) {
+    const busy = !!near && near.status === 'busy';
+    return `<div class="ir-locate">${action('locate', locateIcon + '<span>' + (busy ? 'Ищем каток...' : 'Я на катке') + '</span>',
+      'ir-locate__btn', busy ? 'disabled aria-busy="true"' : '')}</div>`;
+  }
+
+  function nearRow(r, metres) {
+    return action('rink:' + r.rink_id, `${picture(r.badges[r.badges.length - 1] || r.rewards[0], true)}
+      <span><strong>${esc(r.name)}</strong>${note(esc(r.city) + ' · ' + M.formatDistance(metres))}</span>${chevron}`, 'ir-row');
+  }
+
+  // Итог «Я на катке» или тихая подсказка, если доступ к геопозиции уже был разрешён.
+  function nearBlock(rinks, page) {
+    const near = page.near;
+    if (near && near.status === 'done') {
+      if (near.kind === 'choice') {
+        return card('<strong>Рядом несколько катков</strong>' + note('Выбери тот, на котором ты.') +
+          near.items.map(item => `<div class="ir-line">${nearRow(item.rink, item.metres)}</div>`).join(''));
+      }
+      if (near.kind === 'near') {
+        return card('<strong>Ближайший каток</strong>' + `<div class="ir-line">${nearRow(near.rink, near.metres)}</div>`);
+      }
+      if (near.kind === 'far') {
+        return note(`Ближайший каток: ${esc(near.rink.name)} (${esc(near.rink.city)}), ${M.formatDistance(near.metres)}`);
+      }
+      if (near.kind === 'none') return note('Пока не получилось найти каток рядом');
+      if (near.kind === 'error') {
+        return `<div class="ir-near__status">${note('Включи геолокацию, чтобы определить каток рядом')}${near.support ? supportLink() : ''}</div>`;
+      }
+      return '';
+    }
+    const hint = page.hint == null ? null : rinks.find(r => r.rink_id === page.hint);
+    if (!hint || (near && near.status === 'busy')) return '';
+    return action('rink:' + hint.rink_id, `<span>Ты у катка «${esc(hint.name)}» · Отметиться</span>${chevron}`, 'ir-soft ir-link ir-here');
+  }
+
   function route(rinks, page, now) {
     const s = M.stats(rinks);
     const cities = [...new Set(rinks.map(r => r.city))].sort((a, b) => a.localeCompare(b, 'ru'));
@@ -74,6 +113,8 @@
       </div>
       ${showMap ? (local ? cityMap(rows) : countryMap(rows)) +
         note(local ? 'Нажми на номер, чтобы открыть каток. Бирюзовым отмечены катки, где у тебя уже есть визиты.' : 'Цифра на метке показывает, сколько катков рядом.') : ''}
+      ${locateButton(page.near)}
+      ${nearBlock(rinks, page)}
       ${page.city ? list(rows, local && showMap, false) : byCity(rows)}`;
   }
 

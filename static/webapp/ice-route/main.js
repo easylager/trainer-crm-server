@@ -104,6 +104,8 @@
     dialog.remove();
     dialog = stack = rinks = null;
     document.documentElement.classList.remove('ir-active');
+    near = hint = null;
+    silentTried = false;
     const btn = document.getElementById('btnBack');
     if (entry.arenaId && btn) root.MiniAppBack?.set(() => btn.click());
     else root.MiniAppBack?.clear();
@@ -154,6 +156,7 @@
       for (const page of stack) if (page.city === homeCity) page.city = resolved;
       homeCity = resolved;
       updateEntries();
+      silentHint();
     } catch (err) {
       if (request !== loadId) return;
       loadError = M.errors[err.message] || 'Не получилось загрузить маршрут.';
@@ -195,7 +198,7 @@
     if (!rinks) return tabs + '<p class="ir-loading">Загружаем катки…</p>';
     const r = find(page.id);
     switch (page.screen) {
-      case 'route': return V.route(rinks, page, now());
+      case 'route': return V.route(rinks, { ...page, near, hint }, now());
       case 'group': return V.list(rinks.filter(item => page.ids.includes(item.rink_id)));
       case 'awards': return tabs + V.album(rinks);
       case 'export': return '<div id="ir-preview" role="status">Готовим картинку…</div>';
@@ -346,6 +349,50 @@
     }
   }
 
+  // «Я на катке»: итог последнего поиска и тихая подсказка живут, пока открыт маршрут.
+  let near = null, hint = null, silentTried = false;
+
+  function repaintRoute() {
+    if (dialog && current()?.screen === 'route') paint(dialog.scrollTop);
+  }
+
+  async function silentHint() {
+    if (silentTried || !rinks) return;
+    silentTried = true;
+    const fix = await M.silentFix({ telegram: tg(), navigator: root.navigator });
+    if (!fix || !dialog || near) return;
+    const [first] = M.nearestRinks(rinks, fix.lat, fix.lon);
+    if (!first || first.metres > M.AT_RINK_M) return;
+    hint = first.rink.rink_id;
+    repaintRoute();
+  }
+
+  async function locateHere() {
+    if (near?.status === 'busy' || !rinks) return;
+    near = { status: 'busy' };
+    hint = null;
+    repaintRoute();
+    let fix;
+    try {
+      fix = await locate();
+    } catch (err) {
+      fix = { status: err.message };
+    }
+    if (!dialog) return;
+    if (fix.status !== 'granted' || !Number.isFinite(fix.lat) || !Number.isFinite(fix.lon)) {
+      near = { status: 'done', kind: 'error', support: fix.status !== 'denied' };
+      return repaintRoute();
+    }
+    const outcome = M.locateOutcome(rinks, fix.lat, fix.lon);
+    if (outcome.kind === 'open') {
+      near = null;
+      if (current()?.screen === 'route') return push('rink', { id: outcome.rink.rink_id });
+      return;
+    }
+    near = { status: 'done', ...outcome };
+    repaintRoute();
+  }
+
   function go(path) {
     close();
     const shell = root.ClientShell;
@@ -403,6 +450,7 @@
         return setInvite(input.value);
       }
       case 'toggle': page.list = !page.list; return paint(dialog.scrollTop);
+      case 'locate': return locateHere();
       case 'group': {
         const ids = arg.split(',').map(Number);
         return ids.length === 1 ? push('rink', { id: ids[0] }) : push('group', { ids });

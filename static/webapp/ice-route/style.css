@@ -131,3 +131,13 @@ dialog.ir.ir-fallback { display: block; z-index: 10000; top: 0; left: 0; right: 
 .ir-plq__t { font: 700 14px/1.2 var(--g-font); }
 .ir-plq .ir-pill { top: -8px; right: -4px; font-size: 15px; }
 .ir-line .ir-crown { flex: none; color: #d99a00; }
+
+/* «Я на катке»: пилюля под картой, итог поиска и тихая подсказка над списком. */
+.ir-locate { display: flex; justify-content: flex-end; margin: -4px 0; }
+.ir .ir-locate__btn {
+  width: auto; min-height: 40px; padding: 8px 14px; border-radius: 999px; font-size: 14px;
+  background: var(--g-surface); color: var(--g-accent-ink); box-shadow: var(--g-shadow);
+}
+.ir-locate__btn svg { flex: none; }
+.ir-near__status { display: grid; gap: 4px; padding: 0 2px; }
+.ir-near__status .ir-support { justify-self: start; color: var(--g-accent-ink); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }

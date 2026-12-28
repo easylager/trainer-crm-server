@@ -537,3 +537,186 @@ test('выбор сеанса в приглашении подставляет ?
   s.handlers.input({ target: { id: 'ir-date', value: '2026-12-28T23:30' } });
   assert.match(s.node('#ir-message').value, /\nhttps:\/\/glideclub\.by\/p\/minsk\/zamok$/);
 });
+
+// «Я на катке»: расстояние, ближайшие катки и три исхода поиска.
+const dLat = m => m / 111300;
+const place = (id, name, north, extra = {}) => ({
+  ...rink(), rink_id: id, arena_id: 100 + id, name, center: [53 + dLat(north), 27], sessions: [], ...extra,
+});
+
+test('расстояние до катка считается как на сервере при чекине', () => {
+  assert.equal(M.distanceMetres(53.9, 27.5, 53.9, 27.5), 0);
+  assert.ok(Math.abs(M.distanceMetres(53 + dLat(250), 27, 53, 27) - 250) < 0.01);
+  const east = M.distanceMetres(53, 27.01, 53, 27);
+  assert.ok(Math.abs(east - 0.01 * 111300 * Math.cos(53 * Math.PI / 180)) < 0.01);
+  const py = fs.readFileSync(path.resolve(__dirname, '../../src/application/ice_route.py'), 'utf8');
+  assert.match(py, /hypot\(\(latitude - lat\) \* 111300, \(longitude - lon\) \* 111300 \* cos\(radians\(lat\)\)\)/);
+});
+
+test('ближайшие катки: без координат и закрытые на сезон пропускаются, порядок по расстоянию', () => {
+  const rows = [place(1, 'Дальний', 5000), place(2, 'Близкий', 100), { ...place(3, 'Без точки', 0), center: null },
+    place(4, 'Закрыт', 10, { season_closed: true }), place(5, 'Кривой', 0, { center: [53] })];
+  const sorted = M.nearestRinks(rows, 53, 27);
+  assert.deepEqual(sorted.map(x => x.rink.name), ['Близкий', 'Дальний']);
+  assert.ok(Math.abs(sorted[0].metres - 100) < 0.01);
+});
+
+test('расстояние пишется по-русски: метры до километра, дальше километры с запятой', () => {
+  assert.equal(M.formatDistance(124), '120 м');
+  assert.equal(M.formatDistance(0), '0 м');
+  assert.equal(M.formatDistance(996), '1 км');
+  assert.equal(M.formatDistance(1400), '1,4 км');
+  assert.equal(M.formatDistance(2000), '2 км');
+  assert.equal(M.formatDistance(12340), '12 км');
+});
+
+test('исход «Я на катке»: один каток рядом, два рядом, недалеко и далеко', () => {
+  const one = M.locateOutcome([place(1, 'А', 120), place(2, 'Б', 900)], 53, 27);
+  assert.equal(one.kind, 'open');
+  assert.equal(one.rink.name, 'А');
+  const two = M.locateOutcome([place(1, 'А', 120), place(2, 'Б', -200), place(3, 'В', 2000)], 53, 27);
+  assert.equal(two.kind, 'choice');
+  assert.deepEqual(two.items.map(x => x.rink.name), ['А', 'Б']);
+  const near = M.locateOutcome([place(1, 'А', 1400)], 53, 27);
+  assert.equal(near.kind, 'near');
+  assert.equal(M.formatDistance(near.metres), '1,4 км');
+  assert.equal(M.locateOutcome([place(1, 'А', 299)], 53, 27).kind, 'open');
+  assert.equal(M.locateOutcome([place(1, 'А', 20000)], 53, 27).kind, 'near');
+  assert.equal(M.locateOutcome([place(1, 'А', 20100)], 53, 27).kind, 'far');
+});
+
+test('тихий замер в Telegram только при уже выданном доступе', async () => {
+  const calls = [];
+  const tgWith = flags => ({ initData: 'x', LocationManager: { isInited: true, isLocationAvailable: true, isAccessGranted: true, ...flags,
+    getLocation(cb) { calls.push('get'); cb({ latitude: 53, longitude: 27 }); } } });
+  assert.deepEqual(await M.silentFix({ telegram: tgWith({}) }), { lat: 53, lon: 27 });
+  for (const flags of [{ isAccessGranted: false }, { isAccessGranted: undefined }, { isLocationAvailable: false }, { isInited: false }]) {
+    assert.equal(await M.silentFix({ telegram: tgWith(flags) }), null, JSON.stringify(flags));
+  }
+  assert.equal(await M.silentFix({ telegram: { initData: 'x' }, navigator: { permissions: { query: async () => ({ state: 'granted' }) },
+    geolocation: { getCurrentPosition() { calls.push('web'); } } } }), null);
+  assert.deepEqual(calls, ['get']);
+});
+
+test('тихий замер в браузере только при granted, иначе getCurrentPosition не вызывается', async () => {
+  let web = 0;
+  const nav = state => ({ permissions: state === 'none' ? undefined : { query: async () => ({ state }) },
+    geolocation: { getCurrentPosition(ok) { web++; ok({ coords: { latitude: 53.5, longitude: 27.5 } }); } } });
+  assert.deepEqual(await M.silentFix({ navigator: nav('granted') }), { lat: 53.5, lon: 27.5 });
+  for (const state of ['prompt', 'denied', 'none']) assert.equal(await M.silentFix({ navigator: nav(state) }), null);
+  assert.equal(await M.silentFix({ navigator: { geolocation: nav('granted').geolocation } }), null);
+  assert.equal(web, 1);
+});
+
+async function routeScreen(rinks, { fix, silent } = {}) {
+  const { context } = loadEntry();
+  context.IceRouteModel = M;
+  vm.runInNewContext(fs.readFileSync(path.join(route, 'share.js'), 'utf8'), context);
+  vm.runInNewContext(fs.readFileSync(path.join(route, 'views.js'), 'utf8'), context);
+  const handlers = {};
+  const dialog = {
+    innerHTML: '', scrollTop: 0, setAttribute() {}, showModal() {}, close() {}, remove() {},
+    classList: { add() {} }, addEventListener: (type, fn) => { handlers[type] = fn; },
+    querySelector: () => ({ textContent: '', classList: { add() {}, remove() {} }, focus() {} }), // route
+    querySelectorAll: () => [],
+  };
+  Object.assign(context.document, {
+    createElement: () => dialog, body: { appendChild() {} }, addEventListener() {},
+    documentElement: { classList: { add() {}, remove() {} } },
+  });
+  context.Telegram = silent ? undefined : { WebApp: { initData: 'x' } };
+  context.URLSearchParams = URLSearchParams;
+  context.fetch = async () => ({ ok: true, status: 200, json: async () => ({ server_time: '2026-12-28T18:05:00Z', rinks }) });
+  let requests = 0;
+  context.CatalogGeoModel = { requestLocation(deps, done) { requests++; if (fix) done(fix); } };
+  context.navigator = silent || {};
+  context.setTimeout = () => 0;
+  context.clearTimeout = () => {};
+  vm.runInNewContext(fs.readFileSync(path.join(route, 'main.js'), 'utf8'), context);
+  const click = key => handlers.click({ target: { closest: () => ({ dataset: { ir: key } }) } });
+  context.IceRouteScreen.open('route', undefined, 'Минск');
+  for (let i = 0; i < 5; i++) await new Promise(r => setImmediate(r));
+  return { dialog, click, requests: () => requests, opened: () => context.IceRouteScreen.isOpen() };
+}
+
+const settle = async () => { for (let i = 0; i < 5; i++) await new Promise(r => setImmediate(r)); };
+const granted = north => ({ status: 'granted', lat: 53 + dLat(north), lon: 27, accuracy: 20, timestamp: Date.now() });
+
+test('на маршруте есть кнопка «Я на катке» под картой, без запроса геопозиции при открытии', async () => {
+  const s = await routeScreen([place(1, 'А', 100)]);
+  assert.match(s.dialog.innerHTML, /data-ir="locate"/);
+  assert.match(s.dialog.innerHTML, /Я на катке/);
+  assert.ok(s.dialog.innerHTML.indexOf('ir-map') < s.dialog.innerHTML.indexOf('data-ir="locate"'));
+  assert.ok(s.dialog.innerHTML.indexOf('data-ir="locate"') < s.dialog.innerHTML.indexOf('ir-card'));
+  assert.equal(s.requests(), 0);
+  assert.doesNotMatch(s.dialog.innerHTML, /Ты у катка/);
+});
+
+test('«Я на катке»: один каток в 300 м открывает его сразу', async () => {
+  const s = await routeScreen([place(1, 'Чижовка', 150), place(2, 'Другой', 3000)], { fix: granted(0) });
+  await s.click('locate');
+  await settle();
+  assert.match(s.dialog.innerHTML, /ir-title--rink" tabindex="-1"><span>Чижовка/);
+});
+
+test('«Я на катке»: два катка в 300 м дают выбор с расстоянием в метрах', async () => {
+  const s = await routeScreen([place(1, 'Первый', 120), place(2, 'Второй', -210)], { fix: granted(0) });
+  await s.click('locate');
+  await settle();
+  assert.match(s.dialog.innerHTML, /Рядом несколько катков/);
+  assert.match(s.dialog.innerHTML, /Первый<\/strong><span class="ir-note">Минск · 120 м/);
+  assert.match(s.dialog.innerHTML, /Второй<\/strong><span class="ir-note">Минск · 210 м/);
+});
+
+test('«Я на катке»: ближайший каток от 300 м до 20 км показывается карточкой', async () => {
+  const s = await routeScreen([place(1, 'Олимпик', 1400), place(2, 'Дальний', 8000)], { fix: granted(0) });
+  await s.click('locate');
+  await settle();
+  assert.match(s.dialog.innerHTML, /<strong>Ближайший каток<\/strong>/);
+  assert.match(s.dialog.innerHTML, /data-ir="rink:1"[^>]*>[\s\S]*?Олимпик<\/strong><span class="ir-note">Минск · 1,4 км/);
+  assert.doesNotMatch(s.dialog.innerHTML, /Дальний<\/strong><span class="ir-note">Минск · 8/);
+});
+
+test('«Я на катке»: дальше 20 км спокойная строка, при ошибке GPS подсказка и поддержка', async () => {
+  const far = await routeScreen([place(1, 'Ледовый', 34000, { city: 'Борисов' })], { fix: granted(0) });
+  await far.click('locate');
+  await settle();
+  assert.match(far.dialog.innerHTML, /Ближайший каток: Ледовый \(Борисов\), 34 км/);
+
+  const denied = await routeScreen([place(1, 'А', 100)], { fix: { status: 'denied' } });
+  await denied.click('locate');
+  await settle();
+  assert.match(denied.dialog.innerHTML, /Включи геолокацию, чтобы определить каток рядом/);
+  assert.doesNotMatch(denied.dialog.innerHTML, /client-support/);
+  assert.doesNotMatch(denied.dialog.innerHTML, /is-error/);
+
+  const failed = await routeScreen([place(1, 'А', 100)], { fix: { status: 'error' } });
+  await failed.click('locate');
+  await settle();
+  assert.match(failed.dialog.innerHTML, /Включи геолокацию, чтобы определить каток рядом/);
+  assert.match(failed.dialog.innerHTML, /href="\/webapp\/client-support"/);
+});
+
+test('тихая подсказка «Ты у катка» появляется только рядом с катком и ведёт на него', async () => {
+  const grantedNav = north => ({ permissions: { query: async () => ({ state: 'granted' }) },
+    geolocation: { getCurrentPosition: ok => ok({ coords: { latitude: 53 + dLat(north), longitude: 27 } }) } });
+
+  const s = await routeScreenBrowser([place(1, 'Минск-Арена', 80)], grantedNav(0));
+  assert.match(s.dialog.innerHTML, /Ты у катка «Минск-Арена» · Отметиться/);
+  await s.click('rink:1');
+  assert.match(s.dialog.innerHTML, /ir-title--rink/);
+
+  const away = await routeScreenBrowser([place(1, 'Минск-Арена', 900)], grantedNav(0));
+  assert.doesNotMatch(away.dialog.innerHTML, /Ты у катка/);
+
+  let asked = 0;
+  const prompt = await routeScreenBrowser([place(1, 'Минск-Арена', 80)], { permissions: { query: async () => ({ state: 'prompt' }) },
+    geolocation: { getCurrentPosition() { asked++; } } });
+  assert.equal(asked, 0);
+  assert.doesNotMatch(prompt.dialog.innerHTML, /Ты у катка/);
+});
+
+async function routeScreenBrowser(rinks, nav) {
+  const s = await routeScreen(rinks, { silent: nav });
+  return s;
+}
