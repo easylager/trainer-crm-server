@@ -3431,15 +3431,24 @@ class GlideGiveawayIdea(Base):
 class IceRouteVisit(Base):
     __tablename__ = "ice_route_visits"
     __table_args__ = (
-        CheckConstraint("(ice_session_id IS NULL) <> (training_date IS NULL)", name="ck_ice_route_visit_kind"),
+        CheckConstraint(
+            "(ice_session_id IS NULL) <> (training_date IS NULL) AND "
+            "(session_start IS NULL) = (ice_session_id IS NULL) AND "
+            "(session_kind IS NULL) = (ice_session_id IS NULL)",
+            name="ck_ice_route_visit_kind",
+        ),
+        UniqueConstraint("account_key", "rink_id", "session_start", "session_kind", name="uq_ice_route_slot"),
         UniqueConstraint("account_key", "ice_session_id", name="uq_ice_route_session"),
-        UniqueConstraint("account_key", "arena_id", "training_date", name="uq_ice_route_training_day"),
+        UniqueConstraint("account_key", "rink_id", "training_date", name="uq_ice_route_training_day"),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     account_key: Mapped[int] = mapped_column(BigInteger)
     arena_id: Mapped[int] = mapped_column(ForeignKey("arenas.id"))
     visited_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    rink_id: Mapped[int] = mapped_column(SmallInteger)
+    session_start: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    session_kind: Mapped[Optional[str]] = mapped_column(String(32))
     # Historical ID only: ice_sessions rows are purged after expiry.
     ice_session_id: Mapped[Optional[int]] = mapped_column(Integer)
     training_date: Mapped[Optional[date]] = mapped_column(Date)
@@ -3458,6 +3467,7 @@ class IceRouteBadge(Base):
     __table_args__ = (CheckConstraint("threshold IN (1, 3, 5, 10, 20)", name="ck_ice_route_threshold"),)
 
     account_key: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
-    arena_id: Mapped[int] = mapped_column(ForeignKey("arenas.id"), primary_key=True)
+    arena_id: Mapped[int] = mapped_column(ForeignKey("arenas.id"))
+    rink_id: Mapped[int] = mapped_column(SmallInteger, primary_key=True)
     threshold: Mapped[int] = mapped_column(SmallInteger, primary_key=True)
     awarded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

@@ -24,6 +24,7 @@ def _now() -> datetime:
 
 
 def _window(start: datetime) -> dict:
+    start = start.astimezone(UTC)
     return {"started_at": start, "confirm_from": start + _MIN_TRAINING, "expires_at": start + _MAX_TRAINING}
 
 
@@ -52,51 +53,31 @@ def _session_params(now: datetime) -> dict:
 
 
 async def summary(session: AsyncSession, account_key: int) -> dict:
-    # The first badge is minted atomically with the first visit.
-    unlocked, badges, visits = (
+    rows = (
         await session.execute(
             text("""
-                SELECT count(DISTINCT arena_id), count(*),
-                       (SELECT count(*) FROM ice_route_visits WHERE account_key = :account)
-                FROM ice_route_badges WHERE account_key = :account
+                SELECT b.rink_id, max(b.threshold) AS threshold, count(*) AS badges,
+                       (SELECT count(*) FROM ice_route_visits v
+                        WHERE v.account_key = b.account_key AND v.rink_id = b.rink_id) AS visits
+                FROM ice_route_badges b
+                WHERE b.account_key = :account
+                GROUP BY b.rink_id, b.account_key
+                ORDER BY max(b.awarded_at) DESC, b.rink_id
             """),
             {"account": account_key},
         )
-    ).one()
-    preview = []
-    if badges:
-        venues = await route_venues(session)
-        by_arena = {venue.arena_id: rink_id for rink_id, venue in venues.items()}
-        rows = (
-            await session.execute(
-                text("""
-                    SELECT b.arena_id, max(b.threshold) AS threshold,
-                           (SELECT count(*) FROM ice_route_visits v
-                            WHERE v.account_key = b.account_key AND v.arena_id = b.arena_id) AS visits,
-                           max(b.awarded_at) AS awarded_at
-                    FROM ice_route_badges b
-                    WHERE b.account_key = :account
-                    GROUP BY b.arena_id, b.account_key
-                    ORDER BY max(b.awarded_at) DESC
-                """),
-                {"account": account_key},
-            )
-        ).all()
-        for row in rows:
-            rink_id = by_arena.get(row.arena_id)
-            if rink_id is None:
-                continue
-            preview.append({
-                "file": f"badges/{rink_id:02d}/{row.threshold:02d}.svg",
-                "visits": row.visits,
-            })
+    ).all()
+    # The first badge is minted atomically with the first visit.
     return {
-        "visits": visits,
-        "rinks_unlocked": unlocked,
-        "badges_unlocked": badges,
+        "visits": sum(row.visits for row in rows),
+        "rinks_unlocked": len(rows),
+        "badges_unlocked": sum(row.badges for row in rows),
         "rinks_total": len(RINKS),
         "badges_total": len(RINKS) * len(THRESHOLDS),
-        "preview": preview,
+        "preview": [
+            {"file": f"badges/{row.rink_id:02d}/{row.threshold:02d}.svg", "visits": row.visits}
+            for row in rows
+        ],
     }
 
 
@@ -135,7 +116,7 @@ async def ice_route(session: AsyncSession, account_key: int, *, only_arena: int 
         (
             await session.execute(
                 text("""
-                    SELECT arena_id, count(*) FROM ice_route_visits WHERE account_key = :account GROUP BY arena_id
+                    SELECT rink_id, count(*) FROM ice_route_visits WHERE account_key = :account GROUP BY rink_id
                 """),
                 {"account": account_key},
             )
@@ -155,12 +136,12 @@ async def ice_route(session: AsyncSession, account_key: int, *, only_arena: int 
     awards = defaultdict(list)
     for badge in await session.execute(
         text("""
-            SELECT arena_id, threshold, awarded_at FROM ice_route_badges
+            SELECT rink_id, threshold, awarded_at FROM ice_route_badges
             WHERE account_key = :account ORDER BY threshold
         """),
         {"account": account_key},
     ):
-        awards[badge.arena_id].append(badge)
+        awards[badge.rink_id].append(badge)
 
     rinks = []
     for rink in RINKS:
@@ -178,9 +159,9 @@ async def ice_route(session: AsyncSession, account_key: int, *, only_arena: int 
                 "url": rink.url,
                 "center": venue.center if venue else None,
                 "sessions": schedules[arena_id],
-                "visits": counts.get(arena_id, 0),
+                "visits": counts.get(rink.id, 0),
                 "rewards": [_reward(rink, t) for t in THRESHOLDS],
-                "badges": [_badge(rink, b.threshold, b.awarded_at) for b in awards[arena_id]],
+                "badges": [_badge(rink, b.threshold, b.awarded_at) for b in awards[rink.id]],
                 "pending_training": _window(pending[arena_id]) if arena_id in pending else None,
             }
         )
@@ -203,14 +184,43 @@ def _check_point(venue: Venue, neighbour: Venue | None, latitude: float, longitu
         raise CheckinError("outside_rink")
 
 
-async def _training(session: AsyncSession, venue: Venue, account: int, now: datetime, today: date) -> dict | None:
+async def _check_travel(session: AsyncSession, account: int, venue: Venue, now: datetime) -> None:
+    # Only public rink centres and server times, never the user's GPS fix.
+    last = (
+        await session.execute(
+            text("""
+                SELECT a.latitude, a.longitude, recent.at_time
+                FROM (
+                    SELECT arena_id, visited_at AS at_time FROM ice_route_visits WHERE account_key = :account
+                    UNION ALL
+                    SELECT arena_id, started_at FROM ice_route_pending_trainings WHERE account_key = :account
+                ) recent
+                JOIN arenas a ON a.id = recent.arena_id
+                WHERE recent.arena_id <> :arena AND a.latitude IS NOT NULL AND a.longitude IS NOT NULL
+                ORDER BY recent.at_time DESC LIMIT 1
+            """),
+            {"account": account, "arena": venue.arena_id},
+        )
+    ).first()
+    if not last or not venue.center:
+        return
+    lat, lon = venue.center
+    metres = hypot((lat - last.latitude) * 111300, (lon - last.longitude) * 111300 * cos(radians(lat)))
+    # Allow both 150 m check-in radii and a generous 250 km/h between venues.
+    if metres > 300 + max(0, (now - last.at_time).total_seconds()) * 250 / 3.6:
+        raise CheckinError("impossible_travel")
+
+
+async def _training(
+    session: AsyncSession, venue: Venue, rink_id: int, account: int, now: datetime, today: date
+) -> dict | None:
     key = {"account": account, "arena": venue.arena_id}
     if await session.scalar(
         text("""
             SELECT 1 FROM ice_route_visits
-            WHERE account_key = :account AND arena_id = :arena AND training_date = :today
+            WHERE account_key = :account AND rink_id = :rink AND training_date = :today
         """),
-        {**key, "today": today},
+        {"account": account, "rink": rink_id, "today": today},
     ):
         raise CheckinError("training_already_counted")
 
@@ -245,7 +255,7 @@ async def _training(session: AsyncSession, venue: Venue, account: int, now: date
 
 async def _mass_session(
     session: AsyncSession, venue: Venue, now: datetime, measured_at: datetime, session_id: int | None
-) -> int:
+) -> tuple[int, datetime, str]:
     if venue.schedule_mode == "season_closed":
         raise CheckinError("no_active_session")
     slot = (
@@ -263,7 +273,7 @@ async def _mass_session(
     ).first()
     if not slot or measured_at < slot.starts_at_utc:
         raise CheckinError("no_active_session")
-    return slot.id
+    return slot.id, slot.starts_at_utc, slot.kind
 
 
 async def checkin(
@@ -281,7 +291,7 @@ async def checkin(
     # Serialize even the first measurement and concurrent mass/training awards.
     await session.execute(
         text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
-        {"key": f"ice-route:{account_key}:{arena_id}"},
+        {"key": f"ice-route:{account_key}"},
     )
     now = _now()
     # Часы телефона могут спешить на десятки секунд: пускаем замер до минуты вперёд.
@@ -295,31 +305,33 @@ async def checkin(
     neighbour = venues.get(_NEIGHBOURS.get(rink.id, -1))
     _check_point(venue, neighbour, latitude, longitude, accuracy)
 
-    training_date = None
+    await _check_travel(session, account_key, venue, now)
+    training_date = session_start = session_kind = None
     if mode == "training":
         if session_id is not None:
             raise CheckinError("unexpected_session")
         training_date = now.astimezone(resolve_arena_timezone(venue.timezone)).date()
-        if window := await _training(session, venue, account_key, now, training_date):
+        if window := await _training(session, venue, rink.id, account_key, now, training_date):
             return {"status": "pending", "pending_training": window}
     else:
-        session_id = await _mass_session(session, venue, now, measured_at, session_id)
+        session_id, session_start, session_kind = await _mass_session(session, venue, now, measured_at, session_id)
 
-    key = {"account": account_key, "arena": arena_id}
+    key = {"account": account_key, "arena": arena_id, "rink": rink.id}
     visit = await session.scalar(
         text("""
-            INSERT INTO ice_route_visits (account_key, arena_id, visited_at, ice_session_id, training_date)
-            VALUES (:account, :arena, :now, :slot, :day)
+            INSERT INTO ice_route_visits
+                (account_key, arena_id, rink_id, visited_at, ice_session_id, training_date, session_start, session_kind)
+            VALUES (:account, :arena, :rink, :now, :slot, :day, :start, :kind)
             ON CONFLICT DO NOTHING RETURNING id
         """),
-        {**key, "now": now, "slot": session_id, "day": training_date},
+        {**key, "now": now, "slot": session_id, "day": training_date, "start": session_start, "kind": session_kind},
     )
     if visit is None:
         raise CheckinError("training_already_counted" if training_date else "session_already_counted")
 
     count = await session.scalar(
         text("""
-            SELECT count(*) FROM ice_route_visits WHERE account_key = :account AND arena_id = :arena
+            SELECT count(*) FROM ice_route_visits WHERE account_key = :account AND rink_id = :rink
         """),
         key,
     )
@@ -327,9 +339,9 @@ async def checkin(
     if count in THRESHOLDS:
         inserted = await session.scalar(
             text("""
-                INSERT INTO ice_route_badges (account_key, arena_id, threshold, awarded_at)
-                VALUES (:account, :arena, :threshold, :now)
-                ON CONFLICT (account_key, arena_id, threshold) DO NOTHING
+                INSERT INTO ice_route_badges (account_key, arena_id, rink_id, threshold, awarded_at)
+                VALUES (:account, :arena, :rink, :threshold, :now)
+                ON CONFLICT (account_key, rink_id, threshold) DO NOTHING
                 RETURNING threshold
             """),
             {**key, "now": now, "threshold": count},

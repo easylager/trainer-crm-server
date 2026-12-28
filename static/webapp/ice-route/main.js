@@ -4,6 +4,7 @@
   const M = root.IceRouteModel;
   const V = root.IceRouteViews;
   const share = root.IceRouteShare;
+  if (!M || !V || !share) return;
   const tg = () => root.Telegram?.WebApp;
   const credential = () => root.MiniAppRuntime?.getCredential() || tg()?.initData ||
     new URLSearchParams(location.search).get('init_data') || '';
@@ -23,12 +24,13 @@
     return result;
   }
 
-  let summary, profile, clubs, meChanged, entryVersion = 0;
+  let summary, profile, clubs, meChanged, entryVersion = 0, summaryVersion = 0;
   function refreshMe(onChange) {
     meChanged = onChange;
     const version = ++entryVersion;
+    const request = ++summaryVersion;
     api('ice-route/summary').then(data => {
-      if (version !== entryVersion) return;
+      if (request !== summaryVersion) return;
       summary = data;
       onChange();
     }).catch(() => {});
@@ -75,7 +77,7 @@
   };
   let dialog, stack, rinks, offset, loadId = 0, timer, busy = false;
   let renderJob, fileUrl, file;
-  const current = () => stack?.at(-1);
+  const current = () => stack?.[stack.length - 1];
   const now = () => Date.now() + offset;
   const find = id => rinks?.find(r => r.rink_id === id);
   const rewardFor = (r, page) => r.rewards.find(b => b.threshold === page.threshold);
@@ -100,7 +102,16 @@
       const r = find(current().id);
       dialog.querySelector('#ir-message').value = M.invitation(r, event.target.value) + '\n' + r.url;
     });
-    dialog.showModal();
+    if (typeof dialog.showModal === 'function') dialog.showModal();
+    else {
+      dialog.setAttribute('open', '');
+      dialog.setAttribute('role', 'dialog');
+      dialog.setAttribute('aria-modal', 'true');
+      dialog.classList.add('ir-fallback');
+      dialog.addEventListener('keydown', event => {
+        if (event.key === 'Escape') { event.preventDefault(); back(); }
+      });
+    }
     document.documentElement.classList.add('ir-active');
     root.MiniAppBack?.set(back);
     reload();
@@ -116,7 +127,7 @@
   function close() {
     clean();
     ++loadId;
-    dialog.close();
+    if (typeof dialog.close === 'function') dialog.close();
     dialog.remove();
     dialog = stack = rinks = null;
     document.documentElement.classList.remove('ir-active');
@@ -139,10 +150,11 @@
 
   function updateEntries() {
     if (meChanged) {
+      ++summaryVersion;
       const stats = M.stats(rinks);
       const preview = rinks.filter(r => r.badges.length)
-        .sort((a, b) => Date.parse(b.badges.at(-1).awarded_at) - Date.parse(a.badges.at(-1).awarded_at))
-        .map(r => ({ file: r.badges.at(-1).file, visits: r.visits }));
+        .sort((a, b) => Date.parse(b.badges[b.badges.length - 1].awarded_at) - Date.parse(a.badges[a.badges.length - 1].awarded_at))
+        .map(r => ({ file: r.badges[r.badges.length - 1].file, visits: r.visits }));
       summary = { ...stats, preview };
       meChanged();
     }
@@ -279,6 +291,8 @@
   async function check(page, r, session) {
     if (busy) return;
     busy = true;
+    // Даже во время запроса GPS старый GET не должен заменять карточку под чекином.
+    ++loadId;
     const mode = page.mode;
     const notice = dialog.querySelector('#ir-notice');
     notice.textContent = 'Проверяю геопозицию…';
@@ -290,7 +304,6 @@
       if (page !== current()) return;
       const body = M.checkin(r, mode, session, fix, offset);
       notice.textContent = 'Проверяю визит…';
-      ++loadId;
       const result = await api('ice-route/checkin', body);
       if (!rinks?.includes(r)) {
         if (meChanged) refreshMe(meChanged);
@@ -346,9 +359,11 @@
         const ids = arg.split(',').map(Number);
         return ids.length === 1 ? push('rink', { id: ids[0] }) : push('group', { ids });
       }
-      case 'rink':
-        if (stack.at(-2)?.screen === 'rink' && stack.at(-2).id === Number(arg)) return back();
+      case 'rink': {
+        const previous = stack[stack.length - 2];
+        if (previous?.screen === 'rink' && previous.id === Number(arg)) return back();
         return push('rink', { id: Number(arg) });
+      }
       case 'badge': return push('badge', { id: Number(arg), threshold: Number(level) });
       case 'mass':
       case 'training': page.mode = key; page.success = ''; return paint(dialog.scrollTop);

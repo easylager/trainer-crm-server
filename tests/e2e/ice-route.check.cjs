@@ -1,6 +1,6 @@
 /* node tests/e2e/ice-route.check.cjs (Playwright). Страницы и SVG с диска, Telegram и API изолированы. */
 'use strict';
-const { chromium } = require('playwright');
+const { chromium, webkit } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
@@ -15,6 +15,7 @@ async function run(browser) {
   const stamp = Date.now();
   const iso = minutes => new Date(stamp + minutes * 60000).toISOString();
   let elapsed = 0;
+  let failViews = false, holdReload, holdSummary, sixMedals = false;
   const rinks = manifest.map(r => ({
     ...r, rink_id: r.id, arena_id: 100 + r.id, center: [53.9, 27.5], visits: 0, badges: [],
     rewards: r.rewards.map((title, i) => {
@@ -32,15 +33,22 @@ async function run(browser) {
       LocationManager: {
         isInited: false, isLocationAvailable: false,
         init(cb) { this.isInited = this.isLocationAvailable = true; cb(); },
-        getLocation(cb) { cb({ latitude: 53.9, longitude: 27.5, horizontal_accuracy: 12 }); },
+        getLocation(cb) {
+          const deliver = () => cb({ latitude: 53.9, longitude: 27.5, horizontal_accuracy: 12 });
+          if (window.delayGPS) window.deliverGPS = deliver;
+          else deliver();
+        },
       },
     } };
   });
-  await page.route('**/*', route => {
+  await page.route('**/*', async route => {
     const request = route.request();
     const url = new URL(request.url());
+    // WebKit routes blob: through Playwright too. Let it decode our in-memory PNG.
+    if (url.protocol === 'blob:' && url.origin === 'https://glide.test') return route.continue();
     if (url.origin !== 'https://glide.test') return route.abort();
     const p = url.pathname;
+    if (failViews && p.endsWith('/ice-route/views.js')) return route.abort();
     const json = data => route.fulfill({ json: data });
     if (p.startsWith('/api/')) {
       if (/\/(ice-route|hockey\/profile)/.test(p) && request.headers()['x-telegram-init-data'] !== 'test-account') {
@@ -48,8 +56,14 @@ async function run(browser) {
       }
       if (p.endsWith('/client/me')) return json({ name: 'Максим', city: 'Минск', rows: { family: { people: [{ active: true }] } } });
       if (p.endsWith('/hockey/profile')) return json(profile);
-      if (p.endsWith('/ice-route/summary')) return json(model.stats(rinks));
+      if (p.endsWith('/ice-route/summary')) {
+        const snapshot = model.stats(rinks);
+        if (holdSummary) await holdSummary;
+        if (sixMedals) snapshot.preview = rinks.slice(0, 6).map(r => ({ file: r.rewards[0].file, visits: 12 }));
+        return json(snapshot);
+      }
       if (p.endsWith('/ice-route')) {
+        if (holdReload) await holdReload;
         const id = url.searchParams.get('arena_id');
         return json({ rinks: id ? rinks.filter(r => r.arena_id === Number(id)) : rinks, server_time: iso(elapsed) });
       }
@@ -86,8 +100,19 @@ async function run(browser) {
     if (process.env.IR_SHOTS) await page.screenshot({ animations: 'disabled', path: path.join(process.env.IR_SHOTS, name + '.png') });
   };
   try {
+    // A missing optional bundle must leave the profile usable.
+    failViews = true;
     await page.goto('https://glide.test/webapp/client-me');
-    await entry('route').getByText('Отметь первый визит на катке').waitFor();
+    await page.locator('#meRoot [data-block="header"]').waitFor();
+    assert.equal(await entry('route').count(), 0);
+    failViews = false;
+
+    let releaseSummary, releaseReload;
+    holdSummary = new Promise(resolve => { releaseSummary = resolve; });
+    const summarySent = page.waitForRequest(req => req.url().endsWith('/ice-route/summary'));
+    await page.goto('https://glide.test/webapp/client-me');
+    await summarySent;
+    await entry('route').waitFor();
     await shot('me');
     await entry('route').click();
     await page.locator('.ir-pin').first().waitFor();
@@ -102,13 +127,28 @@ async function run(browser) {
     await page.fill('#ir-date', '2027-01-02T17:00');
     assert.match(await page.inputValue('#ir-message'), /02\.01\.2027 в 17:00 по Минску/);
     await click('back');
+    // Schedule refresh finishes while the native permission prompt is open.
+    holdReload = new Promise(resolve => { releaseReload = resolve; });
+    const requested = page.waitForRequest(req => req.url().endsWith('/ice-route'));
+    await click('reload');
+    await requested;
+    await page.evaluate(() => { window.delayGPS = true; });
     await click('check:888');
+    const refreshed = page.waitForResponse(res => res.url().endsWith('/ice-route'));
+    releaseReload();
+    holdReload = null;
+    await (await refreshed).finished();
+    await page.evaluate(() => window.deliverGPS());
     await page.getByText('Новая награда!').waitFor();
+    const stale = page.waitForResponse(res => res.url().endsWith('/ice-route/summary'));
+    releaseSummary();
+    holdSummary = null;
+    await (await stale).finished();
     assert.equal(posts[0].session_id, 888);
     assert.equal(posts[0].accuracy, 12);
     await click('export');
     await page.locator('#ir-preview img').waitFor();
-    assert.equal(await page.locator('#ir-preview img').evaluate(img => img.naturalWidth), 800);
+    assert.equal(await page.locator('#ir-preview img').evaluate(async img => { await img.decode(); return img.naturalWidth; }), 800);
     await shot('png');
     await click('close');
     assert.match(await entry('route').textContent(), /1 визит/);
@@ -159,6 +199,34 @@ async function run(browser) {
     await page.locator('.ir-plq', { hasText: 'Лиги' }).getByText('1', { exact: true }).waitFor();
     await page.getByText('Знаток сезона 2025/26').waitFor();
     await shot('crowns');
+    await click('close');
+    profile.crowns = [];
+    profile.titles = [];
+    sixMedals = true;
+    await page.addInitScript(() => {
+      HTMLDialogElement.prototype.showModal = undefined;
+      HTMLDialogElement.prototype.close = undefined;
+      Array.prototype.at = undefined;
+    });
+    await page.reload();
+    const pills = entry('awards').locator('.ir-pill');
+    await pills.nth(5).waitFor();
+    for (const width of [320, 375, 430]) {
+      await page.setViewportSize({ width, height: 640 });
+      assert.equal(await pills.last().evaluate(pill => {
+        const bounds = pill.closest('.ir-awards-card__row').getBoundingClientRect();
+        const rect = pill.getBoundingClientRect();
+        return rect.right <= bounds.right && rect.top >= bounds.top;
+      }), true, 'last medal clipped at ' + width);
+    }
+    await entry('route').click();
+    await page.locator('dialog.ir-fallback .ir-pin').first().waitFor();
+    await click('rink:0');
+    await click('back');
+    await click('close');
+    await entry('awards').click();
+    await page.locator('.ir-shelf__tile').first().waitFor();
+    await click('close');
     assert.deepEqual(errors, []);
   } catch (e) {
     console.error(errors, (await page.locator('body').innerText()).slice(-650));
@@ -167,7 +235,7 @@ async function run(browser) {
 }
 
 (async () => {
-  const browser = await chromium.launch();
+  const browser = await (process.env.IR_BROWSER === 'webkit' ? webkit : chromium).launch();
   try { await run(browser); } finally { await browser.close(); }
   console.log('Ice route OK');
 })();

@@ -1,6 +1,7 @@
 (function (root) {
   'use strict';
   const M = root.IceRouteModel;
+  if (!M || !root.IceRouteShare) return;
   const { asset } = root.IceRouteShare;
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c =>
     ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -94,7 +95,7 @@
     const mark = catalog && r.center && r.visits && !r.pending_training
       ? '<span class="ir-mark">Отметить визит</span>' : '';
     const sub = catalog ? tip : esc(r.city) + ' · ' + (r.visits ? M.visits(r.visits) : esc(r.address));
-    return action('rink:' + r.rink_id, `${picture(r.badges.at(-1) || r.rewards[0], !catalog)}
+    return action('rink:' + r.rink_id, `${picture(r.badges[r.badges.length - 1] || r.rewards[0], !catalog)}
       <span><strong>${title}</strong>${note(sub)}${mark}</span>${chevron}`, 'ir-row' + (catalog ? ' ir-catalog' : ''));
   }
 
@@ -175,7 +176,7 @@
   function album(rinks) {
     const s = M.stats(rinks);
     const tiles = M.collection(rinks).map(r => {
-      const best = r.badges.length ? r.rewards.filter(b => M.earned(r, b)).at(-1) : r.rewards[0];
+      const best = r.badges[r.badges.length - 1] || r.rewards[0];
       return action('rink:' + r.rink_id,
         `<span class="ir-medal${r.visits ? '' : ' is-dim'}">${picture(best, true)}${r.visits ? pill(r.visits) : ''}</span>
         <span class="ir-shelf__n">${esc(r.name)}</span>${ledge}`,

@@ -329,3 +329,71 @@ async def test_existing_badge_row_is_not_awarded_twice(client, db_session):
         text("SELECT count(*) FROM ice_route_badges WHERE arena_id = :aid"), {"aid": aid}
     )
     assert badges == 1
+
+
+async def test_republished_mass_session_does_not_count_twice(client, db_session):
+    aid = await _arena(db_session, 1)
+    original = await _insert_session(db_session, aid, starts_at=NOW)
+    assert (await client.post(POST, json=_fix(aid, session_id=original))).status_code == 200
+    await db_session.execute(text("DELETE FROM ice_sessions WHERE id=:id"), {"id": original})
+    replacement = await _insert_session(db_session, aid, starts_at=NOW)
+    assert original != replacement
+    duplicate = await client.post(POST, json=_fix(aid, session_id=replacement))
+    assert duplicate.status_code == 409
+    assert duplicate.json()["detail"] == "session_already_counted"
+    assert (await client.get(SUMMARY)).json()["visits"] == 1
+
+
+@pytest.mark.parametrize("mode", ["mass", "training"])
+async def test_impossible_travel_between_rinks(client, db_session, monkeypatch, mode):
+    nearby = await _arena(db_session, 1)
+    distant = await _arena(db_session, 2, lat=LAT - 2)
+    await _insert_session(db_session, nearby, starts_at=NOW)
+    assert (await client.post(POST, json=_fix(nearby, mode))).status_code == 200
+    far_fix = _fix(distant, "training", latitude=LAT - 2)
+    denied = await client.post(POST, json=far_fix)
+    assert denied.status_code == 422
+    assert denied.json()["detail"] == "impossible_travel"
+    assert (await _rinks(client))[2]["pending_training"] is None
+    assert (await client.post(POST, json=far_fix, headers=_auth(6555555552))).status_code == 200
+    monkeypatch.setattr(ice_route, "_now", lambda: NOW + timedelta(hours=2))
+    allowed = await client.post(POST, json=_fix(distant, "training", latitude=LAT - 2))
+    assert allowed.json()["status"] == "pending"
+
+
+async def test_unpublished_and_remapped_rink_keeps_progress(client, db_session, monkeypatch):
+    aid = await _arena(db_session, 1)
+    await _insert_session(db_session, aid, starts_at=NOW)
+    assert (await client.post(POST, json=_fix(aid))).status_code == 200
+    before = (await client.get(SUMMARY)).json()
+    await db_session.execute(text("UPDATE arenas SET is_active=false WHERE id=:aid"), {"aid": aid})
+    hidden = (await _rinks(client))[1]
+    assert hidden["arena_id"] is None and hidden["center"] is None
+    assert hidden["visits"] == 1 and hidden["badges"][0]["threshold"] == 1
+    assert (await client.get(SUMMARY)).json() == before
+    assert (await client.post(POST, json=_fix(aid))).status_code == 404
+    replacement = await _arena(db_session, 1)
+    monkeypatch.setattr(ice_route, "_now", lambda: NOW + timedelta(hours=1))
+    await _insert_session(db_session, replacement, starts_at=ice_route._now())
+    second = (await client.post(POST, json=_fix(replacement))).json()
+    assert second["visits"] == 2 and second["new_badge"] is None
+    assert (await client.get(SUMMARY)).json()["rinks_unlocked"] == 1
+
+
+async def test_migration_limits_lock_wait(db_session, monkeypatch):
+    from importlib import import_module
+
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+
+    migration = import_module("migrations.versions.0346_ice_route")
+
+    def migrate(conn):
+        monkeypatch.setattr(migration, "op", Operations(MigrationContext.configure(conn)))
+        conn.execute(text("CREATE SCHEMA ice_route_migration_test"))
+        conn.execute(text("SET LOCAL search_path = ice_route_migration_test, public"))
+        migration.upgrade()
+        assert conn.scalar(text("SHOW lock_timeout")) == "3s"
+        migration.downgrade()
+
+    await (await db_session.connection()).run_sync(migrate)

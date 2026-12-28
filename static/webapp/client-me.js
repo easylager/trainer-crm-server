@@ -457,7 +457,12 @@
   var BLOCKS = ['header', 'stats', 'route', 'tiles', 'ice', 'app'];
 
   function blockParts(m) {
-    var route = root.IceRoute ? root.IceRoute.entries() : '';
+    var route = '';
+    try {
+      if (root.IceRoute) route = root.IceRoute.entries();
+    } catch (err) {
+      if (root.console) root.console.warn('IceRoute entries unavailable', err);
+    }
     return {
       header: { key: JSON.stringify(m.header), html: headerHtml(m.header) },
       stats: { key: JSON.stringify(m.stats), html: statsHtml(m.stats) },
