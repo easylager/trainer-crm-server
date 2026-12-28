@@ -224,3 +224,73 @@ test('стенд «Кто кого» догружает клубы, если и�
   assert.match(load, /if \(!clubs\) \{[\s\S]*api\('hockey\/clubs'\)/);
   assert.match(main, /\|\| \(!clubs && !clubsTried\)\) loadHockey\(\)/);
 });
+
+test('у каждой серверной ошибки чекина есть понятный текст', () => {
+  const source = fs.readFileSync(path.resolve(__dirname, '../../src/application/ice_route.py'), 'utf8');
+  const codes = new Set([...source.matchAll(/CheckinError\(([^)]*)\)/g)].flatMap(m => [...m[1].matchAll(/"(\w+)"/g)].map(c => c[1])));
+  assert.ok(codes.size >= 10);
+  for (const code of [...codes, ...Object.values(geo.GEO_STATUS).filter(s => s !== 'granted'), 'network', 'invalid', 'rate_limited', 'auth']) {
+    assert.ok(M.errors[code], code);
+  }
+});
+
+test('тексты маршрута без длинных тире и рудиментов прототипа', () => {
+  for (const file of ['main.js', 'views.js', 'model.js', 'share.js']) {
+    const text = fs.readFileSync(path.join(route, file), 'utf8');
+    assert.doesNotMatch(text, /—/, file);
+    assert.doesNotMatch(text, /Обновить расписание|Открыть в Glide|Все ачивки/, file);
+  }
+});
+
+test('старый Telegram и обычный браузер сразу идут в navigator.geolocation', () => {
+  let fix;
+  const telegram = { isVersionAtLeast: () => false, LocationManager: { isInited: false, isLocationAvailable: false, init() {}, getLocation() {} } };
+  const navigator = { geolocation: { getCurrentPosition(ok) { ok({ coords: { latitude: 53, longitude: 27, accuracy: 8 }, timestamp: 1 }); } } };
+  geo.requestLocation({ telegram, navigator }, result => { fix = result; });
+  assert.equal(fix.source, 'web');
+});
+
+test('сбой или молчание Telegram при чекине переключается на navigator.geolocation', () => {
+  const navigator = { geolocation: { getCurrentPosition(ok) { ok({ coords: { latitude: 53, longitude: 27, accuracy: 8 }, timestamp: 1 }); } } };
+  const run = (LocationManager, extra = {}) => {
+    let fix;
+    geo.requestLocation({ telegram: { LocationManager }, navigator, requireAccuracy: true, maxAccuracy: 60, ...extra }, r => { fix = r; });
+    return fix;
+  };
+  assert.equal(run({ isInited: true, getLocation(cb) { cb(null); } }).source, 'web');
+  assert.equal(run({ isInited: true, getLocation() { throw new Error('x'); } }).source, 'web');
+  assert.equal(run({ isInited: false, init() {}, getLocation() {} }, { setTimeout: fn => { fn(); return 1; } }).source, 'web');
+  assert.equal(run({ isInited: true, isAccessGranted: true, getLocation() {} }, { setTimeout: fn => { fn(); return 1; } }).source, 'web');
+  assert.equal(run({ isInited: true, getLocation(cb) { cb({ latitude: 53, longitude: 27, horizontal_accuracy: 90 }); } }).accuracy, 8);
+  const denied = run({ isInited: true, isAccessRequested: true, isAccessGranted: false, getLocation(cb) { cb(null); }, openSettings() {} });
+  assert.equal(denied.status, 'denied');
+  assert.equal(denied.canOpenSettings, true);
+});
+
+test('устаревший замер и засчитанный сеанс', () => {
+  assert.equal(M.isStale({ timestamp: 100000 }, 150000), false);
+  assert.equal(M.isStale({ timestamp: 100000 }, 170000), true);
+  const r = { ...rink(), sessions: [{ session_id: 5 }] };
+  M.applyResult(r, { status: 'counted', session_id: 5, visits: 1 });
+  assert.equal(r.sessions[0].counted, true);
+  assert.equal(M.localInput('2026-12-28T18:10:00Z'), '2026-12-28T21:10');
+});
+
+test('каток без координат не предлагает чекин, а страница катка скрыта на самой арене', () => {
+  const V = loadViews();
+  const now = Date.parse('2026-12-28T18:30:00Z');
+  const r = { ...rink(), center: [53, 27], url: 'https://glideclub.by/p/x',
+    sessions: [{ session_id: 1, starts_at: '2026-12-28T18:00:00Z', ends_at: '2026-12-28T19:00:00Z' }] };
+  const page = V.rink(r, { mode: 'mass' }, now);
+  assert.match(page, /data-ir="arena"/);
+  assert.match(page, /data-ir="check:1"/);
+  const here = V.rink(r, { mode: 'mass', onArena: true }, now);
+  assert.doesNotMatch(here, /data-ir="(arena|invite)"/);
+  const lost = V.rink({ ...r, center: null }, { mode: 'mass' }, now);
+  assert.doesNotMatch(lost, /data-ir="check/);
+  assert.ok(lost.includes(M.errors.missing_coordinates));
+  const hidden = V.rink({ ...r, arena_id: null, center: null }, { mode: 'mass' }, now);
+  assert.doesNotMatch(hidden, /data-ir="(arena|check)/);
+  const done = V.rink({ ...r, sessions: [{ ...r.sessions[0], counted: true }] }, { mode: 'mass' }, now);
+  assert.doesNotMatch(done, /data-ir="check/);
+});

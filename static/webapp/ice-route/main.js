@@ -17,10 +17,21 @@
       options.method = 'POST';
       options.body = JSON.stringify(body);
     }
-    const response = await fetch('/api/webapp/client/' + path, options);
+    let response;
+    try {
+      response = await fetch('/api/webapp/client/' + path, options);
+    } catch {
+      throw new Error('network');
+    }
     if (response.status === 401 || response.status === 403) throw new Error('auth');
-    const result = await response.json();
-    if (!response.ok) throw new Error(result.detail);
+    if (response.status === 429) throw new Error('rate_limited');
+    let result;
+    try {
+      result = await response.json();
+    } catch {
+      throw new Error('server');
+    }
+    if (!response.ok) throw new Error(typeof result.detail === 'string' ? result.detail : response.status === 422 ? 'invalid' : 'server');
     return result;
   }
 
@@ -82,9 +93,13 @@
   const find = id => rinks?.find(r => r.rink_id === id);
   const rewardFor = (r, page) => r.rewards.find(b => b.threshold === page.threshold);
 
-  function open(screen, id) {
+  let homeCity = 'Минск';
+  const cityKey = city => String(city || '').trim().toLowerCase().replace(/ё/g, 'е');
+
+  function open(screen, id, city) {
     if (dialog) return;
-    stack = [{ screen, id, tab: 'album', city: 'Минск' }];
+    if (city) homeCity = city;
+    stack = [{ screen, id, tab: 'album', city: homeCity }];
     rinks = null;
     dialog = document.createElement('dialog');
     dialog.className = 'ir';
@@ -99,8 +114,7 @@
     });
     dialog.addEventListener('input', event => {
       if (event.target.id !== 'ir-date') return;
-      const r = find(current().id);
-      dialog.querySelector('#ir-message').value = M.invitation(r, event.target.value) + '\n' + r.url;
+      setInvite(event.target.value);
     });
     if (typeof dialog.showModal === 'function') dialog.showModal();
     else {
@@ -144,7 +158,7 @@
 
   function push(screen, params = {}) {
     current().scroll = dialog.scrollTop;
-    stack.push({ screen, tab: 'album', city: 'Минск', ...params });
+    stack.push({ screen, tab: 'album', city: homeCity, ...params });
     paint();
   }
 
@@ -174,6 +188,11 @@
       if (request !== loadId) return;
       offset = Date.parse(data.server_time) - Date.now();
       rinks = data.rinks;
+      // Город из профиля может не совпасть с городами маршрута: тогда показываем всю Беларусь.
+      const match = rinks.find(r => cityKey(r.city) === cityKey(homeCity));
+      const resolved = match ? match.city : '';
+      for (const page of stack) if (page.city === homeCity) page.city = resolved;
+      homeCity = resolved;
       updateEntries();
     } catch (err) {
       if (request !== loadId) return;
@@ -209,22 +228,26 @@
         if ((!profile && !hockeyError) || (!clubs && !clubsTried)) loadHockey();
         return tabs + (profile ? V.game(profile, clubs) : hockeyError
           ? V.card('Не удалось загрузить награды.' + V.action('retry-game', 'Повторить') + V.action('play', 'Открыть игру'))
-          : 'Загружаю награды…');
+          : '<p class="ir-loading">Загружаем награды…</p>');
       }
     }
     if (loadError) return tabs + V.card(loadError + V.action('reload', 'Повторить'));
-    if (!rinks) return tabs + 'Загружаю катки…';
+    if (!rinks) return tabs + '<p class="ir-loading">Загружаем катки…</p>';
     const r = find(page.id);
     switch (page.screen) {
       case 'route': return V.route(rinks, page, now());
       case 'group': return V.list(rinks.filter(item => page.ids.includes(item.rink_id)));
       case 'awards': return tabs + V.album(rinks);
-      case 'export': return '<div id="ir-preview" role="status">Готовлю PNG…</div>';
-      case 'invite': return V.invitation(r);
-      case 'badge': return V.badge(r, rewardFor(r, page), page.won);
+      case 'export': return '<div id="ir-preview" role="status">Готовим картинку…</div>';
+      case 'invite': return V.invitation(r, now());
+      case 'badge': {
+        const previous = stack[stack.length - 2];
+        return V.badge(r, rewardFor(r, page), page.won, previous?.screen === 'rink' && previous.id === r.rink_id);
+      }
       case 'rink':
         if (!r || (stack.length === 1 && r.arena_id !== arenaId)) return V.card('Каток пока недоступен.');
         if (!page.mode) page.mode = M.training(r, now()) === 'start' ? 'mass' : 'training';
+        page.onArena = !!arenaId && r.arena_id === arenaId;
         return V.rink(r, page, now());
     }
   }
@@ -232,8 +255,13 @@
   function paint(scroll = 0) {
     clean();
     const page = current();
-    const prev = stack.length > 1 ? V.action('back', '‹', 'ir-round', 'aria-label="Назад"') : '<span></span>';
-    dialog.innerHTML = `<div class="ir-top">${prev}<h2 id="ir-title" tabindex="-1">${titles[page.screen]}</h2>
+    const native = root.MiniAppBack?.isNative?.();
+    const prev = stack.length > 1 && !native ? V.action('back', '‹', 'ir-round', 'aria-label="Назад"') : '<span></span>';
+    const shown = page.screen === 'rink' ? (find(page.id) || (arenaRink?.rink_id === page.id ? arenaRink : null)) : null;
+    const title = shown
+      ? `<h2 id="ir-title" class="ir-title--rink" tabindex="-1"><span>${V.esc(shown.name)}</span><small>${V.esc([shown.city, shown.address].filter(Boolean).join(' · '))}</small></h2>`
+      : `<h2 id="ir-title" tabindex="-1">${titles[page.screen]}</h2>`;
+    dialog.innerHTML = `<div class="ir-top">${prev}${title}
       ${V.action('close', '×', 'ir-round', 'aria-label="Закрыть"')}</div><div class="ir-body">${content(page)}</div>`;
     dialog.querySelector('h2').focus({ preventScroll: true });
     dialog.scrollTop = scroll;
@@ -269,41 +297,61 @@
       const inTelegram = !!tg()?.initData;
       box.innerHTML = `<img alt="Карточка для отправки" src="${fileUrl}">
         ${canShare ? V.action('share', 'Отправить другу', 'ir-primary') : ''}
-        ${inTelegram ? '' : `<a class="ir-btn" href="${fileUrl}" download="Glide.png">Скачать PNG</a>`}
-        <p class="ir-note">${inTelegram ? 'Удерживай картинку, чтобы сохранить её.' : 'Или удерживай картинку, чтобы сохранить её.'}</p><div id="ir-notice" role="status"></div>`;
+        ${inTelegram ? '' : `<a class="ir-btn" href="${fileUrl}" download="Glide.png">Скачать картинку</a>`}
+        <p class="ir-note">${inTelegram ? 'Нажми и удерживай картинку, чтобы сохранить её.' : 'Или нажми и удерживай картинку, чтобы сохранить её.'}</p><div id="ir-notice" role="status"></div>`;
     } catch {
-      if (!signal.aborted) box.textContent = 'Не удалось создать картинку. Попробуй ещё раз.';
+      if (!signal.aborted) box.textContent = 'Не получилось сделать картинку. Попробуй ещё раз.';
     }
   }
 
   function locate() {
     return new Promise((resolve, reject) => {
-      const timeout = setTimeout(() => reject(new Error('error')), 25000);
-      root.CatalogGeoModel.requestLocation({
-        navigator, telegram: tg(), maximumAgeMs: 0, enableHighAccuracy: true, timeoutMs: 18000, requireAccuracy: true,
-      }, fix => {
+      const geo = root.CatalogGeoModel;
+      if (!geo) return reject(new Error('error'));
+      // На первый системный запрос даём время ответить, дальше ждём сам замер.
+      const timeout = setTimeout(() => reject(new Error('error')), 60000);
+      try {
+        geo.requestLocation({
+          navigator, telegram: tg(), maximumAgeMs: 0, enableHighAccuracy: true, timeoutMs: 15000,
+          requireAccuracy: true, maxAccuracy: M.MAX_ACCURACY,
+        }, fix => {
+          clearTimeout(timeout);
+          resolve(fix);
+        });
+      } catch {
         clearTimeout(timeout);
-        resolve(fix);
-      });
+        reject(new Error('error'));
+      }
     });
   }
 
+  async function freshFix() {
+    let fix = await locate();
+    if (fix.status === 'granted' && M.isStale(fix, Date.now())) fix = await locate();
+    if (fix.status === 'granted' && M.isStale(fix, Date.now())) throw new Error('stale_location');
+    return fix;
+  }
+
+  const REFRESH_ON = ['no_active_session', 'session_already_counted', 'training_already_counted', 'unknown_arena'];
+
   async function check(page, r, session) {
-    if (busy) return;
+    if (busy || !r) return;
     busy = true;
     // Даже во время запроса GPS старый GET не должен заменять карточку под чекином.
     ++loadId;
     const mode = page.mode;
+    page.notice = '';
     const notice = dialog.querySelector('#ir-notice');
-    notice.textContent = 'Проверяю геопозицию…';
-    const controls = dialog.querySelectorAll('.ir-card .ir-btn');
+    notice.classList.remove('is-error');
+    notice.textContent = 'Определяем, где ты…';
+    const controls = dialog.querySelectorAll('.ir-body .ir-btn');
     controls.forEach(b => { b.disabled = true; });
     let fix;
     try {
-      fix = await locate();
+      fix = await freshFix();
       if (page !== current()) return;
       const body = M.checkin(r, mode, session, fix, offset);
-      notice.textContent = 'Проверяю визит…';
+      notice.textContent = 'Отмечаем визит…';
       const result = await api('ice-route/checkin', body);
       if (!rinks?.includes(r)) {
         if (meChanged) refreshMe(meChanged);
@@ -318,13 +366,36 @@
       else paint();
     } catch (err) {
       if (page !== current()) return;
-      notice.textContent = M.errors[err.message] || 'Не удалось проверить визит. Обнови расписание и попробуй ещё раз.';
+      const text = M.errors[err.message] || 'Не получилось отметить визит. Попробуй ещё раз.';
+      if (REFRESH_ON.includes(err.message)) {
+        page.notice = text;
+        page.success = '';
+        await reload();
+        return;
+      }
+      notice.classList.add('is-error');
+      notice.textContent = text;
       if (fix?.canOpenSettings && fix.status === 'denied') {
         notice.insertAdjacentHTML('beforeend', V.action('settings', 'Открыть настройки'));
       }
     } finally {
       controls.forEach(b => { b.disabled = false; });
       busy = false;
+    }
+  }
+
+  function go(path) {
+    close();
+    if (root.ClientShell?.navigate) root.ClientShell.navigate(path);
+    else location.href = path;
+  }
+
+  function setInvite(value) {
+    const r = find(current().id);
+    dialog.querySelector('#ir-message').value = M.invitation(r, value) + '\n' + r.url;
+    for (const chip of dialog.querySelectorAll('.ir-chip')) {
+      const slot = r.sessions.find(s => 'slot:' + s.session_id === chip.dataset.ir);
+      chip.setAttribute('aria-pressed', String(!!slot && M.localInput(slot.starts_at) === value));
     }
   }
 
@@ -338,7 +409,7 @@
     switch (key) {
       case 'back': return back();
       case 'close': return close();
-      case 'reload': return reload();
+      case 'reload': page.notice = ''; return reload();
       case 'retry-game': clubsTried = false; return loadHockey();
       case 'route':
       case 'awards': {
@@ -349,11 +420,15 @@
       }
       case 'game': clubsTried = false; // повторный заход на вкладку пробует догрузить клубы после сетевой ошибки
       case 'album': page.tab = key; return paint();
-      case 'play':
-        close();
-        if (root.ClientShell?.navigate) root.ClientShell.navigate('kto-kogo');
-        else location.href = 'kto-kogo';
-        return;
+      case 'play': return go('kto-kogo');
+      case 'arena': return r?.arena_id ? go('arena?ref=' + encodeURIComponent(r.arena_id)) : undefined;
+      case 'slot': {
+        const slot = r.sessions.find(s => s.session_id === Number(arg));
+        if (!slot) return;
+        const input = dialog.querySelector('#ir-date');
+        input.value = M.localInput(slot.starts_at);
+        return setInvite(input.value);
+      }
       case 'toggle': page.list = !page.list; return paint(dialog.scrollTop);
       case 'group': {
         const ids = arg.split(',').map(Number);
@@ -366,7 +441,7 @@
       }
       case 'badge': return push('badge', { id: Number(arg), threshold: Number(level) });
       case 'mass':
-      case 'training': page.mode = key; page.success = ''; return paint(dialog.scrollTop);
+      case 'training': page.mode = key; page.success = page.notice = ''; return paint(dialog.scrollTop);
       case 'check': return check(page, r, Number(arg));
       case 'settings': return root.CatalogGeoModel.openLocationSettings(tg());
       case 'invite': return push('invite', { id: page.id });
@@ -378,7 +453,7 @@
           if (key === 'send') await share.invite(r, dialog.querySelector('#ir-date').value);
           else await navigator.share({ files: [file] });
         } catch (err) {
-          if (err.name !== 'AbortError') notice.textContent = 'Не удалось отправить. Сохрани и отправь вручную.';
+          if (err.name !== 'AbortError') notice.textContent = key === 'send' ? 'Не получилось отправить. Скопируй текст и отправь его вручную.' : 'Не получилось отправить. Сохрани картинку и отправь её вручную.';
         }
     }
   }

@@ -15,7 +15,7 @@ async function run(browser) {
   const stamp = Date.now();
   const iso = minutes => new Date(stamp + minutes * 60000).toISOString();
   let elapsed = 0;
-  let failViews = false, holdReload, holdSummary, sixMedals = false;
+  let failViews = false, holdReload, holdSummary, sixMedals = false, rejectWith = null;
   const rinks = manifest.map(r => ({
     ...r, rink_id: r.id, arena_id: 100 + r.id, center: [53.9, 27.5], visits: 0, badges: [],
     rewards: r.rewards.map((title, i) => {
@@ -69,6 +69,7 @@ async function run(browser) {
       }
       if (p.endsWith('/ice-route/checkin')) {
         const body = request.postDataJSON();
+        if (rejectWith) return route.fulfill({ status: 422, json: { detail: rejectWith } });
         posts.push(body);
         const r = rinks.find(r => r.arena_id === body.arena_id);
         if (body.mode === 'training' && !r.pending_training) {
@@ -123,6 +124,9 @@ async function run(browser) {
     await shot('by');
     await click('rink:0');
     await shot('rink');
+    assert.match(await page.textContent('#ir-title'), new RegExp(rinks[0].name));
+    assert.equal(await page.locator('dialog [data-ir="reload"], dialog [data-ir="awards"], dialog a[target="_blank"]').count(), 0);
+    assert.equal(await page.locator('dialog [data-ir="arena"]').count(), 1);
     await click('invite');
     await page.fill('#ir-date', '2027-01-02T17:00');
     assert.match(await page.inputValue('#ir-message'), /02\.01\.2027 в 17:00 по Минску/);
@@ -130,7 +134,7 @@ async function run(browser) {
     // Schedule refresh finishes while the native permission prompt is open.
     holdReload = new Promise(resolve => { releaseReload = resolve; });
     const requested = page.waitForRequest(req => req.url().endsWith('/ice-route'));
-    await click('reload');
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
     await requested;
     await page.evaluate(() => { window.delayGPS = true; });
     await click('check:888');
@@ -170,6 +174,8 @@ async function run(browser) {
     await page.locator('#ir-arena button').waitFor();
     await shot('catalog');
     await page.click('#ir-arena button');
+    await page.locator('dialog [data-ir="training"]').waitFor();
+    assert.equal(await page.locator('dialog [data-ir="arena"], dialog [data-ir="invite"]').count(), 0);
     await click('training');
     await click('check');
     await page.getByText('Первый замер сохранён').waitFor();
@@ -185,6 +191,58 @@ async function run(browser) {
     await click('close');
     assert.match(await page.locator('#ir-arena').textContent(), /2 визита/);
 
+    // Геолокация: отказы и запасной путь через navigator.geolocation.
+    await page.goto('https://glide.test/webapp/client-me');
+    await entry('route').click();
+    await click('rink:1');
+    const notice = page.locator('#ir-notice');
+    const gps = (mode, web) => page.evaluate(([mode, web]) => {
+      const lm = window.Telegram.WebApp.LocationManager;
+      lm.openSettings = () => { window.settingsOpened = true; };
+      lm.isAccessRequested = true;
+      lm.isAccessGranted = mode !== 'denied';
+      lm.getLocation = cb => cb(mode === 'denied' || mode === 'fail' ? null
+        : { latitude: 53.9, longitude: 27.5, horizontal_accuracy: mode === 'none' ? null : mode === 'poor' ? 90 : 12 });
+      Object.defineProperty(navigator, 'geolocation', { configurable: true, value: {
+        getCurrentPosition(ok, fail, opts) {
+          window.webOpts = opts;
+          if (!web) return fail({ code: 2 });
+          ok({ coords: { latitude: 53.9, longitude: 27.5, accuracy: web.accuracy }, timestamp: Date.now() - (web.age || 0) });
+        },
+      } });
+    }, [mode, web]);
+    const before = posts.length;
+    await gps('denied');
+    await click('check:888');
+    await click('settings');
+    assert.equal(await page.evaluate(() => window.settingsOpened), true);
+    await gps('poor', { accuracy: 120 });
+    await click('check:888');
+    await notice.getByText(/слишком неточная/).waitFor();
+    await gps('none', { accuracy: 10, age: 120000 });
+    await click('check:888');
+    await notice.getByText(/устаревшую/).waitFor();
+    await gps('fail');
+    await click('check:888');
+    await notice.getByText(/Не получилось определить/).waitFor();
+    assert.equal(posts.length, before);
+    for (const code of ['outside_rink', 'ambiguous_arena', 'impossible_travel', 'stale_location']) {
+      rejectWith = code;
+      await gps('ok');
+      await click('check:888');
+      await notice.getByText(model.errors[code]).waitFor();
+    }
+    rejectWith = null;
+    await gps('none', { accuracy: 9 });
+    await click('check:888');
+    await page.getByText('Новая награда!').waitFor();
+    assert.equal(posts[posts.length - 1].accuracy, 9);
+    assert.deepEqual(await page.evaluate(() => [window.webOpts.enableHighAccuracy, window.webOpts.maximumAge]), [true, 0]);
+    await click('back');
+    await page.getByText(/засчитан$/).first().waitFor();
+    assert.equal(await page.locator('dialog [data-ir="check:888"]').count(), 0);
+    await click('close');
+
     profile.crowns.push({ kind: 'league_month', league_name: 'Лига <друзей>', period: '2026-12' });
     profile.titles.push({ season: '2025/26' });
     await page.goto('https://glide.test/webapp/client-me');
@@ -193,7 +251,7 @@ async function run(browser) {
       window.Telegram.WebApp.colorScheme = 'dark';
       window.__applyClientMiniAppTheme();
     });
-    await entry('awards').getByText('3 награды').waitFor();
+    await entry('awards').getByText('4 награды').waitFor();
     await entry('awards').click();
     await click('game');
     await page.locator('.ir-plq', { hasText: 'Лиги' }).getByText('1', { exact: true }).waitFor();

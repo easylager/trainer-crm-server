@@ -2570,7 +2570,13 @@
       bindHeroFallbacks(root);
       bindAvatarFallbacks(root);
       mountLearn();
-      if (showRoute) global.IceRoute.mountArena(Number(state.card.id));
+      if (showRoute) {
+        try {
+          global.IceRoute.mountArena(Number(state.card.id));
+        } catch (routeErr) {
+          if (global.console && global.console.warn) global.console.warn('IceRoute unavailable', routeErr);
+        }
+      }
     } catch (err) {
       if (global.console && global.console.error) {
         global.console.error('arena-card paint failed', err);

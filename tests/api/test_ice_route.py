@@ -325,9 +325,7 @@ async def test_existing_badge_row_is_not_awarded_twice(client, db_session):
     assert again.status_code == 200, again.text
     assert again.json()["visits"] == 1
     assert again.json()["new_badge"] is None
-    badges = await db_session.scalar(
-        text("SELECT count(*) FROM ice_route_badges WHERE arena_id = :aid"), {"aid": aid}
-    )
+    badges = await db_session.scalar(text("SELECT count(*) FROM ice_route_badges WHERE arena_id = :aid"), {"aid": aid})
     assert badges == 1
 
 
@@ -397,3 +395,26 @@ async def test_migration_limits_lock_wait(db_session, monkeypatch):
         migration.downgrade()
 
     await (await db_session.connection()).run_sync(migrate)
+
+
+async def test_route_marks_counted_session_and_training(client, db_session, monkeypatch):
+    aid = await _arena(db_session, 1)
+    slot = await _insert_session(db_session, aid, starts_at=NOW)
+    later = await _insert_session(db_session, aid, starts_at=NOW + timedelta(hours=2))
+    stale = await client.post(POST, json=_fix(aid, measured_at=(NOW - timedelta(seconds=61)).isoformat()))
+    assert stale.json()["detail"] == "stale_location"
+    assert (await client.post(POST, json=_fix(aid, session_id=slot))).status_code == 200
+    await db_session.execute(text("DELETE FROM ice_sessions WHERE id=:id"), {"id": slot})
+    replacement = await _insert_session(db_session, aid, starts_at=NOW)
+    row = (await _rinks(client))[1]
+    assert [(s["session_id"], s["counted"]) for s in row["sessions"]] == [(replacement, True), (later, False)]
+    assert row["training_counted"] is False
+    other = (await client.get(BASE, headers=_auth(6555555552))).json()["rinks"][1]
+    assert not any(s["counted"] for s in other["sessions"])
+
+    assert (await client.post(POST, json=_fix(aid, "training"))).json()["status"] == "pending"
+    monkeypatch.setattr(ice_route, "_now", lambda: NOW + timedelta(minutes=30))
+    assert (await client.post(POST, json=_fix(aid, "training"))).json()["status"] == "counted"
+    assert (await _rinks(client))[1]["training_counted"] is True
+    monkeypatch.setattr(ice_route, "_now", lambda: NOW + timedelta(hours=1))
+    assert (await _rinks(client))[1]["training_counted"] is False

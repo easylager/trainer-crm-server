@@ -1,22 +1,12 @@
 /* Плитки «Я» и компактный вход на арене */
-.cm .ir-entry { padding: 0 0 13px; overflow: hidden; gap: 7px; }
-.cm .ir-entry strong, .cm .ir-entry .cm-tile__note { padding: 0 12px; text-align: left; }
-.cm .ir-entry strong { font: 700 15px/1.15 var(--g-font); }
-.ir-art {
-  width: 100%; height: 62px; display: flex; padding: 0 12px; box-sizing: border-box;
-  background: var(--g-accent-wash); align-items: center; margin-bottom: 3px;
-}
-.ir-art img { width: 42px; transform: rotate(-12deg); }
-.ir-art img + img { transform: rotate(10deg); margin-left: -12px; }
-.ir-art svg:first-of-type:not(:last-child) { margin-left: -9px; transform: rotate(14deg); }
-.ir-art svg:last-child { margin-left: auto; background: var(--g-surface); border-radius: 50%; padding: 3px; }
-.ir-art--map { background: var(--g-dark) url(minsk.svg) center 57% / cover; }
-#ir-arena .ir-mark { display: block; margin-top: 4px; color: var(--g-accent-ink); font-size: 14px; }
+#ir-arena .ir-mark { display: block; margin-top: 4px; color: var(--g-accent-ink); font: 700 14px/1.3 var(--g-font); }
 .ir summary { color: var(--g-accent-ink); cursor: pointer; padding: 10px 0; font-weight: 600; }
 .ir details .ir-line { padding-bottom: 12px; }
 #ir-arena:empty { display: none; }
 #ir-arena { padding: 16px 16px 0; }
-#ir-arena .ir-catalog { background: var(--g-accent-wash); padding: 12px; border-radius: var(--g-r-md); }
+#ir-arena .ir-catalog { background: var(--g-accent-wash); padding: 12px 14px; border-radius: var(--g-r-md); gap: 12px; }
+#ir-arena .ir-catalog img { width: 48px; height: 48px; }
+#ir-arena .ir-catalog > svg { color: var(--g-accent-ink); }
 
 /* Полноэкранная карточка с собственным скроллом поверх текущей вкладки. */
 html.ir-active, html.ir-active body { overflow: hidden; }
@@ -32,12 +22,18 @@ dialog.ir.ir-fallback { display: block; z-index: 10000; top: 0; left: 0; right: 
 .ir-body, .ir-card, .ir-empty, #ir-preview { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
 .ir-body { padding: 4px 16px calc(32px + env(safe-area-inset-bottom, 0px)); }
 .ir-top {
-  display: grid; align-items: center; grid-template-columns: 44px 1fr 44px;
+  display: grid; align-items: center; grid-template-columns: 44px minmax(0, 1fr) 44px; gap: 8px;
   position: sticky; top: 0; background: var(--g-bg); text-align: center; z-index: 2;
   padding: max(10px, env(safe-area-inset-top, 0px)) 12px 10px;
 }
 .ir h2, .ir h3 { margin: 0; color: inherit; font: 400 19px/1.25 var(--g-font-display); }
 .ir h2 { outline: 0; font-size: clamp(15px, 4.3vw, 19px); }
+.ir h2.ir-title--rink { font: 700 17px/1.2 var(--g-font); overflow-wrap: break-word; }
+.ir-title--rink > span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.ir-title--rink small {
+  display: block; margin-top: 3px; color: var(--g-ink-2); font: 500 13px/1.3 var(--g-font);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
 .ir-card { border-radius: var(--g-r-lg); box-shadow: var(--g-shadow); background: var(--g-surface); padding: 16px; }
 .ir-note { display: block; margin: 0; color: var(--g-ink-2); font: 400 13px/1.4 var(--g-font); }
 .ir-btn, .ir select, .ir input, .ir textarea {
@@ -62,19 +58,22 @@ dialog.ir.ir-fallback { display: block; z-index: 10000; top: 0; left: 0; right: 
 .ir-row svg, .ir-line svg { flex: none; }
 .ir-row .ir-note { margin-top: 2px; }
 .ir-seg { display: flex; background: var(--g-seg); border-radius: var(--g-r); padding: 4px; }
-.ir-seg .ir-btn { background: transparent; font-size: 14px; padding: 6px; }
+.ir-seg .ir-btn { background: transparent; font-size: clamp(12px, 3.7vw, 14px); padding: 6px 4px; }
 .ir-seg .ir-btn[aria-pressed="true"] { background: var(--g-surface); box-shadow: var(--g-shadow); }
 .ir select { appearance: auto; background: var(--g-surface); text-align: left; font-size: 16px; }
 .ir input, .ir textarea { text-align: left; font-size: 16px; font-weight: 400; cursor: text; }
 .ir input { margin-top: 8px; }
 .ir-controls { display: flex; gap: 8px; }
-.ir-controls button { width: auto; min-width: 88px; }
+.ir-controls button { width: auto; flex: none; white-space: nowrap; background: var(--g-surface); font-size: 14px; }
 .ir-hero {
-  display: flex; flex-direction: column; gap: 4px; justify-content: flex-end; min-height: 148px;
+  display: flex; flex-direction: column; gap: 4px; justify-content: flex-end; min-height: 128px;
   color: var(--g-on-photo); padding: 18px; border-radius: var(--g-r-lg);
   background: linear-gradient(transparent 12%, rgb(13 27 38 / 94%)), url(minsk.svg) center 56% / cover;
 }
-.ir-hero strong { font: 400 24px/1.15 var(--g-font-display); }
+.ir-hero strong { font: 400 clamp(18px, 5.2vw, 22px)/1.15 var(--g-font-display); }
+.ir-bar { display: block; height: 6px; border-radius: 3px; background: var(--g-chip); overflow: hidden; }
+.ir-bar i { display: block; height: 100%; border-radius: inherit; background: var(--g-accent); }
+.ir-hero .ir-bar { margin-top: 6px; background: rgb(255 255 255 / 22%); }
 .ir-map { position: relative; border-radius: var(--g-r-lg); aspect-ratio: 640/600; background: url(map.svg) center / cover; }
 .ir-map--by { aspect-ratio: 10/9; background: var(--g-accent-wash) url(belarus.svg) center / 100% 100% no-repeat; }
 .ir .ir-pin {
@@ -92,6 +91,37 @@ dialog.ir.ir-fallback { display: block; z-index: 10000; top: 0; left: 0; right: 
 .ir-empty img { width: min(66%, 240px); }
 .ir-empty svg { width: 68px; height: 68px; }
 #ir-notice { color: var(--g-accent-ink); font-weight: 600; }
+#ir-notice.is-error {
+  display: grid; gap: 10px; padding: 12px; border-radius: var(--g-r); color: var(--g-ink);
+  background: rgb(214 69 69 / 12%); font: 500 14px/1.4 var(--g-font);
+}
+.ir-success {
+  padding: 12px 16px; border-radius: var(--g-r); background: var(--g-accent-wash); color: var(--g-accent-ink); font-weight: 700;
+}
+.ir-done { color: var(--g-accent-ink); }
+.ir .ir-cta { flex-direction: column; padding: 10px 14px; }
+.ir-cta small { display: block; margin-top: 2px; font: 500 13px/1.3 var(--g-font); opacity: .85; }
+.ir-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.ir-head h3, .ir-card > h3 { font-size: 17px; }
+.ir-slot { justify-content: space-between; }
+.ir-slot > span:first-child { flex: none; min-width: 64px; color: var(--g-ink-2); }
+.ir-slot > span:nth-child(2) { flex: 1; font-weight: 600; }
+.ir-slot b { font-size: 13px; }
+.ir-links { display: grid; border-radius: var(--g-r-lg); background: var(--g-surface); box-shadow: var(--g-shadow); overflow: hidden; }
+.ir .ir-link { justify-content: space-between; text-align: left; }
+.ir-links .ir-link { background: transparent; border-radius: 0; padding: 14px 16px; }
+.ir-links .ir-link + .ir-link { border-top: 1px solid var(--g-line); }
+.ir-links .ir-link svg { color: var(--g-muted); flex: none; }
+.ir-line .ir-num { flex: none; width: 20px; text-align: center; font-size: 13px; }
+.ir-row.is-new img { opacity: .6; filter: grayscale(.5); }
+.ir-row > svg { color: var(--g-muted); }
+.ir-empty.is-locked img { opacity: .5; filter: grayscale(.6); }
+.ir-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.ir .ir-chip { width: auto; min-height: 40px; padding: 8px 12px; font-size: 14px; border-radius: 999px; }
+.ir .ir-chip[aria-pressed="true"] { background: var(--g-accent); color: var(--g-on-accent); }
+.ir textarea { resize: none; font-size: 14px; line-height: 1.4; }
+.ir .ir-custom summary { padding: 4px 0; font-size: 14px; }
+.ir-loading { margin: 40px 0; text-align: center; color: var(--g-ink-2); }
 #ir-notice:empty { display: none; }
 #ir-preview img { width: 100%; border-radius: var(--g-r-lg); }
 
@@ -112,7 +142,7 @@ dialog.ir.ir-fallback { display: block; z-index: 10000; top: 0; left: 0; right: 
 .ir-route-card__text strong, .ir-awards-card__top strong { font: 700 16px/1.2 var(--g-font); }
 .ir-route-card__text span { color: var(--g-ink-2); font: 500 13px/1.3 var(--g-font); }
 .ir-route-card > svg, .ir-awards-card__n svg { flex: none; color: var(--g-muted); }
-.ir-awards-card { flex-direction: column; gap: 12px; padding: 14px 16px; border-radius: 16px; }
+.ir-awards-card { flex-direction: column; gap: 12px; padding: 14px 16px; border-radius: 20px; }
 .ir-awards-card__top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .ir-awards-card__n { display: inline-flex; align-items: center; gap: 4px; color: var(--g-muted); font: 500 13px/1.3 var(--g-font); }
 /* Шесть медальонов и «+N» ужимаются вместе со строкой, чтобы «+N» не обрезалось на узких экранах. */
@@ -159,7 +189,8 @@ dialog.ir.ir-fallback { display: block; z-index: 10000; top: 0; left: 0; right: 
   font: 600 12px/1.2 var(--g-font); text-align: center; width: 100%;
 }
 .ir-shelf__tile .ir-medal > img { width: 64px; height: 66px; }
-.ir-shelf__n { overflow-wrap: anywhere; }
+.ir-shelf__n { overflow-wrap: break-word; hyphens: auto; }
+.ir-shelf__n small { display: block; margin-top: 2px; color: var(--g-muted); font-weight: 500; font-size: 11px; }
 .ir-shelf__tile .ir-ledge, .ir-ledge {
   display: block; height: 8px; border-radius: 4px; background: var(--g-chip); border-top: 2px solid var(--g-line);
 }

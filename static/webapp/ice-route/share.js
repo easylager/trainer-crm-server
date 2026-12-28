@@ -23,7 +23,7 @@
       note.textContent = 'Приглашение скопировано';
     } catch {
       message.select();
-      note.textContent = 'Скопируй выделенный текст';
+      note.textContent = 'Текст выделен, скопируй его вручную';
     }
   }
 
@@ -50,7 +50,7 @@
     await document.fonts.ready;
     ctx.fillStyle = '#0d1b26';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
-    text('Glide   /   Ледовый маршрут', 75, 36, '#7fd7d8', true);
+    text('Glide · Ледовый маршрут', 75, 36, '#7fd7d8', true);
     if (reward) {
       const r = rinks[0];
       await draw(reward, 175, 130, 450);
@@ -60,7 +60,7 @@
     } else {
       const s = M.stats(rinks);
       text('Моя коллекция', 152, 46, '#fff', true);
-      text(`Катки  ${rows.length}/${rinks.length}    ·    ${M.awards(s.badges_unlocked)}`, 215, 32, '#ffd451');
+      text(`${rows.length} из ${rinks.length} катков  ·  ${M.awards(s.badges_unlocked)}`, 215, 32, '#ffd451');
       for (const [i, rink] of rows.entries()) {
         const y = 242 + i * 188;
         ctx.fillStyle = '#1d3243';

@@ -49,6 +49,7 @@ class Slot(BaseModel):
     ends_at: datetime
     active_now: bool
     hall: str | None
+    counted: bool = False
 
 
 class RouteRink(BaseModel):
@@ -64,6 +65,7 @@ class RouteRink(BaseModel):
     rewards: list[Reward]
     badges: list[Badge]
     pending_training: TrainingWindow | None
+    training_counted: bool = False
 
 
 class IceRouteOut(BaseModel):

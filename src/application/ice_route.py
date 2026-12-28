@@ -75,8 +75,7 @@ async def summary(session: AsyncSession, account_key: int) -> dict:
         "rinks_total": len(RINKS),
         "badges_total": len(RINKS) * len(THRESHOLDS),
         "preview": [
-            {"file": f"badges/{row.rink_id:02d}/{row.threshold:02d}.svg", "visits": row.visits}
-            for row in rows
+            {"file": f"badges/{row.rink_id:02d}/{row.threshold:02d}.svg", "visits": row.visits} for row in rows
         ],
     }
 
@@ -91,13 +90,10 @@ async def ice_route(session: AsyncSession, account_key: int, *, only_arena: int 
     schedules = defaultdict(list)
     visible = [v.arena_id for v in venues.values() if v.schedule_mode != "season_closed"]
     slots = await session.execute(
-        text(
-            _VISIBLE_SESSIONS
-            + """
+        text(_VISIBLE_SESSIONS + """
                 AND arena_id = ANY(:arenas) AND starts_at_utc < :until
                 ORDER BY starts_at_utc, id
-            """
-        ),
+            """),
         {**_session_params(now), "arenas": visible, "until": now + timedelta(days=7)},
     )
     for slot in slots:
@@ -112,7 +108,7 @@ async def ice_route(session: AsyncSession, account_key: int, *, only_arena: int 
             }
         )
 
-    counts = dict(
+    counts: dict = dict(
         (
             await session.execute(
                 text("""
@@ -122,7 +118,7 @@ async def ice_route(session: AsyncSession, account_key: int, *, only_arena: int 
             )
         ).all()
     )
-    pending = dict(
+    pending: dict = dict(
         (
             await session.execute(
                 text("""
@@ -143,12 +139,34 @@ async def ice_route(session: AsyncSession, account_key: int, *, only_arena: int 
     ):
         awards[badge.rink_id].append(badge)
 
+    counted_slots: set = set()
+    counted_ids: set = set()
+    trained: dict[int, date] = {}
+    for visit in await session.execute(
+        text("""
+            SELECT rink_id, ice_session_id, session_start, session_kind, training_date FROM ice_route_visits
+            WHERE account_key = :account AND visited_at >= :since
+        """),
+        {"account": account_key, "since": now - timedelta(days=2)},
+    ):
+        if visit.training_date is not None:
+            trained[visit.rink_id] = max(visit.training_date, trained.get(visit.rink_id, visit.training_date))
+        else:
+            counted_ids.add(visit.ice_session_id)
+            counted_slots.add((visit.rink_id, visit.session_start, visit.session_kind))
+
     rinks = []
     for rink in RINKS:
         venue = venues.get(rink.id)
         if only_arena is not None and not venue:
             continue
         arena_id = venue.arena_id if venue else None
+        sessions = schedules[arena_id]
+        for item in sessions:
+            item["counted"] = (
+                item["session_id"] in counted_ids or (rink.id, item["starts_at"], item["kind"]) in counted_slots
+            )
+        today = now.astimezone(resolve_arena_timezone(venue.timezone)).date() if venue else None
         rinks.append(
             {
                 "rink_id": rink.id,
@@ -158,7 +176,8 @@ async def ice_route(session: AsyncSession, account_key: int, *, only_arena: int 
                 "address": venue.address if venue and venue.address else rink.address,
                 "url": rink.url,
                 "center": venue.center if venue else None,
-                "sessions": schedules[arena_id],
+                "sessions": sessions,
+                "training_counted": today is not None and trained.get(rink.id) == today,
                 "visits": counts.get(rink.id, 0),
                 "rewards": [_reward(rink, t) for t in THRESHOLDS],
                 "badges": [_badge(rink, b.threshold, b.awarded_at) for b in awards[rink.id]],
@@ -260,14 +279,11 @@ async def _mass_session(
         raise CheckinError("no_active_session")
     slot = (
         await session.execute(
-            text(
-                _VISIBLE_SESSIONS
-                + """
+            text(_VISIBLE_SESSIONS + """
                     AND arena_id = :arena AND starts_at_utc <= :now
                     AND (CAST(:slot AS integer) IS NULL OR id = :slot)
                     ORDER BY starts_at_utc, id LIMIT 1 FOR SHARE
-                """
-            ),
+                """),
             {**_session_params(now), "arena": venue.arena_id, "slot": session_id},
         )
     ).first()

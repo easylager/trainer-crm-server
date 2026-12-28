@@ -690,7 +690,7 @@
     if (!d) return;
     if (act === 'route' || act === 'awards') {
       haptic();
-      root.IceRoute.open(act);
+      root.IceRoute.open(act, undefined, typeof d.city === 'string' ? d.city : '');
     } else if (act === 'name') {
       if (!root.ClientNameSheet) return;
       haptic();
