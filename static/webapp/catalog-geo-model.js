@@ -215,7 +215,11 @@
   function telegramLocationManager(telegram) {
     var lm = telegram && telegram.LocationManager;
     if (!lm || typeof lm.getLocation !== 'function') return null;
-    if (lm.isLocationAvailable === false) return null;
+    // telegram-web-app.js создаёт LocationManager всегда, но до Bot API 8.0 и в обычном
+    // браузере init() молча ничего не делает. Там сразу идём в navigator.geolocation.
+    if (typeof telegram.isVersionAtLeast === 'function' && !telegram.isVersionAtLeast('8.0')) return null;
+    // До init Telegram может возвращать false даже на телефоне с GPS.
+    if (lm.isLocationAvailable === false && lm.isInited !== false) return null;
     return lm;
   }
 
@@ -360,6 +364,8 @@
           source: 'web',
           lat: Number(c.latitude),
           lon: Number(c.longitude),
+          accuracy: c.accuracy,
+          timestamp: pos.timestamp,
           canOpenSettings: false,
         });
       },
@@ -376,40 +382,94 @@
       },
       {
         timeout: deps.timeoutMs || DEFAULT_TIMEOUT_MS,
+        enableHighAccuracy: !!deps.enableHighAccuracy,
         maximumAge: deps.maximumAgeMs == null ? DEFAULT_MAX_AGE_MS : deps.maximumAgeMs,
       }
     );
   }
 
-  function requestFromTelegram(lm, finish) {
+  function requestFromTelegram(lm, finish, deps) {
+    var precise = !!(deps && deps.requireAccuracy && webGeolocation(deps.navigator));
+    var answered = false;
+    var watchdog = null;
+    var later = (deps && deps.setTimeout) || (typeof setTimeout === 'function' ? setTimeout : null);
+    function fallback(res) {
+      if (!precise) {
+        finish(res);
+        return;
+      }
+      requestFromWeb(deps, function (web) {
+        // Если веб-геолокация тоже не справилась, оставляем исходный ответ Telegram.
+        finish(web.status === GEO_STATUS.GRANTED ? web : res);
+      });
+    }
     try {
       lm.getLocation(function (loc) {
+        if (answered) return;
+        answered = true;
+        if (watchdog != null && typeof clearTimeout === 'function') clearTimeout(watchdog);
         if (loc && loc.latitude != null && loc.longitude != null) {
-          finish({
+          // Часть клиентов Telegram (Android, Desktop) отдаёт точку без horizontal_accuracy.
+          // Для чекина точность обязательна, поэтому такой замер перепроверяем веб-геолокацией.
+          var accuracy = Number(loc.horizontal_accuracy);
+          var native = {
             status: GEO_STATUS.GRANTED,
             source: 'telegram',
             lat: Number(loc.latitude),
             lon: Number(loc.longitude),
+            accuracy: loc.horizontal_accuracy,
+            // LocationData не содержит времени. Фиксируем момент ответа Telegram.
+            timestamp: Date.now(),
             canOpenSettings: typeof lm.openSettings === 'function',
-          });
+          };
+          if (precise && !(accuracy > 0)) {
+            // Доступ в Telegram уже есть: отказ веб-геолокации не превращаем в «нет доступа».
+            fallback(native);
+            return;
+          }
+          // Грубый замер Telegram уточняем точной веб-геолокацией и берём лучший из двух.
+          if (precise && deps.maxAccuracy && accuracy > deps.maxAccuracy) {
+            requestFromWeb(deps, function (web) {
+              var better = web.status === GEO_STATUS.GRANTED && web.accuracy > 0 && web.accuracy < accuracy;
+              finish(better ? web : native);
+            });
+            return;
+          }
+          finish(native);
           return;
         }
         // getLocation отдал null — доступа нет. Системный отказ («Запретить», или
         // доступ снят в настройках) отличаем от прочих сбоев по isAccessRequested/
         // isAccessGranted: вечный флаг стоит только настоящего отказа.
         var denied = lm.isAccessRequested === true && lm.isAccessGranted !== true;
-        finish({
+        var failed = {
           status: denied ? GEO_STATUS.DENIED : GEO_STATUS.ERROR,
           source: 'telegram',
           canOpenSettings: typeof lm.openSettings === 'function',
-        });
+        };
+        if (denied) finish(failed);
+        else fallback(failed);
       });
     } catch (e) {
-      finish({
+      answered = true;
+      fallback({
         status: GEO_STATUS.ERROR,
         source: 'telegram',
         canOpenSettings: typeof lm.openSettings === 'function',
       });
+      return;
+    }
+    // Доступ уже выдан, а клиент молчит: для чекина не ждём общего таймаута.
+    // Пока человек отвечает на системный запрос, сторож не ставим.
+    if (!answered && later && (lm.isAccessGranted === true || !precise)) {
+      // Без выданного доступа человек может читать системный запрос, поэтому ждём дольше.
+      var wait = lm.isAccessGranted === true ? ((deps && deps.telegramTimeoutMs) || 10000) : 60000;
+      watchdog = later(function () {
+        if (answered) return;
+        answered = true;
+        fallback({ status: GEO_STATUS.ERROR, source: 'telegram', canOpenSettings: false });
+      }, wait);
+      if (watchdog && typeof watchdog.unref === 'function') watchdog.unref();
     }
   }
 
@@ -427,7 +487,8 @@
    * @param {object} [deps.navigator] — window.navigator
    * @param {number} [deps.timeoutMs]
    * @param {function} [deps.setTimeout]
-   * @param {function} done — done({ status, source, lat, lon, canOpenSettings })
+   * @param {boolean} [deps.requireAccuracy] — если Telegram отдал точку без точности, взять замер из navigator.geolocation
+   * @param {function} done — done({ status, source, lat, lon, accuracy, timestamp, canOpenSettings })
    */
   function requestLocation(deps, done) {
     deps = deps || {};
@@ -444,32 +505,41 @@
       return;
     }
     if (lm.isInited) {
-      requestFromTelegram(lm, finish);
+      requestFromTelegram(lm, finish, deps);
       return;
     }
 
     var timer = null;
+    var initDone = false;
     var later = deps.setTimeout || (typeof setTimeout === 'function' ? setTimeout : null);
     try {
       lm.init(function () {
         if (timer != null && typeof clearTimeout === 'function') clearTimeout(timer);
-        if (settled) return; // init ответил после таймаута — второго диалога не будет
+        if (settled || initDone) return; // init ответил после таймаута — второго диалога не будет
+        initDone = true;
         // Клиент мог сообщить про отсутствие геолокации только после init.
         if (lm.isLocationAvailable === false) {
           requestFromWeb(deps, finish);
           return;
         }
-        requestFromTelegram(lm, finish);
+        requestFromTelegram(lm, finish, deps);
       });
     } catch (e) {
       requestFromWeb(deps, finish);
       return;
     }
     // Клиент может не ответить на init вообще — это сбой, а не отказ.
-    if (later) {
+    if (later && !initDone) {
+      var precise = !!deps.requireAccuracy && !!webGeolocation(deps.navigator);
       timer = later(function () {
+        if (initDone) return;
+        initDone = true;
+        if (precise) {
+          requestFromWeb(deps, finish);
+          return;
+        }
         finish({ status: GEO_STATUS.ERROR, source: 'telegram', canOpenSettings: false });
-      }, deps.timeoutMs || DEFAULT_TIMEOUT_MS);
+      }, precise ? (deps.initTimeoutMs || 4000) : (deps.timeoutMs || DEFAULT_TIMEOUT_MS));
     }
   }
 

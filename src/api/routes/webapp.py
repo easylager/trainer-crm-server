@@ -11657,6 +11657,7 @@ from src.api.routes.webapp_client_ice_going import router as _webapp_client_ice_
 from src.api.routes.webapp_client_ui_flags import router as _webapp_client_ui_flags_router
 from src.api.routes.webapp_client_ice_board import router as _webapp_client_ice_board_router
 from src.api.routes.webapp_client_me import router as _webapp_client_me_router
+from src.api.routes.webapp_client_ice_route import router as _webapp_client_ice_route_router
 from src.api.routes.webapp_client_tab_timing import router as _webapp_client_tab_timing_router
 from src.api.routes.webapp_training_groups import router as _webapp_training_groups_router
 from src.api.routes.admin_ice_sessions import router as _admin_ice_sessions_router
@@ -11677,6 +11678,7 @@ router.include_router(_webapp_client_giveaway_router)
 router.include_router(_webapp_client_ui_flags_router)
 router.include_router(_webapp_client_ice_board_router)
 router.include_router(_webapp_client_me_router)
+router.include_router(_webapp_client_ice_route_router)
 router.include_router(_webapp_client_tab_timing_router)
 router.include_router(_webapp_client_hockey_router)
 router.include_router(_webapp_client_hockey_event_router)

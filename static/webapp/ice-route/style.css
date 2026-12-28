@@ -1,0 +1,133 @@
+.ir summary { color: var(--g-accent-ink); cursor: pointer; padding: 10px 0; font-weight: 600; }
+.ir details .ir-line { padding-bottom: 12px; }
+
+/* Полноэкранная карточка с собственным скроллом поверх текущей вкладки. */
+html.ir-active, html.ir-active body { overflow: hidden; }
+dialog.ir {
+  position: fixed; inset: 0; box-sizing: border-box; border: none; padding: 0;
+  width: 100%; height: 100%; max-width: 560px; max-height: 100%; margin: auto;
+  background: var(--g-bg); color: var(--g-ink); font: 15px/1.4 var(--g-font);
+  overflow: auto; overscroll-behavior: contain; overflow-wrap: anywhere;
+}
+dialog.ir.ir-fallback { display: block; z-index: 10000; top: 0; left: 0; right: 0; bottom: 0; }
+.ir::backdrop { background: rgb(13 27 38 / 55%); }
+.ir * { box-sizing: border-box; }
+.ir-body, .ir-card, .ir-empty, #ir-preview { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+.ir-body { padding: 4px 16px calc(32px + env(safe-area-inset-bottom, 0px)); }
+.ir-top {
+  display: grid; align-items: center; grid-template-columns: 44px minmax(0, 1fr) 44px; gap: 8px;
+  position: sticky; top: 0; background: var(--g-bg); text-align: center; z-index: 2;
+  padding: max(10px, env(safe-area-inset-top, 0px)) 12px 10px;
+}
+.ir h2, .ir h3 { margin: 0; color: inherit; font: 400 19px/1.25 var(--g-font-display); }
+.ir h2 { outline: 0; font-size: clamp(15px, 4.3vw, 19px); }
+.ir h2.ir-title--rink { font: 700 17px/1.2 var(--g-font); overflow-wrap: break-word; }
+.ir-title--rink > span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.ir-title--rink small {
+  display: block; margin-top: 3px; color: var(--g-ink-2); font: 500 13px/1.3 var(--g-font);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.ir-card { border-radius: var(--g-r-lg); box-shadow: var(--g-shadow); background: var(--g-surface); padding: 16px; }
+.ir .ir-primary { color: var(--g-on-accent); background: var(--g-accent); min-height: 50px; }
+.ir .ir-soft { background: var(--g-accent-wash); color: var(--g-accent-ink); }
+.ir .ir-round { font: 400 26px/1 var(--g-font); padding: 0; background: var(--g-surface); border-radius: 50%; }
+.ir-line + .ir-line { border-top: 1px solid var(--g-line); padding-top: 12px; }
+.ir-line b { color: var(--g-accent-ink); }
+.ir-seg { display: flex; background: var(--g-seg); border-radius: var(--g-r); padding: 4px; }
+.ir-seg .ir-btn { background: transparent; font-size: clamp(12px, 3.7vw, 14px); padding: 6px 4px; }
+.ir-seg .ir-btn[aria-pressed="true"] { background: var(--g-surface); box-shadow: var(--g-shadow); }
+.ir select { appearance: auto; background: var(--g-surface); text-align: left; font-size: 16px; }
+.ir input, .ir textarea { text-align: left; font-size: 16px; font-weight: 400; cursor: text; }
+.ir input { margin-top: 8px; }
+.ir-controls { display: flex; gap: 8px; }
+.ir-controls button { width: auto; flex: none; white-space: nowrap; background: var(--g-surface); font-size: 14px; }
+.ir-hero {
+  display: flex; flex-direction: column; gap: 4px; justify-content: flex-end; min-height: 128px;
+  color: var(--g-on-photo); padding: 18px; border-radius: var(--g-r-lg);
+  background: linear-gradient(transparent 12%, rgb(13 27 38 / 94%)), var(--ir-minsk, url(minsk.svg)) center 56% / cover;
+}
+.ir-hero strong { font: 400 clamp(18px, 5.2vw, 22px)/1.15 var(--g-font-display); }
+.ir-bar { display: block; height: 6px; border-radius: 3px; background: var(--g-chip); overflow: hidden; }
+.ir-bar i { display: block; height: 100%; border-radius: inherit; background: var(--g-accent); }
+.ir-hero .ir-bar { margin-top: 6px; background: rgb(255 255 255 / 22%); }
+.ir-map { position: relative; border-radius: var(--g-r-lg); aspect-ratio: 640/600; background: var(--ir-map, url(map.svg)) center / cover; }
+.ir-map--by { aspect-ratio: 10/9; background: var(--g-accent-wash) var(--ir-belarus, url(belarus.svg)) center / 100% 100% no-repeat; }
+.ir .ir-pin {
+  position: absolute; transform: translate(-50%,-50%); width: clamp(29px, 9vw, 40px); aspect-ratio: 1;
+  min-height: 0; border-radius: 50% 50% 50% 6px; padding: 0; border: 2px solid white;
+  color: var(--g-on-photo); background: var(--g-dark); box-shadow: 0 3px 6px #0d1b2640;
+}
+.ir .ir-pin.is-open { background: var(--glide-700); }
+.ir-strip { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
+.ir-strip .ir-btn { background: transparent; color: var(--g-muted); flex-direction: column; font-size: 12px; padding: 4px 1px; }
+.ir-strip img { aspect-ratio: 1; width: 100%; opacity: .57; }
+.ir-strip .is-open { color: var(--g-accent-ink); background: var(--g-accent-wash); }
+.ir-strip .is-open img { opacity: 1; }
+.ir-empty { justify-items: center; text-align: center; padding: 8px 0; }
+.ir-empty img { width: min(66%, 240px); }
+.ir-empty svg { width: 68px; height: 68px; }
+#ir-notice { color: var(--g-accent-ink); font-weight: 600; }
+#ir-notice.is-error {
+  display: grid; gap: 10px; padding: 12px; border-radius: var(--g-r); color: var(--g-ink);
+  background: rgb(214 69 69 / 12%); font: 500 14px/1.4 var(--g-font);
+}
+.ir-success {
+  padding: 12px 16px; border-radius: var(--g-r); background: var(--g-accent-wash); color: var(--g-accent-ink); font-weight: 700;
+}
+.ir-done { color: var(--g-accent-ink); }
+.ir .ir-cta { flex-direction: column; padding: 10px 14px; }
+.ir-cta small { display: block; margin-top: 2px; font: 500 13px/1.3 var(--g-font); opacity: .85; }
+.ir-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.ir-head h3, .ir-card > h3 { font-size: 17px; }
+.ir-slot { justify-content: space-between; }
+.ir-slot > span:first-child { flex: none; min-width: 64px; color: var(--g-ink-2); }
+.ir-slot > span:nth-child(2) { flex: 1; font-weight: 600; }
+.ir-slot b { font-size: 13px; }
+.ir-links { display: grid; border-radius: var(--g-r-lg); background: var(--g-surface); box-shadow: var(--g-shadow); overflow: hidden; }
+.ir .ir-link { justify-content: space-between; text-align: left; }
+.ir-links .ir-link { background: transparent; border-radius: 0; padding: 14px 16px; }
+.ir-links .ir-link + .ir-link { border-top: 1px solid var(--g-line); }
+.ir-links .ir-link svg { color: var(--g-muted); flex: none; }
+.ir-line .ir-num { flex: none; width: 20px; text-align: center; font-size: 13px; }
+.ir-row.is-new img { opacity: .6; filter: grayscale(.5); }
+.ir-empty.is-locked img { opacity: .5; filter: grayscale(.6); }
+.ir-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.ir .ir-chip { width: auto; min-height: 40px; padding: 8px 12px; font-size: 14px; border-radius: 999px; }
+.ir .ir-chip[aria-pressed="true"] { background: var(--g-accent); color: var(--g-on-accent); }
+.ir textarea { resize: none; font-size: 14px; line-height: 1.4; }
+.ir .ir-custom summary { padding: 4px 0; font-size: 14px; }
+.ir-loading { margin: 40px 0; text-align: center; color: var(--g-ink-2); }
+#ir-notice:empty { display: none; }
+#ir-notice .ir-support { justify-self: start; color: var(--g-accent-ink); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
+#ir-preview img { width: 100%; border-radius: var(--g-r-lg); }
+
+/* Полки стенда: три колонки, под каждым медальоном название и планка. */
+.ir-stand__head { display: grid; gap: 8px; padding: 4px 2px 0; }
+.ir-stand__head strong { font: 400 22px/1.2 var(--g-font-display); }
+.ir-stand__count { text-align: right; color: var(--g-muted); font: 500 13px/1.3 var(--g-font); margin-bottom: -6px; }
+.ir-sec { display: grid; gap: 6px; }
+.ir-lbl { font: 600 12px var(--g-font); letter-spacing: .06em; color: var(--g-muted); padding: 0 2px; }
+.ir-shelf { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: 14px; }
+.ir .ir-shelf__tile, .ir-shelf__tile {
+  position: relative; display: flex; flex-direction: column; align-items: center; gap: 8px;
+  min-height: 44px; padding: 10px 6px 16px; border: 0; background: transparent; color: var(--g-ink-2);
+  font: 600 12px/1.2 var(--g-font); text-align: center; width: 100%;
+}
+.ir-shelf__tile .ir-medal > img { width: 64px; height: 66px; }
+.ir-shelf__n { overflow-wrap: break-word; hyphens: auto; }
+.ir-shelf__n small { display: block; margin-top: 2px; color: var(--g-muted); font-weight: 500; font-size: 11px; }
+.ir-shelf__tile .ir-ledge, .ir-ledge {
+  display: block; height: 8px; border-radius: 4px; background: var(--g-chip); border-top: 2px solid var(--g-line);
+}
+.ir-shelf__tile .ir-ledge { position: absolute; left: 0; right: 0; bottom: 0; }
+.ir-body > .ir-ledge { margin-top: -4px; }
+.ir-plqs { display: flex; gap: 10px; }
+.ir-plq {
+  flex: 1; min-width: 0; position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px;
+  padding: 16px 10px 14px; border: 1px solid var(--g-line); border-radius: 16px; background: var(--g-surface); text-align: center;
+}
+.ir-plq__crown { color: #ffd23f; display: inline-flex; }
+.ir-plq.is-dim .ir-plq__crown { color: var(--g-line); }
+.ir-plq__t { font: 700 14px/1.2 var(--g-font); }
+.ir-plq .ir-pill { top: -8px; right: -4px; font-size: 15px; }
+.ir-line .ir-crown { flex: none; color: #d99a00; }

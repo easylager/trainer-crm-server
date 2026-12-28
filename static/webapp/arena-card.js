@@ -2537,7 +2537,11 @@
     if (title) title.textContent = capitalize(state.card.venue_noun) || 'Площадка';
     try {
       var heroHtml = renderHero();
+      // Хоккейные центры без массовых катаний тоже входят в маршрут: там отмечают тренировки.
+      var routeVenue = String(state.card.venue_type || '');
+      var showRoute = (skatingCard() || routeVenue === 'ice' || routeVenue === 'outdoor') && global.IceRoute;
       var restHtml =
+        (showRoute ? '<div id="ir-arena"></div>' : '') +
         renderIceTabs() +
         renderLearnSlot() +
         renderHereMatches() +
@@ -2568,6 +2572,13 @@
       bindHeroFallbacks(root);
       bindAvatarFallbacks(root);
       mountLearn();
+      if (showRoute) {
+        try {
+          global.IceRoute.mountArena(Number(state.card.id));
+        } catch (routeErr) {
+          if (global.console && global.console.warn) global.console.warn('IceRoute unavailable', routeErr);
+        }
+      }
     } catch (err) {
       if (global.console && global.console.error) {
         global.console.error('arena-card paint failed', err);
