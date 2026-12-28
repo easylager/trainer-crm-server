@@ -107,8 +107,8 @@
   // Позиции на иллюстрации map.svg (640 × 600). Ключи соответствуют рисункам, не GPS.
   const minsk = {
     0: [340, 218], 1: [293, 138], 2: [461, 292], 3: [86, 412], 4: [500, 438],
-    5: [202, 50], 6: [313, 363], 7: [500, 112], 8: [162, 264], 9: [229, 485],
-    10: [78, 159], 11: [304, 50], 12: [64, 50],
+    5: [202, 50], 6: [388, 282], 7: [438, 178], 8: [218, 210], 9: [229, 485],
+    10: [78, 159], 11: [214, 120], 12: [132, 62],
   };
 
   function cityMap(rows) {
@@ -253,6 +253,10 @@
       ${action('play', 'Играть в «Кто кого»', 'ir-primary')}`;
   }
 
+  // Поддержка клиентов в Mini App живёт на странице «Написать нам» (та же, что во вкладке «Я»).
+  const supportLink = () =>
+    '<a class="ir-support" href="/webapp/client-support" data-ir="support">На катке, а геопозиция не проходит? Написать в поддержку</a>';
+
   function slotExtra(s) {
     return (s.kind === 'open_ice' ? ' · Свободный лёд' : '') + (s.hall ? ' · ' + esc(s.hall) : '');
   }
@@ -273,7 +277,7 @@
         canCheck = false;
       } else {
         const text = phase === 'start'
-          ? 'Отметься два раза: в начале тренировки и перед уходом. Второй раз можно отметиться через 30 минут, но не позже чем через 3 часа.'
+          ? 'Для хоккея, фигурного и других занятий вне расписания. Отметься два раза: в начале и перед уходом, второй раз через 30 минут, но не позже чем через 3 часа.'
           : phase === 'wait'
             ? `Начало записали. Подтверди тренировку здесь же с ${M.time(p.confirm_from)} до ${M.until(p.confirm_from, p.expires_at)}. Glide пока можно закрыть.`
             : `Подтверди тренировку до ${M.until(new Date(now).toISOString(), p.expires_at)}, и визит засчитается.`;
@@ -358,5 +362,5 @@
       ${note('Это просто приглашение, билеты вы покупаете сами.')}`);
   }
 
-  root.IceRouteViews = { action, card, esc, entries, standModel, rinkRow, segments, route, list, album, game, rink, badge, invitation };
+  root.IceRouteViews = { action, card, esc, supportLink, entries, standModel, rinkRow, segments, route, list, album, game, rink, badge, invitation };
 })(window);

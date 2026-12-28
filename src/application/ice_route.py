@@ -199,7 +199,7 @@ def _check_point(venue: Venue, neighbour: Venue | None, latitude: float, longitu
     meters = distance(venue.center)
     if neighbour and neighbour.center and meters + 2 * accuracy >= distance(neighbour.center):
         raise CheckinError("ambiguous_arena")
-    if not meters + min(accuracy, 50) <= 200:
+    if not meters + min(accuracy, 50) <= 300:
         raise CheckinError("outside_rink")
 
 
@@ -225,8 +225,8 @@ async def _check_travel(session: AsyncSession, account: int, venue: Venue, now: 
         return
     lat, lon = venue.center
     metres = hypot((lat - last.latitude) * 111300, (lon - last.longitude) * 111300 * cos(radians(lat)))
-    # Allow both 200 m check-in radii and a generous 250 km/h between venues.
-    if metres > 400 + max(0, (now - last.at_time).total_seconds()) * 250 / 3.6:
+    # Allow both 300 m check-in radii and a generous 250 km/h between venues.
+    if metres > 600 + max(0, (now - last.at_time).total_seconds()) * 250 / 3.6:
         raise CheckinError("impossible_travel")
 
 

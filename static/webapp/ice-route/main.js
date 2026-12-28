@@ -333,6 +333,7 @@
   }
 
   const REFRESH_ON = ['no_active_session', 'session_already_counted', 'training_already_counted', 'unknown_arena'];
+  const GPS_ERRORS = ['outside_rink', 'poor_accuracy', 'stale_location', 'denied', 'unavailable', 'error', 'ambiguous_arena'];
 
   async function check(page, r, session) {
     if (busy || !r) return;
@@ -375,6 +376,7 @@
       }
       notice.classList.add('is-error');
       notice.textContent = text;
+      if (GPS_ERRORS.includes(err.message)) notice.insertAdjacentHTML('beforeend', V.supportLink());
       if (fix?.canOpenSettings && fix.status === 'denied') {
         notice.insertAdjacentHTML('beforeend', V.action('settings', 'Открыть настройки'));
       }
@@ -444,6 +446,7 @@
       case 'training': page.mode = key; page.success = page.notice = ''; return paint(dialog.scrollTop);
       case 'check': return check(page, r, Number(arg));
       case 'settings': return root.CatalogGeoModel.openLocationSettings(tg());
+      case 'support': event.preventDefault(); return go('client-support');
       case 'invite': return push('invite', { id: page.id });
       case 'copy': return share.copy();
       case 'export': return push('export', { id: page.id, threshold: page.threshold });

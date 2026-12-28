@@ -123,6 +123,7 @@ dialog.ir.ir-fallback { display: block; z-index: 10000; top: 0; left: 0; right: 
 .ir .ir-custom summary { padding: 4px 0; font-size: 14px; }
 .ir-loading { margin: 40px 0; text-align: center; color: var(--g-ink-2); }
 #ir-notice:empty { display: none; }
+#ir-notice .ir-support { justify-self: start; color: var(--g-accent-ink); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
 #ir-preview img { width: 100%; border-radius: var(--g-r-lg); }
 
 /* Входы на вкладке «Я»: маршрут отдельной строкой, ачивки карточкой как «Мои награды». */

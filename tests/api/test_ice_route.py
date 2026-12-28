@@ -187,9 +187,11 @@ async def test_rejects_invalid_fix_and_client_counters(client, db_session, inval
 async def test_accuracy_is_part_of_radius_and_both_neighbours_checked(client, db_session):
     aid = await _arena(db_session, 1)
     await _insert_session(db_session, aid, starts_at=NOW)
-    far = await client.post(POST, json=_fix(aid, latitude=LAT + 151 / 111300, accuracy=60))
+    # 251 m + min(60, 50) = 301 > 300
+    far = await client.post(POST, json=_fix(aid, latitude=LAT + 251 / 111300, accuracy=60))
     assert far.json()["detail"] == "outside_rink"
-    close = await client.post(POST, json=_fix(aid, latitude=LAT + 150 / 111300, accuracy=60))
+    # 249 m + min(60, 50) = 299 <= 300 (250 m sits exactly on the edge and float rounding tips it over)
+    close = await client.post(POST, json=_fix(aid, latitude=LAT + 249 / 111300, accuracy=60))
     assert close.json()["status"] == "counted"
     oval = await _arena(db_session, 5)
     main = await _arena(db_session, 11, lat=LAT + 160 / 111300)
@@ -363,11 +365,11 @@ def test_accuracy_above_100m_is_poor_in_service():
 async def test_large_accuracy_counts_only_up_to_50m_in_radius(client, db_session):
     aid = await _arena(db_session, 1)
     await _insert_session(db_session, aid, starts_at=NOW)
-    # 155 m + min(100, 50) = 205 > 200
-    far = await client.post(POST, json=_fix(aid, latitude=LAT + 155 / 111300, accuracy=100))
+    # 251 m + min(100, 50) = 301 > 300
+    far = await client.post(POST, json=_fix(aid, latitude=LAT + 251 / 111300, accuracy=100))
     assert far.json()["detail"] == "outside_rink"
-    # 150 m + min(100, 50) = 200 <= 200
-    close = await client.post(POST, json=_fix(aid, latitude=LAT + 150 / 111300, accuracy=100))
+    # 249 m + min(100, 50) = 299 <= 300 (250 m sits exactly on the edge and float rounding tips it over)
+    close = await client.post(POST, json=_fix(aid, latitude=LAT + 249 / 111300, accuracy=100))
     assert close.json()["status"] == "counted"
 
 
