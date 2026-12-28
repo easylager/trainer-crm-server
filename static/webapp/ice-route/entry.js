@@ -16,7 +16,6 @@
   const timeFmt = new Intl.DateTimeFormat('ru-RU', { timeZone: 'Europe/Minsk', hour: '2-digit', minute: '2-digit' });
   const M = {
     visits,
-    awards: n => ru.countRu(n, 'награда', 'награды', 'наград'),
     hockeyCount: profile => profile.crowns.length + profile.titles.length,
     next: rink => {
       const reward = rink.rewards.find(b => b.threshold > rink.visits);
@@ -81,7 +80,7 @@
         : 'Отметься на катке и получи первый значок')
       : 'Отмечайся на катках и собирай значки';
     const earned = summary || profile ? ((summary && summary.badges_unlocked) || 0) + (profile ? M.hockeyCount(profile) : 0) : null;
-    const total = earned == null ? '' : earned ? M.awards(earned) : 'Пока пусто';
+    const total = earned == null ? '' : earned ? String(earned) : 'Пока пусто';
     const hint = earned === 0
       ? '<span class="ir-awards-card__hint">Значки дают за визиты на катки, а короны можно выиграть в «Кто кого».</span>'
       : '';
@@ -92,7 +91,7 @@
         ${chevron}
       </button>
       <button class="ir-awards-card ga-press" type="button" data-act="awards">
-        <span class="ir-awards-card__top"><strong>Ачивки</strong><span class="ir-awards-card__n">${total}${chevron}</span></span>
+        <span class="ir-awards-card__top"><strong>Награды</strong><span class="ir-awards-card__n">${total}${chevron}</span></span>
         <span class="ir-awards-card__row">${medals(summary, profile, clubs)}</span>${hint}
       </button>
     </div>`;

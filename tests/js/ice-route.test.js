@@ -278,18 +278,20 @@ test('страницы грузят только вход маршрута, а �
   assert.equal(context.IceRouteShare.asset('map.svg'), '/static/webapp/ice-route/map.svg?v=123');
 });
 
-test('счётчик «Ачивки» на вкладке «Я» не пропадает, если загрузилась только одна из сводок', () => {
+test('счётчик «Награды» на вкладке «Я» не пропадает, если загрузилась только одна из сводок', () => {
   const V = loadViews();
   const summary = { visits: 3, rinks_unlocked: 2, rinks_total: 49, badges_unlocked: 2, preview: [] };
   const profile = { crowns: [{ kind: 'league_month' }], titles: [{}] };
-  assert.match(V.entries(summary, undefined, undefined), /ir-awards-card__n">2 награды/);
-  assert.match(V.entries(undefined, profile, []), /ir-awards-card__n">2 награды/);
-  assert.match(V.entries(summary, profile, []), /ir-awards-card__n">4 награды/);
+  assert.match(V.entries(summary, undefined, undefined), /ir-awards-card__n">2</);
+  assert.match(V.entries(undefined, profile, []), /ir-awards-card__n">2</);
+  assert.match(V.entries(summary, profile, []), /ir-awards-card__n">4</);
   assert.match(V.entries({ ...summary, badges_unlocked: 0 }, undefined, undefined), /Пока пусто/);
-  assert.doesNotMatch(V.entries(undefined, undefined, undefined), /награды|Пока пусто/);
+  assert.doesNotMatch(V.entries(undefined, undefined, undefined), /ir-awards-card__n">\d|Пока пусто/);
+  assert.match(V.entries(summary, profile, []), /<strong>Награды<\/strong>/);
+  assert.doesNotMatch(V.entries(summary, profile, []), /Ачивк/i);
 });
 
-test('строка медальонов «Ачивки» помещается на узком экране', () => {
+test('строка медальонов «Награды» помещается на узком экране', () => {
   const css = fs.readFileSync(path.join(route, 'entry.css'), 'utf8');
   assert.match(css, /\.ir-awards-card__row \{[^}]*overflow: hidden/);
   assert.match(css, /\.ir-awards-card\s*\{[^}]*min-width: 0/);

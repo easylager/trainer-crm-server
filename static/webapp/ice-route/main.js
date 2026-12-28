@@ -36,7 +36,7 @@
   }
 
   const titles = {
-    route: 'Ледовый маршрут', awards: 'Ачивки', rink: 'Каток', group: 'Катки рядом',
+    route: 'Ледовый маршрут', awards: 'Награды', rink: 'Каток', group: 'Катки рядом',
     badge: 'Награда', invite: 'Приглашение', export: 'Поделиться',
   };
   let dialog, stack, rinks, offset, loadId = 0, timer, busy = false;
