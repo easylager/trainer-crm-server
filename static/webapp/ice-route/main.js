@@ -303,7 +303,7 @@
         const [a, b] = [...pointers.values()];
         lastPinch = Math.hypot(b.x - a.x, b.y - a.y);
       }
-      if (stage.setPointerCapture) {
+      if (e.pointerType !== "mouse" && stage.setPointerCapture) {
         try { stage.setPointerCapture(e.pointerId); } catch {}
       }
     };
@@ -315,6 +315,9 @@
       if (pointers.size === 1) {
         dragDist += Math.hypot(dx, dy);
         if (dragDist > 4) {
+          if (!suppressClick && stage.setPointerCapture) {
+            try { stage.setPointerCapture(e.pointerId); } catch {}
+          }
           suppressClick = true;
           panBy(dx, dy);
         }
