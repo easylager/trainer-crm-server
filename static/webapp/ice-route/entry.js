@@ -128,8 +128,23 @@
 
   const state = { summary: undefined, profile: undefined, clubs: undefined, meChanged: null, arenaId: undefined, arenaRink: undefined };
   let entryVersion = 0, summaryVersion = 0;
+  // Ссылка из напоминания бота: /webapp/client-me?ice_route=<rink_id> сразу открывает чекин катка.
+  let linked = false;
+  function openLinked() {
+    if (linked) return;
+    const m = /[?&]ice_route=(\d+)(?:&|$)/.exec(location.search || '');
+    if (!m) { linked = true; return; }
+    if (!credential()) return;
+    linked = true;
+    const url = new URL(location.href);
+    url.searchParams.delete('ice_route');
+    root.history?.replaceState(root.history.state, '', url.href);
+    open('checkin', Number(m[1]));
+  }
+
   function refreshMe(onChange) {
     state.meChanged = onChange;
+    openLinked();
     const version = ++entryVersion;
     const request = ++summaryVersion;
     get('ice-route/summary').then(data => {

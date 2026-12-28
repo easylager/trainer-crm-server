@@ -46,7 +46,7 @@ from src.bot.notification_loops import (
     run_warm_loop,
 )
 from src.bot.ice_company_loop import run_ice_company_loop
-from src.bot.ice_going_ask_loop import run_ice_going_ask_loop
+from src.bot.ice_going_ask_loop import run_ice_going_ask_loop, run_ice_going_checkin_loop
 from src.ingestion.loop import (
     run_ice_health_alert_loop,
     run_ice_source_alert_loop,
@@ -113,6 +113,7 @@ async def main() -> None:
         asyncio.create_task(run_inactive_client_loop(client_bot), name="inactive_client"),
         asyncio.create_task(run_ice_company_loop(client_bot), name="ice_company"),
         asyncio.create_task(run_ice_going_ask_loop(client_bot), name="ice_going_ask"),
+        asyncio.create_task(run_ice_going_checkin_loop(client_bot), name="ice_going_checkin"),
         asyncio.create_task(run_ice_forecast_loop(client_bot), name="ice_forecast"),
     ]
     # Trainer-facing loops

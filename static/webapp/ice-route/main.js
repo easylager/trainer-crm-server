@@ -53,6 +53,9 @@
     if (dialog) return;
     if (city) homeCity = city;
     stack = [{ screen, id, tab: 'album', city: homeCity }];
+    if (screen === 'checkin') {
+      stack = [{ screen: 'route', tab: 'album', city: homeCity }, { screen: 'rink', id, mode: 'mass', tab: 'album', city: homeCity }];
+    }
     rinks = null;
     dialog = document.createElement('dialog');
     dialog.className = 'ir';
@@ -67,6 +70,7 @@
     });
     dialog.addEventListener('input', event => {
       if (event.target.id !== 'ir-date') return;
+      current().slot = null;
       setInvite(event.target.value);
     });
     if (typeof dialog.showModal === 'function') dialog.showModal();
@@ -353,11 +357,12 @@
   }
 
   function setInvite(value) {
-    const r = find(current().id);
-    dialog.querySelector('#ir-message').value = M.invitation(r, value) + '\n' + r.url;
+    const page = current();
+    const r = find(page.id);
+    const picked = M.inviteSlot(r, value, page.slot);
+    dialog.querySelector('#ir-message').value = M.invitation(r, value) + '\n' + M.inviteUrl(r, picked);
     for (const chip of dialog.querySelectorAll('.ir-chip')) {
-      const slot = r.sessions.find(s => 'slot:' + s.session_id === chip.dataset.ir);
-      chip.setAttribute('aria-pressed', String(!!slot && M.localInput(slot.starts_at) === value));
+      chip.setAttribute('aria-pressed', String(picked != null && chip.dataset.ir === 'slot:' + picked));
     }
   }
 
@@ -389,6 +394,7 @@
         if (!slot) return;
         const input = dialog.querySelector('#ir-date');
         input.value = M.localInput(slot.starts_at);
+        page.slot = slot.session_id;
         return setInvite(input.value);
       }
       case 'toggle': page.list = !page.list; return paint(dialog.scrollTop);
@@ -413,7 +419,7 @@
       case 'send':
       case 'share':
         try {
-          if (key === 'send') await share.invite(r, dialog.querySelector('#ir-date').value);
+          if (key === 'send') await share.invite(r, dialog.querySelector('#ir-date').value, page.slot);
           else await navigator.share({ files: [file] });
         } catch (err) {
           if (err.name !== 'AbortError') notice.textContent = key === 'send' ? 'Не получилось отправить. Скопируй текст и отправь его вручную.' : 'Не получилось отправить. Сохрани картинку и отправь её вручную.';
