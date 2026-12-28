@@ -47,12 +47,14 @@
   const rewardFor = (r, page) => r.rewards.find(b => b.threshold === page.threshold);
 
   let homeCity = 'Минск';
+  let linkedRink = null;
   const cityKey = city => String(city || '').trim().toLowerCase().replace(/ё/g, 'е');
 
   function open(screen, id, city) {
     if (dialog) return;
     if (city) homeCity = city;
     stack = [{ screen, id, tab: 'album', city: homeCity }];
+    linkedRink = screen === 'checkin' ? id : null;
     if (screen === 'checkin') {
       stack = [{ screen: 'route', tab: 'album', city: homeCity }, { screen: 'rink', id, mode: 'mass', tab: 'album', city: homeCity }];
     }
@@ -143,8 +145,11 @@
       if (request !== loadId) return;
       offset = Date.parse(data.server_time) - Date.now();
       rinks = data.rinks;
+      // По ссылке из бота «Назад» ведёт к городу этого катка.
+      const linked = linkedRink == null ? null : find(linkedRink);
+      linkedRink = null;
       // Город из профиля может не совпасть с городами маршрута: тогда показываем всю Беларусь.
-      const match = rinks.find(r => cityKey(r.city) === cityKey(homeCity));
+      const match = linked || rinks.find(r => cityKey(r.city) === cityKey(homeCity));
       const resolved = match ? match.city : '';
       for (const page of stack) if (page.city === homeCity) page.city = resolved;
       homeCity = resolved;

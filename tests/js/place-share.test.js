@@ -53,6 +53,40 @@ describe('place-share.js (TASK-252)', () => {
     assert.match(src, /window\.scrollBy\(0, shift\)/);
   });
 
+  it('сеанс из ?s= за пределами недели остаётся выбранным', () => {
+    const vm = require('node:vm');
+    const webapp = name => require(path.resolve(__dirname, '../../static/webapp/' + name));
+    const slot = (id, local_date, starts_at_local) => ({ id, local_date, starts_at_local, ends_at_local: '23:00', kind: 'public_skate' });
+    const near = slot(1, '2026-12-29', '10:00');
+    const far = slot(2, '2027-01-04', '18:45');
+    let onShare, opened;
+    const btn = { textContent: '', addEventListener: (_, fn) => { onShare = fn; } };
+    const time = {};
+    const plan = { classList: { contains: () => false }, querySelector: sel => sel === '.b-plan__time' ? time : null };
+    const document = {
+      documentElement: { classList: { add() {} } },
+      querySelectorAll: () => [],
+      querySelector: () => null,
+      getElementById: id => id === 'placeShareBtn' ? btn : id === 'plan' ? { querySelector: () => plan } : null,
+    };
+    const window = {
+      __PLACE_SHARE__: {
+        ref: '5', today: '2026-12-28', timezone: 'Europe/Minsk', sessionId: 2, basePath: '/p/minsk/x',
+        days: [{ local_date: near.local_date, sessions: [near] }, { local_date: far.local_date, sessions: [far] }],
+      },
+      ArenaCardModel: webapp('arena-card-model.js'),
+      PublicDisplayModel: PD,
+      MinskTime: webapp('minsk-time.js'),
+      GlideShareSheet: { open: opts => { opened = opts; } },
+      addEventListener() {},
+    };
+    vm.runInNewContext(src, { window, document, URL, fetch: () => new Promise(() => {}), location: { href: 'https://glideclub.by/p/minsk/x?s=2' } });
+    assert.match(time.textContent, /^18:45/);
+    assert.match(btn.textContent, /18:45/);
+    onShare();
+    assert.equal(opened.sessionId, '2');
+  });
+
   it('подпись: сегодня, завтра, дальше', () => {
     const today = '2026-10-13';
     assert.equal(PD.inviteCtaWhen(today, '22:15', today), '22:15');

@@ -1,4 +1,4 @@
-"""Мост «Я иду» → «Ледовый маршрут»: напоминание отметиться к началу сеанса."""
+"""Мост «Я иду» → «Ледовый маршрут»: напоминание отметиться в начале сеанса."""
 
 from __future__ import annotations
 
@@ -21,11 +21,10 @@ from src.shared.notification_hours import (
     NOTIFICATION_TZ,
     is_quiet_hours_bypass_active,
 )
-from src.shared.public_display import format_clock, format_public_name
+from src.shared.public_display import format_public_name
 
 logger = logging.getLogger(__name__)
 
-REMIND_BEFORE = timedelta(minutes=15)
 REMIND_AFTER = timedelta(minutes=15)
 BATCH = 20
 DEEP_LINK_PARAM = "ice_route"
@@ -87,16 +86,12 @@ def checkin_url(base: str, rink_id: int) -> str:
     return f"{base.rstrip('/')}/webapp/client-me?{DEEP_LINK_PARAM}={int(rink_id)}"
 
 
-def reminder_text(*, place: str, starts_at_local: time | str, started: bool) -> str:
+def reminder_text(*, place: str) -> str:
     name = html.escape(format_public_name(place) or "каток")
-    clock = html.escape(format_clock(str(starts_at_local)))
-    if started:
-        head = f"Сеанс на катке «{name}» уже начался."
-        tail = "Как будешь на месте, отметь визит в Ледовом маршруте. За визиты там дают значки."
-    else:
-        head = f"Скоро на лёд! Сеанс на катке «{name}» в {clock}."
-        tail = "Когда придёшь и сеанс начнётся, отметь визит в Ледовом маршруте. За визиты там дают значки."
-    return f"{head}\n\n{tail}"
+    return (
+        f"Сеанс на катке «{name}» уже начался.\n\n"
+        "Когда будешь на месте, отметь визит в Ледовом маршруте. За визиты там дают значки."
+    )
 
 
 def reminder_keyboard(url: str) -> InlineKeyboardMarkup:
@@ -118,7 +113,7 @@ _DUE_WHERE = """
     g.checkin_reminded_at IS NULL
     AND s.status = :active
     AND s.kind = ANY(:kinds)
-    AND s.starts_at_utc <= :latest_start
+    AND s.starts_at_utc <= :now
     AND s.starts_at_utc > :earliest_start
     AND s.ends_at_utc > :now
     AND (s.valid_until IS NULL OR s.valid_until >= :now)
@@ -130,7 +125,6 @@ def _due_params(now: datetime) -> dict[str, Any]:
     return {
         "active": STATUS_ACTIVE,
         "kinds": list(CLIENT_ICE_SESSION_KINDS),
-        "latest_start": now + REMIND_BEFORE,
         "earliest_start": now - REMIND_AFTER,
         "now": now,
     }
@@ -160,7 +154,7 @@ async def due_reminders(session: AsyncSession, *, now: datetime, limit: int = BA
                 WITH due AS (
                     SELECT g.id, g.client_id, g.ice_session_id,
                            {ACCOUNT_KEY_SQL} AS account_key,
-                           s.arena_id, s.starts_at_utc, s.starts_at_local,
+                           s.arena_id, s.starts_at_utc,
                            a.name AS arena_name
                     FROM ice_sessions s
                     JOIN ice_session_goings g ON g.ice_session_id = s.id
@@ -270,11 +264,7 @@ async def send_checkin_reminders(session: AsyncSession, bot: Any, *, now: dateti
         try:
             await bot.send_message(
                 chat_id=account,
-                text=reminder_text(
-                    place=str(row["arena_name"] or ""),
-                    starts_at_local=row["starts_at_local"],
-                    started=row["starts_at_utc"] <= moment,
-                ),
+                text=reminder_text(place=str(row["arena_name"] or "")),
                 reply_markup=reminder_keyboard(checkin_url(base, int(row["rink_id"]))),
                 disable_web_page_preview=True,
             )

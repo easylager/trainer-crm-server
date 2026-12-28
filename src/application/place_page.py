@@ -1255,6 +1255,21 @@ def _place_share_bar_html(view: Mapping[str, Any], *, invite: bool, telegram_url
     )
 
 
+def _boot_days_with_focus(view: Mapping[str, Any]) -> list[Any]:
+    """Сеанс по ?s= дальше недели расписания тоже отдаём скрипту, иначе он подменит его ближайшим."""
+    days = list(view.get("days") or [])
+    focus = view.get("focus")
+    if not isinstance(focus, Mapping) or not focus.get("id") or not focus.get("local_date"):
+        return days
+    focus_id = int(focus["id"])
+    for key in ("days", "ohm_days", "figure_days", "family_days"):
+        for day in view.get(key) or []:
+            if any(int(slot.get("id") or 0) == focus_id for slot in day.get("sessions") or []):
+                return days
+    days.append({"local_date": str(focus["local_date"])[:10], "sessions": [focus]})
+    return days
+
+
 def _place_share_scripts_html(
     view: Mapping[str, Any], *, invite: bool, base_path: str, telegram_url: str | None
 ) -> str:
@@ -1268,7 +1283,7 @@ def _place_share_scripts_html(
         "placeName": format_public_name(str(card.get("name") or "")),
         "timezone": str(card.get("timezone") or "Europe/Minsk"),
         "today": view["today"].isoformat(),
-        "days": view.get("days") or [],
+        "days": _boot_days_with_focus(view),
         "ohmDays": view.get("ohm_days") or [],
         # Без них тап по билету «Свободное фигурное» / «Семейное массовое» не находил сеанс.
         "figureDays": view.get("figure_days") or [],

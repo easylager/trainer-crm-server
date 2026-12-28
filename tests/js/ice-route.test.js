@@ -508,6 +508,17 @@ test('экран checkin открывает массовое катание ка
   assert.match(s.dialog.innerHTML, /Ледовый маршрут/);
 });
 
+test('«Назад» с чекина по ссылке открывает маршрут города этого катка', async () => {
+  const sessions = [{ session_id: 9, starts_at: '2026-12-28T18:00:00Z', ends_at: '2026-12-28T19:00:00Z' }];
+  const minsk = { ...rink(), center: [53, 27], sessions };
+  const gomel = { ...rink(), rink_id: 20, arena_id: 77, city: 'Гомель', name: 'Гомельский', center: [52, 31], sessions };
+  const s = await screen([minsk, gomel], '2026-12-28T18:05:00Z');
+  await s.open('checkin', 20);
+  await s.click('back');
+  assert.match(s.dialog.innerHTML, /<option selected>Гомель<\/option>/);
+  assert.doesNotMatch(s.dialog.innerHTML, /<option selected>Минск<\/option>/);
+});
+
 test('выбор сеанса в приглашении подставляет ?s= в текст и в отправку', async () => {
   const r = { ...rink(), center: [53, 27], url: 'https://glideclub.by/p/minsk/zamok', sessions: [
     { session_id: 21, starts_at: '2026-12-28T19:00:00Z', ends_at: '2026-12-28T20:00:00Z' },

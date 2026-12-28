@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import re
 from contextlib import nullcontext
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -83,7 +85,7 @@ async def _reminded(db, client_id: int, sid: int):
     )
 
 
-async def _going_soon(db, *, offset: timedelta = timedelta(minutes=10), index: int = 0, **slot):
+async def _going_now(db, *, offset: timedelta = timedelta(minutes=-5), index: int = 0, **slot):
     aid = await _arena(db, index)
     sid = await _insert_session(db, aid, starts_at=NOW + offset, **slot)
     cid, tid = await _person(db)
@@ -92,20 +94,18 @@ async def _going_soon(db, *, offset: timedelta = timedelta(minutes=10), index: i
 
 
 def test_copy_is_plain_and_escapes_place() -> None:
-    for started in (False, True):
-        body = bridge.reminder_text(place="Каток <A>", starts_at_local="17:10:00", started=started)
-        assert "Ледовом маршруте" in body and "&lt;A&gt;" in body and "—" not in body
-    assert "17:10" in bridge.reminder_text(place="Каток", starts_at_local="17:10:00", started=False)
+    body = bridge.reminder_text(place="Каток <A>")
+    assert "уже начался" in body and "Ледовом маршруте" in body and "&lt;A&gt;" in body and "—" not in body
     assert bridge.checkin_url(BASE + "/", 0) == BASE + "/webapp/client-me?ice_route=0"
 
 
 async def test_reminder_opens_rink_checkin_once(route, db_session) -> None:
-    _, sid, cid, tid = await _going_soon(db_session, index=3)
+    _, sid, cid, tid = await _going_now(db_session, index=3)
     bot = _bot()
     assert await bridge.send_checkin_reminders(db_session, bot, now=NOW) == 1
     sent = bot.send_message.await_args.kwargs
     assert sent["chat_id"] == tid
-    assert "Скоро на лёд" in sent["text"] and "17:10" in sent["text"]
+    assert "уже начался" in sent["text"]
     button = sent["reply_markup"].inline_keyboard[0][0]
     assert button.text == "Отметить визит"
     assert button.web_app.url == f"{BASE}/webapp/client-me?ice_route=3"
@@ -118,35 +118,35 @@ async def test_reminder_opens_rink_checkin_once(route, db_session) -> None:
 
 @pytest.mark.parametrize(
     ("minutes", "expected"),
-    [(16, 0), (15, 1), (0, 1), (-14, 1), (-15, 0), (-90, 0)],
+    [(15, 0), (1, 0), (0, 1), (-14, 1), (-15, 0), (-90, 0)],
 )
 async def test_reminder_window(route, db_session, minutes: int, expected: int) -> None:
-    await _going_soon(db_session, offset=timedelta(minutes=minutes))
+    await _going_now(db_session, offset=timedelta(minutes=minutes))
     bot = _bot()
     assert await bridge.send_checkin_reminders(db_session, bot, now=NOW) == expected
-    if expected and minutes <= 0:
+    if expected:
         assert "уже начался" in bot.send_message.await_args.kwargs["text"]
 
 
 async def test_finished_session_is_not_reminded(route, db_session, monkeypatch) -> None:
     monkeypatch.setattr(bridge, "REMIND_AFTER", timedelta(hours=2))
-    await _going_soon(db_session, offset=timedelta(minutes=-60))
+    await _going_now(db_session, offset=timedelta(minutes=-60))
     assert await bridge.send_checkin_reminders(db_session, _bot(), now=NOW) == 0
 
 
 async def test_open_ice_is_eligible(route, db_session) -> None:
-    await _going_soon(db_session, kind="open_ice")
+    await _going_now(db_session, kind="open_ice")
     assert await bridge.send_checkin_reminders(db_session, _bot(), now=NOW) == 1
 
 
 @pytest.mark.parametrize("slot", [{"kind": "hockey_practice"}, {"status": "cancelled"}])
 async def test_ineligible_session(route, db_session, slot: dict) -> None:
-    await _going_soon(db_session, **slot)
+    await _going_now(db_session, **slot)
     assert await bridge.send_checkin_reminders(db_session, _bot(), now=NOW) == 0
 
 
 async def test_stale_session_is_skipped(route, db_session) -> None:
-    _, sid, _, _ = await _going_soon(db_session)
+    _, sid, _, _ = await _going_now(db_session)
     await db_session.execute(
         text("UPDATE ice_sessions SET valid_until = :v WHERE id = :s"), {"v": NOW - timedelta(minutes=1), "s": sid}
     )
@@ -162,13 +162,13 @@ async def test_only_rinks_where_checkin_works(route, db_session) -> None:
     )
     cid, _ = await _person(db_session)
     for aid in (outside, no_gps, closed):
-        await _go(db_session, cid, await _insert_session(db_session, aid, starts_at=NOW + timedelta(minutes=5)))
+        await _go(db_session, cid, await _insert_session(db_session, aid, starts_at=NOW - timedelta(minutes=5)))
     assert await bridge.send_checkin_reminders(db_session, _bot(), now=NOW) == 0
 
 
 async def test_sandbox_and_unreachable_clients_are_skipped(route, db_session) -> None:
     aid = await _arena(db_session, 0)
-    sid = await _insert_session(db_session, aid, starts_at=NOW + timedelta(minutes=5))
+    sid = await _insert_session(db_session, aid, starts_at=NOW - timedelta(minutes=5))
     sandbox, _ = await _person(db_session)
     await db_session.execute(text("UPDATE clients SET is_sandbox = true WHERE id = :c"), {"c": sandbox})
     nobody = int(await db_session.scalar(text("INSERT INTO clients (first_name) VALUES ('Nobody') RETURNING id")))
@@ -182,21 +182,21 @@ async def test_sandbox_and_unreachable_clients_are_skipped(route, db_session) ->
 async def test_quiet_hours(route, db_session, hour: int, minute: int, expected: int) -> None:
     now = datetime(2031, 1, 15, hour, minute, tzinfo=MINSK).astimezone(UTC)
     aid = await _arena(db_session, 0)
-    sid = await _insert_session(db_session, aid, starts_at=now + timedelta(minutes=10))
+    sid = await _insert_session(db_session, aid, starts_at=now - timedelta(minutes=5))
     cid, _ = await _person(db_session)
     await _go(db_session, cid, sid)
     assert await bridge.send_checkin_reminders(db_session, _bot(), now=now) == expected
 
 
 async def test_checked_in_account_is_not_reminded(route, db_session) -> None:
-    _, sid, cid, tid = await _going_soon(db_session, offset=timedelta(minutes=-5))
+    _, sid, cid, tid = await _going_now(db_session, offset=timedelta(minutes=-5))
     await _visit(db_session, tid, sid)
     assert await bridge.send_checkin_reminders(db_session, _bot(), now=NOW) == 0
     assert await _reminded(db_session, cid, sid) is None
 
 
 async def test_visit_matching_by_account_and_slot(route, db_session) -> None:
-    aid, sid, cid, tid = await _going_soon(db_session)
+    aid, sid, cid, tid = await _going_now(db_session)
     other, other_tid = await _person(db_session)
     later = await _insert_session(db_session, aid, starts_at=NOW + timedelta(hours=2))
     await _visit(db_session, other_tid, sid)
@@ -212,7 +212,7 @@ async def test_visit_matching_by_account_and_slot(route, db_session) -> None:
 
 
 async def test_training_visit_does_not_count_as_session(route, db_session) -> None:
-    aid, sid, cid, tid = await _going_soon(db_session)
+    aid, sid, cid, tid = await _going_now(db_session)
     await db_session.execute(
         text("""
             INSERT INTO ice_route_visits (account_key, arena_id, rink_id, visited_at, training_date)
@@ -225,7 +225,7 @@ async def test_training_visit_does_not_count_as_session(route, db_session) -> No
 
 async def test_family_profiles_share_one_reminder(route, db_session) -> None:
     aid = await _arena(db_session, 0)
-    sid = await _insert_session(db_session, aid, starts_at=NOW + timedelta(minutes=5))
+    sid = await _insert_session(db_session, aid, starts_at=NOW - timedelta(minutes=5))
     parent, tid = await _person(db_session)
     kid = await _child(db_session, tid)
     await _go(db_session, kid, sid)
@@ -238,7 +238,7 @@ async def test_family_profiles_share_one_reminder(route, db_session) -> None:
 
 
 async def test_family_profiles_in_one_batch(route, db_session) -> None:
-    _, sid, parent, tid = await _going_soon(db_session)
+    _, sid, parent, tid = await _going_now(db_session)
     kid = await _child(db_session, tid)
     await _go(db_session, kid, sid)
     assert await bridge.send_checkin_reminders(db_session, _bot(), now=NOW) == 1
@@ -254,7 +254,7 @@ async def test_family_profiles_in_one_batch(route, db_session) -> None:
     ],
 )
 async def test_blocked_user_is_not_retried(route, db_session, error: Exception) -> None:
-    _, sid, cid, _ = await _going_soon(db_session)
+    _, sid, cid, _ = await _going_now(db_session)
     bot = _bot()
     bot.send_message.side_effect = error
     assert await bridge.send_checkin_reminders(db_session, bot, now=NOW) == 0
@@ -264,7 +264,7 @@ async def test_blocked_user_is_not_retried(route, db_session, error: Exception) 
 
 
 async def test_transient_error_releases_claim(route, db_session) -> None:
-    _, sid, cid, _ = await _going_soon(db_session)
+    _, sid, cid, _ = await _going_now(db_session)
     bot = _bot()
     bot.send_message.side_effect = RuntimeError("timeout")
     assert await bridge.send_checkin_reminders(db_session, bot, now=NOW) == 0
@@ -273,7 +273,7 @@ async def test_transient_error_releases_claim(route, db_session) -> None:
 
 
 async def test_claim_is_committed_before_send(route, db_session, monkeypatch) -> None:
-    await _going_soon(db_session)
+    await _going_now(db_session)
     events: list[str] = []
     commit = db_session.commit
 
@@ -293,7 +293,7 @@ async def test_claim_is_committed_before_send(route, db_session, monkeypatch) ->
 
 
 async def test_no_reminder_without_https_webapp_or_column(route, db_session, monkeypatch) -> None:
-    _, sid, cid, _ = await _going_soon(db_session)
+    _, sid, cid, _ = await _going_now(db_session)
     monkeypatch.setattr(bridge, "_webapp_base", lambda: None)
     assert await bridge.send_checkin_reminders(db_session, _bot(), now=NOW) == 0
     monkeypatch.setattr(bridge, "_webapp_base", lambda: BASE)
@@ -405,6 +405,26 @@ async def test_place_page_preselects_invited_session(app_use_test_db, db_session
     assert f"session_id={invited}&amp;action=go" in plan or f"session_id={invited}&action=go" in plan
     assert f'data-session-id="{first}"' not in plan
     assert "Я иду" in plan
+
+
+async def test_place_page_keeps_invited_session_past_the_week(app_use_test_db, db_session) -> None:
+    place = await _place(db_session)
+    near = await _add_future_session(db_session, place["arena_id"], days_ahead=1, starts_at_local="10:00")
+    far = await _add_future_session(db_session, place["arena_id"], days_ahead=7, starts_at_local="18:45")
+    await db_session.commit()
+
+    async def boot(sid: int) -> dict:
+        async with _client() as http:
+            resp = await http.get(f"{place['path']}?s={sid}")
+        assert resp.status_code == 200
+        assert f'data-session-id="{sid}"' in resp.text.split('id="plan"', 1)[1].split("</section>", 1)[0]
+        return json.loads(re.search(r'id="place-share-data">(.*?)</script>', resp.text, re.S).group(1))
+
+    data = await boot(far)
+    ids = [s["id"] for d in data["days"] for s in d["sessions"]]
+    assert data["sessionId"] == far and ids == [near, far]
+    data = await boot(near)
+    assert [s["id"] for d in data["days"] for s in d["sessions"]] == [near]
 
 
 async def test_migration_round_trip(db_session, monkeypatch) -> None:

@@ -28,7 +28,7 @@ async def run_ice_going_ask_loop(bot: Bot, *, interval_sec: float = 30) -> None:
 
 
 async def run_ice_going_checkin_loop(bot: Bot, *, interval_sec: float = 30) -> None:
-    """К началу сеанса напомнить тем, кто нажал «Я иду», отметиться в «Ледовом маршруте»."""
+    """В начале сеанса напомнить тем, кто нажал «Я иду», отметиться в «Ледовом маршруте»."""
     while True:
         try:
             async with async_session_factory() as session:
