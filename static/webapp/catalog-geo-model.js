@@ -412,10 +412,6 @@
           // Часть клиентов Telegram (Android, Desktop) отдаёт точку без horizontal_accuracy.
           // Для чекина точность обязательна, поэтому такой замер перепроверяем веб-геолокацией.
           var accuracy = Number(loc.horizontal_accuracy);
-          if (deps && deps.requireAccuracy && !(accuracy > 0) && webGeolocation(deps.navigator)) {
-            requestFromWeb(deps, finish);
-            return;
-          }
           var native = {
             status: GEO_STATUS.GRANTED,
             source: 'telegram',
@@ -426,6 +422,11 @@
             timestamp: Date.now(),
             canOpenSettings: typeof lm.openSettings === 'function',
           };
+          if (precise && !(accuracy > 0)) {
+            // Доступ в Telegram уже есть: отказ веб-геолокации не превращаем в «нет доступа».
+            fallback(native);
+            return;
+          }
           // Грубый замер Telegram уточняем точной веб-геолокацией и берём лучший из двух.
           if (precise && deps.maxAccuracy && accuracy > deps.maxAccuracy) {
             requestFromWeb(deps, function (web) {
@@ -460,12 +461,15 @@
     }
     // Доступ уже выдан, а клиент молчит: для чекина не ждём общего таймаута.
     // Пока человек отвечает на системный запрос, сторож не ставим.
-    if (precise && !answered && later && lm.isAccessGranted === true) {
+    if (!answered && later && (lm.isAccessGranted === true || !precise)) {
+      // Без выданного доступа человек может читать системный запрос, поэтому ждём дольше.
+      var wait = lm.isAccessGranted === true ? ((deps && deps.telegramTimeoutMs) || 10000) : 60000;
       watchdog = later(function () {
         if (answered) return;
         answered = true;
         fallback({ status: GEO_STATUS.ERROR, source: 'telegram', canOpenSettings: false });
-      }, deps.telegramTimeoutMs || 10000);
+      }, wait);
+      if (watchdog && typeof watchdog.unref === 'function') watchdog.unref();
     }
   }
 

@@ -197,10 +197,11 @@ def _check_point(venue: Venue, neighbour: Venue | None, latitude: float, longitu
     if not 0 < accuracy <= 100:
         raise CheckinError("poor_accuracy")
     meters = distance(venue.center)
-    if neighbour and neighbour.center and meters + 2 * accuracy >= distance(neighbour.center):
-        raise CheckinError("ambiguous_arena")
     if not meters + min(accuracy, 50) <= 300:
         raise CheckinError("outside_rink")
+    # The neighbouring rinks stand about 140 m apart, so the margin stays small enough for indoor fixes.
+    if neighbour and neighbour.center and meters + min(accuracy, 30) >= distance(neighbour.center):
+        raise CheckinError("ambiguous_arena")
 
 
 async def _check_travel(session: AsyncSession, account: int, venue: Venue, now: datetime) -> None:

@@ -83,6 +83,7 @@ async function run(browser) {
         return json({ status: 'counted', visits: r.visits, session_id: body.session_id || null, new_badge });
       }
       if (p === '/api/public/arenas/100') return json({ id: 100, name: rinks[0].name, venue_type: 'ice', has_skating: true });
+      if (p === '/api/public/arenas/101') return json({ id: 101, name: rinks[1].name, venue_type: 'ice', has_skating: false });
       return json({ items: [], days: [], groups: [] });
     }
     const source = p.startsWith('/static/') ? p : '/static' + p;
@@ -101,12 +102,22 @@ async function run(browser) {
     if (process.env.IR_SHOTS) await page.screenshot({ animations: 'disabled', path: path.join(process.env.IR_SHOTS, name + '.png') });
   };
   try {
-    // A missing optional bundle must leave the profile usable.
+    // The route screen loads only on tap, and a failed load can be retried.
     failViews = true;
     await page.goto('https://glide.test/webapp/client-me');
     await page.locator('#meRoot [data-block="header"]').waitFor();
-    assert.equal(await entry('route').count(), 0);
+    await entry('route').waitFor();
+    assert.equal(await page.evaluate(() => !!window.IceRouteModel || !!window.CatalogGeoModel), false);
+    assert.match(await page.locator('.ir-medal img').first().getAttribute('src'), /\.svg\?v=\d+$/);
+    const failed = page.waitForEvent('requestfailed', req => req.url().includes('/ice-route/views.js'));
+    await entry('route').click();
+    await failed;
+    await page.waitForFunction(() => !!window.IceRouteShare);
+    assert.equal(await page.locator('dialog.ir').count(), 0);
     failViews = false;
+    await page.waitForTimeout(100);
+    await entry('route').click();
+    await page.locator('.ir-pin').first().waitFor();
 
     let releaseSummary, releaseReload;
     holdSummary = new Promise(resolve => { releaseSummary = resolve; });
@@ -190,6 +201,12 @@ async function run(browser) {
     assert.ok(posts.slice(1).every(b => b.mode === 'training' && !('session_id' in b)));
     await click('close');
     assert.match(await page.locator('#ir-arena').textContent(), /2 визита/);
+    await page.click('#ir-arena button');
+    await click('route');
+    await click('rink:1');
+    await click('arena');
+    await page.waitForURL(/\/webapp\/arena\?ref=101&init_data=test-account/);
+    await page.locator('#ir-arena button').waitFor();
 
     // Геолокация: отказы и запасной путь через navigator.geolocation.
     await page.goto('https://glide.test/webapp/client-me');

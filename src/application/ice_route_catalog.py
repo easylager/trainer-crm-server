@@ -22,6 +22,7 @@ _SLUG_ALIASES = {
     "ledby": "ledovyy-dvorets-sporta-minskoy-oblasti",
     "minsk-ledlife": "sdyushor-po-figurnomu-kataniyu",
     "minskarena": "minsk-arena",
+    "mogilev-edinstva": "mogilev-katok-863",
 }
 
 

@@ -1,108 +1,17 @@
 (function (root) {
   'use strict';
   const M = root.IceRouteModel;
-  if (!M || !root.IceRouteShare) return;
-  const { asset } = root.IceRouteShare;
-  const esc = value => String(value ?? '').replace(/[&<>"']/g, c =>
-    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-  const action = (key, label, style = '', attrs = '') =>
-    `<button type="button" class="ir-btn ${style}" data-ir="${key}" ${attrs}>${label}</button>`;
+  const E = root.IceRouteEntry;
+  if (!M || !E || !root.IceRouteShare) return;
+  const { esc, action, note, picture, chevron, crownIcon, pill, clubDisc, entries, rinkRow } = E;
   const card = html => `<section class="ir-card">${html}</section>`;
-  const note = text => `<span class="ir-note">${text}</span>`;
-  const picture = (reward, lazy = false) =>
-    `<img src="${esc(asset(reward.file))}" alt="" ${lazy ? 'loading="lazy"' : ''} decoding="async">`;
-  const chevron = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>';
 
   function segments(items, selected) {
     return '<div class="ir-seg">' + items.map(([key, label]) =>
       action(key, label, '', `aria-pressed="${selected === key}"`)).join('') + '</div>';
   }
 
-  const crownIcon = (size = 14) =>
-    `<svg class="ir-crown" width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 18 1.5 6.5l5.5 4L12 3l5 7.5 5.5-4L21 18z"/><rect x="3" y="19.5" width="18" height="2" rx="1" fill="currentColor"/></svg>`;
-  const pill = (n, crown = false) => `<span class="ir-pill">${crown ? crownIcon(12) : ''}${n}</span>`;
   const ledge = '<span class="ir-ledge" aria-hidden="true"></span>';
-
-  // Медальоны в строке «Ачивки»: значки маршрута и клубы с коронами, как в «Моих наградах».
-  function medals(summary, profile, clubs) {
-    const items = [];
-    for (const b of (summary && summary.preview) || []) {
-      items.push(`<span class="ir-medal"><img src="${esc(asset(b.file))}" alt="" decoding="async">${pill(b.visits)}</span>`);
-    }
-    const byClub = new Map();
-    for (const c of (profile && profile.crowns) || []) {
-      if (!c.club || c.league_id || String(c.kind || '').startsWith('league_')) continue;
-      byClub.set(c.club, (byClub.get(c.club) || 0) + 1);
-    }
-    for (const [club, n] of [...byClub].sort((a, b) => b[1] - a[1])) {
-      items.push(`<span class="ir-medal">${clubDisc(clubInfo(clubs, club), 48)}${pill(n, true)}</span>`);
-    }
-    const plain = ((profile && profile.crowns) || []).filter(c => !c.club || c.league_id || String(c.kind || '').startsWith('league_')).length
-      + ((profile && profile.titles) || []).length;
-    if (plain) items.push(`<span class="ir-medal"><span class="ir-disc ir-disc--crown">${crownIcon(26)}</span>${pill(plain, true)}</span>`);
-    if (!items.length) {
-      return ['00', '01', '03'].map(id =>
-        `<span class="ir-medal is-dim"><img src="${esc(asset('badges/' + id + '/01.svg'))}" alt="" decoding="async"></span>`).join('') +
-        `<span class="ir-medal is-dim"><span class="ir-disc ir-disc--crown">${crownIcon(26)}</span></span>`;
-    }
-    const shown = items.slice(0, 6);
-    return shown.join('') + (items.length > shown.length ? `<span class="ir-more">+${items.length - shown.length}</span>` : '');
-  }
-
-  function clubInfo(clubs, name) {
-    return (clubs || []).find(c => c.name === name) || { name };
-  }
-
-  function clubDisc(club, size) {
-    const px = `width:${size}px;height:${size}px`;
-    if (club.logo) {
-      const inner = Math.round(size * 0.72);
-      return `<span class="ir-disc" style="${px}"><img src="${esc(club.logo)}" alt="" loading="lazy" style="width:${inner}px;height:${inner}px"></span>`;
-    }
-    const letters = club.short || String(club.name || '').slice(0, 2);
-    return `<span class="ir-disc ir-disc--txt" style="${px};font-size:${Math.round(size * 0.34)}px" aria-hidden="true">${esc(letters)}</span>`;
-  }
-
-  function entries(summary, profile, clubs) {
-    const progress = summary
-      ? (summary.visits ? `${summary.rinks_unlocked} из ${summary.rinks_total} катков · ${M.visits(summary.visits)}`
-        : 'Отметься на катке и получи первый значок')
-      : 'Отмечайся на катках и собирай значки';
-    const earned = summary || profile ? ((summary && summary.badges_unlocked) || 0) + (profile ? M.hockeyCount(profile) : 0) : null;
-    const total = earned == null ? '' : earned ? M.awards(earned) : 'Пока пусто';
-    const hint = earned === 0
-      ? '<span class="ir-awards-card__hint">Значки дают за визиты на катки, а короны можно выиграть в «Кто кого».</span>'
-      : '';
-    return `<div class="ir-me" data-block="route">
-      <button class="ir-route-card ga-press" type="button" data-act="route">
-        <span class="ir-route-card__art" aria-hidden="true"></span>
-        <span class="ir-route-card__text"><strong>Ледовый маршрут</strong><span>${progress}</span></span>
-        ${chevron}
-      </button>
-      <button class="ir-awards-card ga-press" type="button" data-act="awards">
-        <span class="ir-awards-card__top"><strong>Ачивки</strong><span class="ir-awards-card__n">${total}${chevron}</span></span>
-        <span class="ir-awards-card__row">${medals(summary, profile, clubs)}</span>${hint}
-      </button>
-    </div>`;
-  }
-
-  function rinkRow(r, catalog = false, showCity = true) {
-    const state = !r.arena_id ? 'Сейчас недоступен'
-      : !r.center ? 'Пока нельзя отметиться'
-      : r.pending_training ? 'Тренировка идёт, подтверди с ' + M.time(r.pending_training.confirm_from)
-      : r.visits ? M.visits(r.visits) + ' · ' + M.next(r) : '';
-    const title = catalog ? 'Ледовый маршрут' : esc(r.name);
-    const place = showCity ? esc(r.city) : esc(r.address);
-    const sub = catalog
-      ? (state || 'Отметься здесь и получи значок')
-      : showCity ? [place, state].filter(Boolean).join(' · ') : (state || place);
-    const ready = catalog && (r.sessions || []).some(s => s.active_now && !s.counted);
-    const mark = catalog && r.center && r.arena_id && (ready || r.pending_training)
-      ? '<span class="ir-mark">' + (r.pending_training ? 'К тренировке' : 'Отметить визит') + '</span>' : '';
-    return action('rink:' + r.rink_id, `${picture(r.badges[r.badges.length - 1] || r.rewards[0], !catalog)}
-      <span><strong>${title}</strong>${note(sub)}${mark}</span>${chevron}`,
-      'ir-row' + (catalog ? ' ir-catalog' : r.visits ? '' : ' is-new'));
-  }
 
   // Позиции на иллюстрации map.svg (640 × 600). Ключи соответствуют рисункам, не GPS.
   const minsk = {
@@ -341,7 +250,7 @@
     return card(`<div class="ir-empty${has ? '' : ' is-locked'}">${won ? '<strong class="ir-done">Новая награда!</strong>' : ''}
       ${picture(reward)}<h3>${esc(reward.title)}</h3>
       ${note(esc(r.name) + ' · ' + esc(r.city))}
-      <span>${has ? 'За ' + M.visits(reward.threshold) : 'Чтобы получить, нужно ' + M.visits(reward.threshold) + '. Осталось ещё ' + (reward.threshold - r.visits) + '.'}</span>
+      <span>${has ? 'За ' + M.visits(reward.threshold) : 'Чтобы получить, ' + M.needed(reward.threshold) + '. Осталось ещё ' + (reward.threshold - r.visits) + '.'}</span>
       ${has ? action('export', 'Поделиться', 'ir-primary') : ''}
       ${fromRink ? '' : action('rink:' + r.rink_id, 'Открыть каток', 'ir-soft')}</div>`);
   }

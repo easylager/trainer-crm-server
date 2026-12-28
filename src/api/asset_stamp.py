@@ -22,7 +22,8 @@ _ROOTS = (_STATIC / "webapp", _STATIC / "shared")
 # Только адреса скриптов и стилей: числа в других местах страницы не трогаем.
 _ASSET_V = re.compile(r"(\.(?:js|css)\?v=)\d+")
 _DIGITS = 15
-_SUFFIXES = (".js", ".css", ".html")
+# SVG значков «Ледового маршрута» тоже грузятся с этой меткой и кэшируются как immutable.
+_SUFFIXES = (".js", ".css", ".html", ".svg")
 
 
 def _content_digest() -> str:

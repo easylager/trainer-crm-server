@@ -1,7 +1,10 @@
 (function (root) {
   'use strict';
   const M = root.IceRouteModel;
-  const asset = file => '/static/webapp/ice-route/' + file;
+  const me = document.currentScript;
+  const version = me && /[?&]v=(\d+)/.exec(me.getAttribute('src') || me.getAttribute('data-file') || '');
+  const stamp = version ? '?v=' + version[1] : '';
+  const asset = file => '/static/webapp/ice-route/' + file + stamp;
 
   function invite(rink, date) {
     const text = M.invitation(rink, date);

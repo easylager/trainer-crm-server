@@ -176,7 +176,46 @@ test('без requireAccuracy и при нормальной точности Tel
 
   const denied = telegramWithoutAccuracy(0, 'denied');
   geo.requestLocation({ ...denied.deps, requireAccuracy: true }, result => { fix = result; });
-  assert.equal(fix.status, 'denied');
+  assert.equal(fix.status, 'granted');
+  assert.equal(fix.source, 'telegram');
+  assert.throws(() => M.checkin(rink(), 'mass', 7, fix), /poor_accuracy/);
+});
+
+test('Telegram без точности и отказ веб-геолокации дают poor_accuracy', () => {
+  const { deps } = telegramWithoutAccuracy(undefined, 'denied');
+  let fix;
+  geo.requestLocation({ ...deps, requireAccuracy: true, maxAccuracy: 100 }, result => { fix = result; });
+  assert.throws(() => M.checkin(rink(), 'mass', 7, fix), /poor_accuracy/);
+});
+
+test('молчащий LocationManager в каталоге не держит запрос вечно', () => {
+  for (const [granted, wait] of [[true, 10000], [false, 60000]]) {
+    const results = [];
+    let late, delay;
+    geo.requestLocation({
+      telegram: { LocationManager: { isInited: true, isAccessGranted: granted, getLocation(cb) { late = cb; } } },
+      setTimeout: (fn, ms) => { delay = ms; fn(); return 1; },
+    }, r => results.push(r));
+    assert.equal(delay, wait);
+    late({ latitude: 53, longitude: 27 });
+    assert.equal(results.length, 1);
+    assert.equal(results[0].status, 'error');
+  }
+});
+
+test('«Страница катка» с другой арены уводит на нужную арену с init_data', () => {
+  const shell = { webappBasePath: () => '/webapp/', withInit: url => url + '&init_data=abc' };
+  assert.equal(M.arenaHop('arena?ref=7', '/webapp/arena', shell), '/webapp/arena?ref=7&init_data=abc');
+  assert.equal(M.arenaHop('arena?ref=7', '/webapp/client-me', shell), null);
+  assert.equal(M.arenaHop('client-support', '/webapp/arena', shell), null);
+  assert.match(fs.readFileSync(path.join(route, 'main.js'), 'utf8'), /M\.arenaHop\(path, location\.pathname, shell\)/);
+});
+
+test('порог награды согласован с числом визитов', () => {
+  assert.equal(M.needed(1), 'нужен 1 визит');
+  assert.equal(M.needed(3), 'нужно 3 визита');
+  assert.equal(M.needed(5), 'нужно 5 визитов');
+  assert.equal(M.needed(21), 'нужен 21 визит');
 });
 
 test('время замера переводится на часы сервера, если часы телефона спешат', () => {
@@ -190,12 +229,54 @@ test('время замера переводится на часы сервер�
   assert.match(main, /requireAccuracy: true/);
 });
 
-function loadViews() {
-  const context = { window: {}, IceRouteModel: M, IceRouteShare: { asset: file => '/static/webapp/ice-route/' + file } };
+function loadEntry() {
+  const added = [];
+  const document = {
+    currentScript: { getAttribute: name => name === 'src' ? '/static/webapp/ice-route/entry.js?v=123' : null },
+    documentElement: { style: { setProperty() {} } },
+    createElement: tag => ({ tag, remove() {} }),
+    head: { appendChild: el => added.push(el) },
+    getElementById: () => null,
+  };
+  const context = { document, location: { href: 'x', search: '' }, addEventListener() {}, RuText: require('../../static/webapp/ru-text.js') };
   context.window = context;
+  vm.runInNewContext(fs.readFileSync(path.join(route, 'entry.js'), 'utf8'), context);
+  return { context, added };
+}
+
+function loadViews() {
+  const { context } = loadEntry();
+  context.IceRouteModel = M;
+  vm.runInNewContext(fs.readFileSync(path.join(route, 'share.js'), 'utf8'), context);
   vm.runInNewContext(fs.readFileSync(path.join(route, 'views.js'), 'utf8'), context);
   return context.IceRouteViews;
 }
+
+test('страницы грузят только вход маршрута, а экран догружается по нажатию с той же меткой', () => {
+  for (const page of ['client-me.html', 'arena.html']) {
+    const html = fs.readFileSync(path.join(route, '..', page), 'utf8');
+    assert.match(html, /ice-route\/entry\.js\?v=\d+/);
+    assert.match(html, /ice-route\/entry\.css\?v=\d+/);
+    assert.doesNotMatch(html, /ice-route\/(main|views|model|share)\.js|ice-route\/style\.css|catalog-geo-model|kto-kogo-model/);
+  }
+  const { context, added } = loadEntry();
+  assert.equal(added.length, 0);
+  assert.equal(context.IceRouteEntry.asset('badges/00/01.svg'), '/static/webapp/ice-route/badges/00/01.svg?v=123');
+  context.IceRoute.open('route');
+  context.IceRoute.open('route');
+  assert.deepEqual(added.map(el => el.src || el.href), [
+    '/static/webapp/ice-route/style.css?v=123',
+    '/static/webapp/catalog-geo-model.js?v=123',
+    '/static/webapp/kto-kogo-model.js?v=123',
+    '/static/webapp/ice-route/model.js?v=123',
+    '/static/webapp/ice-route/share.js?v=123',
+    '/static/webapp/ice-route/views.js?v=123',
+    '/static/webapp/ice-route/main.js?v=123',
+  ]);
+  context.IceRouteModel = M;
+  vm.runInNewContext(fs.readFileSync(path.join(route, 'share.js'), 'utf8'), context);
+  assert.equal(context.IceRouteShare.asset('map.svg'), '/static/webapp/ice-route/map.svg?v=123');
+});
 
 test('счётчик «Ачивки» на вкладке «Я» не пропадает, если загрузилась только одна из сводок', () => {
   const V = loadViews();
@@ -209,7 +290,7 @@ test('счётчик «Ачивки» на вкладке «Я» не пропа
 });
 
 test('строка медальонов «Ачивки» помещается на узком экране', () => {
-  const css = fs.readFileSync(path.join(route, 'style.css'), 'utf8');
+  const css = fs.readFileSync(path.join(route, 'entry.css'), 'utf8');
   assert.match(css, /\.ir-awards-card__row \{[^}]*overflow: hidden/);
   assert.match(css, /\.ir-awards-card\s*\{[^}]*min-width: 0/);
   assert.match(css, /\.ir-awards-card \.ir-medal \{ flex: 0 1 48px; min-width: 0; \}/);
@@ -226,8 +307,8 @@ test('экспорт PNG: canShare в try/catch, в Telegram без ссылки
 test('стенд «Кто кого» догружает клубы, если их ещё нет', () => {
   const main = fs.readFileSync(path.join(route, 'main.js'), 'utf8');
   const load = main.slice(main.indexOf('async function loadHockey()'), main.indexOf('function content('));
-  assert.match(load, /if \(!clubs\) \{[\s\S]*api\('hockey\/clubs'\)/);
-  assert.match(main, /\|\| \(!clubs && !clubsTried\)\) loadHockey\(\)/);
+  assert.match(load, /if \(!entry\.clubs\) \{[\s\S]*api\('hockey\/clubs'\)/);
+  assert.match(main, /\|\| \(!entry\.clubs && !clubsTried\)\) loadHockey\(\)/);
 });
 
 test('у каждой серверной ошибки чекина есть понятный текст', () => {
@@ -240,7 +321,7 @@ test('у каждой серверной ошибки чекина есть по
 });
 
 test('тексты маршрута без длинных тире и рудиментов прототипа', () => {
-  for (const file of ['main.js', 'views.js', 'model.js', 'share.js']) {
+  for (const file of ['entry.js', 'main.js', 'views.js', 'model.js', 'share.js']) {
     const text = fs.readFileSync(path.join(route, file), 'utf8');
     assert.doesNotMatch(text, /—/, file);
     assert.doesNotMatch(text, /Обновить расписание|Открыть в Glide|Все ачивки/, file);

@@ -3,6 +3,7 @@
   'use strict';
   const ru = root.RuText || require('../ru-text.js');
   const visits = n => ru.countRu(n, 'визит', 'визита', 'визитов');
+  const needed = n => ru.pluralRu(n, 'нужен', 'нужно', 'нужно') + ' ' + visits(n);
   const awards = n => ru.countRu(n, 'награда', 'награды', 'наград');
   const hockeyCount = profile => profile.crowns.length + profile.titles.length;
   const earned = (rink, reward) => rink.badges.some(b => b.threshold === reward.threshold);
@@ -118,7 +119,14 @@
     return ['Пойдём кататься?', rink.city + ', ' + rink.name, rink.address, meet].filter(Boolean).join('\n');
   }
 
-  const model = { visits, awards, hockeyCount, earned, next, collection, stats, training, active,
+  // С одной арены на другую ClientShell.navigate не уводит: для оболочки это повторное нажатие на ту же страницу.
+  function arenaHop(path, pathname, shell) {
+    if (!path.startsWith('arena?') || !/\/arena(\.html)?\/?$/.test(pathname || '')) return null;
+    if (!shell?.withInit || !shell.webappBasePath) return null;
+    return shell.withInit(shell.webappBasePath() + path);
+  }
+
+  const model = { visits, needed, awards, arenaHop, hockeyCount, earned, next, collection, stats, training, active,
     errors, checkin, applyResult, time, day, span, when, until, localInput, invitation, isStale, MAX_ACCURACY };
   if (typeof module === 'object' && module.exports) module.exports = model;
   else root.IceRouteModel = model;

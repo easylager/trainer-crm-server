@@ -4,10 +4,10 @@
   const M = root.IceRouteModel;
   const V = root.IceRouteViews;
   const share = root.IceRouteShare;
-  if (!M || !V || !share) return;
+  const E = root.IceRouteEntry;
+  if (!M || !V || !share || !E) return;
+  const { credential, state: entry, refreshMe, mountArena, renderArena } = E;
   const tg = () => root.Telegram?.WebApp;
-  const credential = () => root.MiniAppRuntime?.getCredential() || tg()?.initData ||
-    new URLSearchParams(location.search).get('init_data') || '';
 
   async function api(path, body) {
     const headers = { 'X-Telegram-Init-Data': credential() };
@@ -33,53 +33,6 @@
     }
     if (!response.ok) throw new Error(typeof result.detail === 'string' ? result.detail : response.status === 422 ? 'invalid' : 'server');
     return result;
-  }
-
-  let summary, profile, clubs, meChanged, entryVersion = 0, summaryVersion = 0;
-  function refreshMe(onChange) {
-    meChanged = onChange;
-    const version = ++entryVersion;
-    const request = ++summaryVersion;
-    api('ice-route/summary').then(data => {
-      if (request !== summaryVersion) return;
-      summary = data;
-      onChange();
-    }).catch(() => {});
-    api('hockey/profile').then(data => {
-      if (version !== entryVersion) return;
-      profile = data;
-      onChange();
-    }).catch(() => {});
-    if (!clubs) {
-      api('hockey/clubs').then(data => {
-        clubs = data.items || [];
-        if (version === entryVersion) onChange();
-        else if (current()?.screen === 'awards') paint(dialog.scrollTop);
-      }).catch(() => {});
-    }
-  }
-
-  let arenaId, arenaRink, arenaPending;
-  function renderArena() {
-    const el = document.getElementById('ir-arena');
-    if (!el || !arenaRink || arenaRink.arena_id !== arenaId) return;
-    el.innerHTML = V.rinkRow(arenaRink, true);
-    el.onclick = () => open('rink', arenaRink.rink_id);
-  }
-
-  function mountArena(id) {
-    if (!credential()) return;
-    if (arenaId === id && (arenaPending || arenaRink !== undefined)) return renderArena();
-    arenaId = id;
-    arenaRink = undefined;
-    arenaPending = true;
-    api('ice-route?arena_id=' + encodeURIComponent(id)).then(data => {
-      if (id !== arenaId) return;
-      arenaRink = data.rinks[0] || null;
-      renderArena();
-    }).catch(() => {}).finally(() => {
-      if (id === arenaId) arenaPending = false;
-    });
   }
 
   const titles = {
@@ -146,7 +99,7 @@
     dialog = stack = rinks = null;
     document.documentElement.classList.remove('ir-active');
     const btn = document.getElementById('btnBack');
-    if (arenaId && btn) root.MiniAppBack?.set(() => btn.click());
+    if (entry.arenaId && btn) root.MiniAppBack?.set(() => btn.click());
     else root.MiniAppBack?.clear();
   }
 
@@ -163,17 +116,15 @@
   }
 
   function updateEntries() {
-    if (meChanged) {
-      ++summaryVersion;
+    if (entry.meChanged) {
       const stats = M.stats(rinks);
       const preview = rinks.filter(r => r.badges.length)
         .sort((a, b) => Date.parse(b.badges[b.badges.length - 1].awarded_at) - Date.parse(a.badges[a.badges.length - 1].awarded_at))
         .map(r => ({ file: r.badges[r.badges.length - 1].file, visits: r.visits }));
-      summary = { ...stats, preview };
-      meChanged();
+      E.setSummary({ ...stats, preview });
     }
-    if (arenaId) {
-      arenaRink = rinks.find(r => r.arena_id === arenaId);
+    if (entry.arenaId) {
+      entry.arenaRink = rinks.find(r => r.arena_id === entry.arenaId);
       renderArena();
     }
   }
@@ -208,12 +159,12 @@
     hockeyError = false;
     // Клубы с логотипами нужны стенду «Кто кого» и при открытии с карточки катка, где вкладку «Я» не открывали.
     const jobs = [api('hockey/profile').then(data => {
-      profile = data;
-      meChanged?.();
+      entry.profile = data;
+      entry.meChanged?.();
     }).catch(() => { hockeyError = true; })];
-    if (!clubs) {
+    if (!entry.clubs) {
       clubsTried = true;
-      jobs.push(api('hockey/clubs').then(data => { clubs = data.items || []; }).catch(() => {}));
+      jobs.push(api('hockey/clubs').then(data => { entry.clubs = data.items || []; }).catch(() => {}));
     }
     await Promise.all(jobs);
     hockeyLoading = false;
@@ -225,8 +176,8 @@
     if (page.screen === 'awards') {
       tabs = V.segments([['album', 'Ледовый маршрут'], ['game', 'Кто кого']], page.tab);
       if (page.tab === 'game') {
-        if ((!profile && !hockeyError) || (!clubs && !clubsTried)) loadHockey();
-        return tabs + (profile ? V.game(profile, clubs) : hockeyError
+        if ((!entry.profile && !hockeyError) || (!entry.clubs && !clubsTried)) loadHockey();
+        return tabs + (entry.profile ? V.game(entry.profile, entry.clubs) : hockeyError
           ? V.card('Не удалось загрузить награды.' + V.action('retry-game', 'Повторить') + V.action('play', 'Открыть игру'))
           : '<p class="ir-loading">Загружаем награды…</p>');
       }
@@ -245,9 +196,9 @@
         return V.badge(r, rewardFor(r, page), page.won, previous?.screen === 'rink' && previous.id === r.rink_id);
       }
       case 'rink':
-        if (!r || (stack.length === 1 && r.arena_id !== arenaId)) return V.card('Каток пока недоступен.');
+        if (!r || (stack.length === 1 && r.arena_id !== entry.arenaId)) return V.card('Каток пока недоступен.');
         if (!page.mode) page.mode = M.training(r, now()) === 'start' ? 'mass' : 'training';
-        page.onArena = !!arenaId && r.arena_id === arenaId;
+        page.onArena = !!entry.arenaId && r.arena_id === entry.arenaId;
         return V.rink(r, page, now());
     }
   }
@@ -257,7 +208,7 @@
     const page = current();
     const native = root.MiniAppBack?.isNative?.();
     const prev = stack.length > 1 && !native ? V.action('back', '‹', 'ir-round', 'aria-label="Назад"') : '<span></span>';
-    const shown = page.screen === 'rink' ? (find(page.id) || (arenaRink?.rink_id === page.id ? arenaRink : null)) : null;
+    const shown = page.screen === 'rink' ? (find(page.id) || (entry.arenaRink?.rink_id === page.id ? entry.arenaRink : null)) : null;
     const title = shown
       ? `<h2 id="ir-title" class="ir-title--rink" tabindex="-1"><span>${V.esc(shown.name)}</span><small>${V.esc([shown.city, shown.address].filter(Boolean).join(' · '))}</small></h2>`
       : `<h2 id="ir-title" tabindex="-1">${titles[page.screen]}</h2>`;
@@ -355,8 +306,8 @@
       notice.textContent = 'Отмечаем визит…';
       const result = await api('ice-route/checkin', body);
       if (!rinks?.includes(r)) {
-        if (meChanged) refreshMe(meChanged);
-        if (arenaId) { arenaRink = undefined; mountArena(arenaId); }
+        if (entry.meChanged) refreshMe(entry.meChanged);
+        if (entry.arenaId) { entry.arenaRink = undefined; mountArena(entry.arenaId); }
         return;
       }
       M.applyResult(r, result);
@@ -388,8 +339,17 @@
 
   function go(path) {
     close();
-    if (root.ClientShell?.navigate) root.ClientShell.navigate(path);
-    else location.href = path;
+    const shell = root.ClientShell;
+    if (!shell?.navigate) {
+      location.href = path;
+      return;
+    }
+    const hop = M.arenaHop(path, location.pathname, shell);
+    if (hop) {
+      location.href = hop;
+      return;
+    }
+    shell.navigate(path);
   }
 
   function setInvite(value) {
@@ -465,10 +425,11 @@
     if (!document.hidden && !busy && ['route', 'rink'].includes(current()?.screen)) reload();
   });
   root.addEventListener('pageshow', event => {
-    if (!event.persisted) return;
-    if (dialog) root.MiniAppBack?.set(back);
-    else if (arenaId) { arenaRink = undefined; mountArena(arenaId); }
+    if (event.persisted && dialog) root.MiniAppBack?.set(back);
   });
+  entry.onClubs = () => {
+    if (current()?.screen === 'awards') paint(dialog.scrollTop);
+  };
 
-  root.IceRoute = { entries: () => V.entries(summary, profile, clubs), refreshMe, mountArena, open };
+  root.IceRouteScreen = { open, isOpen: () => !!dialog };
 })(window);

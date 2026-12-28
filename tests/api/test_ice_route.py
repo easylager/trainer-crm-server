@@ -201,6 +201,19 @@ async def test_accuracy_is_part_of_radius_and_both_neighbours_checked(client, db
     assert (await client.post(POST, json=_fix(oval, "training"))).json()["status"] == "pending"
 
 
+async def test_neighbour_check_follows_radius_and_allows_indoor_accuracy(client, db_session):
+    oval = await _arena(db_session, 5)
+    main = await _arena(db_session, 11, lat=LAT + 143 / 111300)
+    far = await client.post(POST, json=_fix(oval, "training", latitude=LAT + 2000 / 111300))
+    assert far.json()["detail"] == "outside_rink"
+    midway = await client.post(POST, json=_fix(main, "training", latitude=LAT + 71.5 / 111300, accuracy=80))
+    assert midway.json()["detail"] == "ambiguous_arena"
+    wrong = await client.post(POST, json=_fix(main, "training", latitude=LAT + 20 / 111300, accuracy=80))
+    assert wrong.json()["detail"] == "ambiguous_arena"
+    indoor = await client.post(POST, json=_fix(main, "training", latitude=LAT + 143 / 111300, accuracy=80))
+    assert indoor.json()["status"] == "pending"
+
+
 async def test_training_windows_daily_limit_and_user_isolation(client, db_session, monkeypatch):
     aid = await _arena(db_session, 2)
     other = await _arena(db_session, 4)

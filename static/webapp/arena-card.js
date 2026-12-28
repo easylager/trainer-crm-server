@@ -2537,7 +2537,9 @@
     if (title) title.textContent = capitalize(state.card.venue_noun) || 'Площадка';
     try {
       var heroHtml = renderHero();
-      var showRoute = skatingCard() && global.IceRoute;
+      // Хоккейные центры без массовых катаний тоже входят в маршрут: там отмечают тренировки.
+      var routeVenue = String(state.card.venue_type || '');
+      var showRoute = (skatingCard() || routeVenue === 'ice' || routeVenue === 'outdoor') && global.IceRoute;
       var restHtml =
         (showRoute ? '<div id="ir-arena"></div>' : '') +
         renderIceTabs() +
