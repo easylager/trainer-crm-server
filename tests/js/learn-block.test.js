@@ -164,10 +164,10 @@ describe('карточка катка (arena)', () => {
     assert.equal(b.line, 'На этом катке учит 1 тренер. Ближайшее свободное время — завтра, 18:00.');
   });
 
-  it('на катке нет — тренеры города', () => {
+  it('на катке нет — тренеры города, в ссылке сохранён from_arena для «Назад»', () => {
     const b = L.build(items, 'arena', { cityId: 1, arenaId: 42 });
     assert.equal(b.line, 'На этом катке тренеров пока нет. В городе — 3, от 45 BYN за занятие.');
-    assert.equal(b.href, 'trainers?city_id=1');
+    assert.equal(b.href, 'trainers?from_arena=42&city_id=1');
     assert.equal(b.count, 3);
   });
 

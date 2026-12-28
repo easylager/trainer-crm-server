@@ -167,7 +167,7 @@ async function run(browser) {
     await shot('png');
     await click('close');
     assert.match(await entry('route').textContent(), /1 визит/);
-    assert.match(await entry('awards').textContent(), /1 награда/);
+    assert.equal(await entry('awards').locator('.ir-awards-card__n').textContent(), '1');
     await entry('awards').click();
     await page.locator('.ir-shelf__tile').first().waitFor();
     assert.equal(await page.locator('.ir-shelf__tile').count(), 49);
@@ -268,7 +268,7 @@ async function run(browser) {
       window.Telegram.WebApp.colorScheme = 'dark';
       window.__applyClientMiniAppTheme();
     });
-    await entry('awards').getByText('4 награды').waitFor();
+    await entry('awards').locator('.ir-awards-card__n', { hasText: /^4$/ }).waitFor();
     await entry('awards').click();
     await click('game');
     await page.locator('.ir-plq', { hasText: 'Лиги' }).getByText('1', { exact: true }).waitFor();

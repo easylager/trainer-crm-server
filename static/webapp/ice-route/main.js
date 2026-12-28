@@ -36,7 +36,7 @@
   }
 
   const titles = {
-    route: 'Ледовый маршрут', awards: 'Ачивки', rink: 'Каток', group: 'Катки рядом',
+    route: 'Ледовый маршрут', awards: 'Награды', rink: 'Каток', group: 'Катки рядом',
     badge: 'Награда', invite: 'Приглашение', export: 'Поделиться',
   };
   let dialog, stack, rinks, offset, loadId = 0, timer, busy = false;
@@ -92,6 +92,7 @@
 
   function clean() {
     clearTimeout(timer);
+    if (mapCleanup) { mapCleanup(); mapCleanup = null; }
     renderJob?.abort();
     if (fileUrl) URL.revokeObjectURL(fileUrl);
     file = fileUrl = null;
@@ -104,6 +105,8 @@
     dialog.remove();
     dialog = stack = rinks = null;
     document.documentElement.classList.remove('ir-active');
+    near = hint = null;
+    silentTried = false;
     const btn = document.getElementById('btnBack');
     if (entry.arenaId && btn) root.MiniAppBack?.set(() => btn.click());
     else root.MiniAppBack?.clear();
@@ -154,6 +157,7 @@
       for (const page of stack) if (page.city === homeCity) page.city = resolved;
       homeCity = resolved;
       updateEntries();
+      silentHint();
     } catch (err) {
       if (request !== loadId) return;
       loadError = M.errors[err.message] || 'Не получилось загрузить маршрут.';
@@ -195,7 +199,7 @@
     if (!rinks) return tabs + '<p class="ir-loading">Загружаем катки…</p>';
     const r = find(page.id);
     switch (page.screen) {
-      case 'route': return V.route(rinks, page, now());
+      case 'route': return V.route(rinks, { ...page, near, hint }, now());
       case 'group': return V.list(rinks.filter(item => page.ids.includes(item.rink_id)));
       case 'awards': return tabs + V.album(rinks);
       case 'export': return '<div id="ir-preview" role="status">Готовим картинку…</div>';
@@ -212,6 +216,207 @@
     }
   }
 
+
+  let mapCleanup = null;
+  function mountMap(page) {
+    if (mapCleanup) { mapCleanup(); mapCleanup = null; }
+    const stage = dialog?.querySelector('.ir-map-stage');
+    if (!stage || typeof stage.querySelector !== 'function' || !rinks) return;
+    const rows = rinks.filter(r => !page.city || r.city === page.city);
+    const isCountry = !page.city;
+    const tilesEl = stage.querySelector('.ir-map-tiles');
+    const pinsEl = stage.querySelector('.ir-map-pins');
+    const resetBtn = stage.querySelector('[data-map-act="reset"]');
+    const rect = () => ({ width: stage.clientWidth || 358, height: stage.clientHeight || 316 });
+    const { width: w0, height: h0 } = rect();
+    let fit = M.fitMapBounds(rows, w0, h0, isCountry);
+    let view = { ...fit, width: w0, height: h0, cluster: isCountry };
+    let moved = false;
+
+    const tileCache = new Map();
+    for (const img of tilesEl.querySelectorAll('img[data-tile]')) {
+      img.addEventListener('error', () => { img.style.opacity = '0'; }, { once: true });
+      tileCache.set(img.dataset.tile, img);
+    }
+
+    function draw() {
+      const tiles = M.visibleTiles(view);
+      const keep = new Set();
+      for (const t of tiles) {
+        keep.add(t.key);
+        let img = tileCache.get(t.key);
+        if (!img) {
+          img = document.createElement('img');
+          img.className = 'ir-map-tile';
+          img.dataset.tile = t.key;
+          img.alt = '';
+          img.draggable = false;
+          img.decoding = 'async';
+          img.src = t.url;
+          img.addEventListener('error', () => { img.style.opacity = '0'; }, { once: true });
+          tilesEl.appendChild(img);
+          tileCache.set(t.key, img);
+        }
+        img.style.left = t.left.toFixed(1) + 'px';
+        img.style.top = t.top.toFixed(1) + 'px';
+        img.style.width = t.size.toFixed(1) + 'px';
+        img.style.height = t.size.toFixed(1) + 'px';
+      }
+      for (const [k, img] of tileCache) {
+        if (!keep.has(k)) { img.remove(); tileCache.delete(k); }
+      }
+      pinsEl.innerHTML = V.renderMapPins(rows, view);
+      if (resetBtn) resetBtn.classList.toggle('is-hidden', !moved);
+    }
+
+    function zoomAt(nextZoom, px, py) {
+      const z = Math.max(M.MAP_MIN_ZOOM, Math.min(M.MAP_MAX_ZOOM, nextZoom));
+      if (Math.abs(z - view.zoom) < 0.001) return;
+      const before = M.latLonToWorld(view.lat, view.lon, view.zoom);
+      const focusGeo = M.worldToLatLon(before.x + (px - view.width / 2), before.y + (py - view.height / 2), view.zoom);
+      const after = M.latLonToWorld(focusGeo.lat, focusGeo.lon, z);
+      const nextCenter = M.worldToLatLon(after.x - (px - view.width / 2), after.y - (py - view.height / 2), z);
+      view.lat = nextCenter.lat;
+      view.lon = nextCenter.lon;
+      view.zoom = z;
+      moved = true;
+      draw();
+    }
+
+    function panBy(dx, dy) {
+      const c = M.latLonToWorld(view.lat, view.lon, view.zoom);
+      const next = M.worldToLatLon(c.x - dx, c.y - dy, view.zoom);
+      view.lat = Math.max(48, Math.min(60, next.lat));
+      view.lon = Math.max(18, Math.min(38, next.lon));
+      moved = true;
+      draw();
+    }
+
+    const pointers = new Map();
+    let dragDist = 0, lastPinch = 0, suppressClick = false;
+
+    const onDown = e => {
+      if (e.target.closest('.ir-map-zoom')) return;
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pointers.size === 1) dragDist = 0;
+      if (pointers.size === 2) {
+        const [a, b] = [...pointers.values()];
+        lastPinch = Math.hypot(b.x - a.x, b.y - a.y);
+      }
+      if (e.pointerType !== "mouse" && stage.setPointerCapture) {
+        try { stage.setPointerCapture(e.pointerId); } catch {}
+      }
+    };
+    const onMove = e => {
+      if (!pointers.has(e.pointerId)) return;
+      const prev = pointers.get(e.pointerId);
+      const dx = e.clientX - prev.x, dy = e.clientY - prev.y;
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pointers.size === 1) {
+        dragDist += Math.hypot(dx, dy);
+        if (dragDist > 4) {
+          if (!suppressClick && stage.setPointerCapture) {
+            try { stage.setPointerCapture(e.pointerId); } catch {}
+          }
+          suppressClick = true;
+          panBy(dx, dy);
+        }
+      } else if (pointers.size === 2) {
+        const [a, b] = [...pointers.values()];
+        const dist = Math.hypot(b.x - a.x, b.y - a.y);
+        if (lastPinch > 0 && dist > 0) {
+          const box = stage.getBoundingClientRect();
+          zoomAt(view.zoom + Math.log2(dist / lastPinch), (a.x + b.x) / 2 - box.left, (a.y + b.y) / 2 - box.top);
+          suppressClick = true;
+        }
+        lastPinch = dist;
+      }
+    };
+    const onUp = e => {
+      pointers.delete(e.pointerId);
+      if (pointers.size < 2) lastPinch = 0;
+      if (suppressClick) setTimeout(() => { suppressClick = false; }, 0);
+    };
+    const onClickCapture = e => {
+      if (suppressClick) { e.preventDefault(); e.stopPropagation(); }
+    };
+    const onWheel = e => {
+      e.preventDefault();
+      const box = stage.getBoundingClientRect();
+      zoomAt(view.zoom + (e.deltaY < 0 ? 0.65 : -0.65), e.clientX - box.left, e.clientY - box.top);
+    };
+    const onZoomClick = e => {
+      const clusterEl = e.target.closest('[data-ir^="group:"]');
+      if (clusterEl && view.zoom < M.MAP_MAX_ZOOM - 0.6) {
+        const ids = clusterEl.dataset.ir.slice(6).split(',').map(Number).filter(Number.isFinite);
+        const groupRows = rows.filter(r => ids.includes(r.rink_id));
+        if (groupRows.length > 1) {
+          const target = M.fitMapBounds(groupRows, view.width, view.height, false);
+          const nextZoom = Math.min(M.MAP_MAX_ZOOM, Math.max(view.zoom + 1.8, target.zoom));
+          if (nextZoom > view.zoom + 0.25) {
+            e.preventDefault();
+            e.stopPropagation();
+            view.lat = target.lat;
+            view.lon = target.lon;
+            view.zoom = nextZoom;
+            moved = true;
+            draw();
+            return;
+          }
+        }
+      }
+      const btn = e.target.closest('[data-map-act]');
+      if (!btn) return;
+      e.stopPropagation();
+      const act = btn.dataset.mapAct;
+      if (act === 'in') zoomAt(view.zoom + 0.9, view.width / 2, view.height / 2);
+      else if (act === 'out') zoomAt(view.zoom - 0.9, view.width / 2, view.height / 2);
+      else if (act === 'reset') {
+        const { width, height } = rect();
+        fit = M.fitMapBounds(rows, width, height, isCountry);
+        view = { ...fit, width, height, cluster: isCountry };
+        moved = false;
+        draw();
+      }
+    };
+
+    stage.addEventListener('pointerdown', onDown);
+    stage.addEventListener('pointermove', onMove);
+    stage.addEventListener('pointerup', onUp);
+    stage.addEventListener('pointercancel', onUp);
+    stage.addEventListener('click', onClickCapture, true);
+    stage.addEventListener('wheel', onWheel, { passive: false });
+    stage.addEventListener('click', onZoomClick);
+
+    let ro = null;
+    if (typeof ResizeObserver === 'function') {
+      ro = new ResizeObserver(() => {
+        const { width, height } = rect();
+        if (width < 40 || height < 40 || (width === view.width && height === view.height)) return;
+        view.width = width;
+        view.height = height;
+        if (!moved) {
+          fit = M.fitMapBounds(rows, width, height, isCountry);
+          view.lat = fit.lat; view.lon = fit.lon; view.zoom = fit.zoom;
+        }
+        draw();
+      });
+      ro.observe(stage);
+    }
+
+    draw();
+    mapCleanup = () => {
+      ro?.disconnect();
+      stage.removeEventListener('pointerdown', onDown);
+      stage.removeEventListener('pointermove', onMove);
+      stage.removeEventListener('pointerup', onUp);
+      stage.removeEventListener('pointercancel', onUp);
+      stage.removeEventListener('click', onClickCapture, true);
+      stage.removeEventListener('wheel', onWheel);
+      stage.removeEventListener('click', onZoomClick);
+    };
+  }
+
   function paint(scroll = 0) {
     clean();
     const page = current();
@@ -225,6 +430,7 @@
       ${V.action('close', '×', 'ir-round', 'aria-label="Закрыть"')}</div><div class="ir-body">${content(page)}</div>`;
     dialog.querySelector('h2').focus({ preventScroll: true });
     dialog.scrollTop = scroll;
+    if (page.screen === 'route' && rinks && !loadError) mountMap(page);
     if (page.screen === 'export') {
       renderJob = new AbortController();
       preview(page, renderJob.signal);
@@ -346,6 +552,50 @@
     }
   }
 
+  // «Я на катке»: итог последнего поиска и тихая подсказка живут, пока открыт маршрут.
+  let near = null, hint = null, silentTried = false;
+
+  function repaintRoute() {
+    if (dialog && current()?.screen === 'route') paint(dialog.scrollTop);
+  }
+
+  async function silentHint() {
+    if (silentTried || !rinks) return;
+    silentTried = true;
+    const fix = await M.silentFix({ telegram: tg(), navigator: root.navigator });
+    if (!fix || !dialog || near) return;
+    const [first] = M.nearestRinks(rinks, fix.lat, fix.lon);
+    if (!first || first.metres > M.AT_RINK_M) return;
+    hint = first.rink.rink_id;
+    repaintRoute();
+  }
+
+  async function locateHere() {
+    if (near?.status === 'busy' || !rinks) return;
+    near = { status: 'busy' };
+    hint = null;
+    repaintRoute();
+    let fix;
+    try {
+      fix = await locate();
+    } catch (err) {
+      fix = { status: err.message };
+    }
+    if (!dialog) return;
+    if (fix.status !== 'granted' || !Number.isFinite(fix.lat) || !Number.isFinite(fix.lon)) {
+      near = { status: 'done', kind: 'error', support: fix.status !== 'denied' };
+      return repaintRoute();
+    }
+    const outcome = M.locateOutcome(rinks, fix.lat, fix.lon);
+    if (outcome.kind === 'open') {
+      near = null;
+      if (current()?.screen === 'route') return push('rink', { id: outcome.rink.rink_id });
+      return;
+    }
+    near = { status: 'done', ...outcome };
+    repaintRoute();
+  }
+
   function go(path) {
     close();
     const shell = root.ClientShell;
@@ -403,6 +653,7 @@
         return setInvite(input.value);
       }
       case 'toggle': page.list = !page.list; return paint(dialog.scrollTop);
+      case 'locate': return locateHere();
       case 'group': {
         const ids = arg.split(',').map(Number);
         return ids.length === 1 ? push('rink', { id: ids[0] }) : push('group', { ids });

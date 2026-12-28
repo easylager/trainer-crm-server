@@ -122,7 +122,7 @@
     }
     var p3 = priceText(everyone, 'all');
     return block(everyone, 'На этом катке тренеров пока нет. В городе — ' + everyone.length + (p3 ? ', от ' + p3 + ' за занятие' : '') + '.',
-      href({}, cityId));
+      href(arenaId != null ? { from_arena: arenaId } : {}, cityId));
   }
 
   return { TITLE: TITLE, BUTTON: BUTTON, FACES_SHOWN: FACES_SHOWN, build: build, nearest: nearest, count: count };
