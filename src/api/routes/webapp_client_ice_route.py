@@ -22,7 +22,7 @@ class CheckinIn(BaseModel):
     session_id: int | None = Field(default=None, strict=True, ge=1, le=2_147_483_647)
     latitude: float = Field(strict=True, ge=-90, le=90)
     longitude: float = Field(strict=True, ge=-180, le=180)
-    accuracy: float = Field(strict=True, gt=0, le=60)
+    accuracy: float = Field(strict=True, gt=0, le=100)
     measured_at: AwareDatetime
 
 

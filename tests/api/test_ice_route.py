@@ -164,7 +164,7 @@ async def test_live_schedule_and_user_isolation(client, db_session):
     [
         {"accuracy": 0},
         {"accuracy": -1},
-        {"accuracy": 60.01},
+        {"accuracy": 100.01},
         {"accuracy": True},
         {"latitude": 91},
         {"longitude": -181},
@@ -187,9 +187,9 @@ async def test_rejects_invalid_fix_and_client_counters(client, db_session, inval
 async def test_accuracy_is_part_of_radius_and_both_neighbours_checked(client, db_session):
     aid = await _arena(db_session, 1)
     await _insert_session(db_session, aid, starts_at=NOW)
-    far = await client.post(POST, json=_fix(aid, latitude=LAT + 91 / 111300, accuracy=60))
+    far = await client.post(POST, json=_fix(aid, latitude=LAT + 151 / 111300, accuracy=60))
     assert far.json()["detail"] == "outside_rink"
-    close = await client.post(POST, json=_fix(aid, latitude=LAT + 89 / 111300, accuracy=60))
+    close = await client.post(POST, json=_fix(aid, latitude=LAT + 150 / 111300, accuracy=60))
     assert close.json()["status"] == "counted"
     oval = await _arena(db_session, 5)
     main = await _arena(db_session, 11, lat=LAT + 160 / 111300)
@@ -340,6 +340,35 @@ async def test_republished_mass_session_does_not_count_twice(client, db_session)
     assert duplicate.status_code == 409
     assert duplicate.json()["detail"] == "session_already_counted"
     assert (await client.get(SUMMARY)).json()["visits"] == 1
+
+
+@pytest.mark.parametrize("accuracy", [80, 100])
+async def test_indoor_accuracy_up_to_100m_is_accepted(client, db_session, accuracy):
+    aid = await _arena(db_session, 1)
+    await _insert_session(db_session, aid, starts_at=NOW)
+    response = await client.post(POST, json=_fix(aid, accuracy=accuracy))
+    assert response.status_code == 200, response.text
+    assert response.json()["status"] == "counted"
+
+
+def test_accuracy_above_100m_is_poor_in_service():
+    venue = ice_route_catalog.Venue(
+        arena_id=1, city="Минск", address=None, slug=None, latitude=LAT, longitude=LON, timezone=None, schedule_mode=None
+    )
+    ice_route._check_point(venue, None, LAT, LON, 100)
+    with pytest.raises(ice_route.CheckinError, match="poor_accuracy"):
+        ice_route._check_point(venue, None, LAT, LON, 100.5)
+
+
+async def test_large_accuracy_counts_only_up_to_50m_in_radius(client, db_session):
+    aid = await _arena(db_session, 1)
+    await _insert_session(db_session, aid, starts_at=NOW)
+    # 155 m + min(100, 50) = 205 > 200
+    far = await client.post(POST, json=_fix(aid, latitude=LAT + 155 / 111300, accuracy=100))
+    assert far.json()["detail"] == "outside_rink"
+    # 150 m + min(100, 50) = 200 <= 200
+    close = await client.post(POST, json=_fix(aid, latitude=LAT + 150 / 111300, accuracy=100))
+    assert close.json()["status"] == "counted"
 
 
 @pytest.mark.parametrize("mode", ["mass", "training"])

@@ -202,7 +202,7 @@ async function run(browser) {
       lm.isAccessRequested = true;
       lm.isAccessGranted = mode !== 'denied';
       lm.getLocation = cb => cb(mode === 'denied' || mode === 'fail' ? null
-        : { latitude: 53.9, longitude: 27.5, horizontal_accuracy: mode === 'none' ? null : mode === 'poor' ? 90 : 12 });
+        : { latitude: 53.9, longitude: 27.5, horizontal_accuracy: mode === 'none' ? null : mode === 'poor' ? 140 : 12 });
       Object.defineProperty(navigator, 'geolocation', { configurable: true, value: {
         getCurrentPosition(ok, fail, opts) {
           window.webOpts = opts;
@@ -216,7 +216,7 @@ async function run(browser) {
     await click('check:888');
     await click('settings');
     assert.equal(await page.evaluate(() => window.settingsOpened), true);
-    await gps('poor', { accuracy: 120 });
+    await gps('poor', { accuracy: 150 });
     await click('check:888');
     await notice.getByText(/слишком неточная/).waitFor();
     await gps('none', { accuracy: 10, age: 120000 });

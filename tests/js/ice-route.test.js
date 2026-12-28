@@ -68,10 +68,15 @@ test('Telegram передаёт реальную точность, без точ
       measured_at: new Date(fix.timestamp).toISOString(),
     });
   });
-  for (const accuracy of [null, undefined, 0, 61]) {
+  for (const accuracy of [null, undefined, 0, 101]) {
     assert.throws(() => M.checkin(rink(), 'mass', 1, { status: 'granted', accuracy }), /poor_accuracy/);
   }
   assert.throws(() => M.checkin(rink(), 'mass', 1, { status: 'denied' }), /denied/);
+  for (const accuracy of [61, 80, 100]) {
+    assert.equal(M.checkin(rink(), 'mass', 1, { status: 'granted', accuracy, lat: 53, lon: 27, timestamp: Date.now() }).accuracy, accuracy);
+  }
+  assert.equal(M.MAX_ACCURACY, 100);
+  assert.match(M.errors.poor_accuracy, /до 100 м/);
 });
 
 test('веб-замер без кэша сохраняет timestamp и id выбранного сеанса', () => {
@@ -254,14 +259,14 @@ test('сбой или молчание Telegram при чекине перекл
   const navigator = { geolocation: { getCurrentPosition(ok) { ok({ coords: { latitude: 53, longitude: 27, accuracy: 8 }, timestamp: 1 }); } } };
   const run = (LocationManager, extra = {}) => {
     let fix;
-    geo.requestLocation({ telegram: { LocationManager }, navigator, requireAccuracy: true, maxAccuracy: 60, ...extra }, r => { fix = r; });
+    geo.requestLocation({ telegram: { LocationManager }, navigator, requireAccuracy: true, maxAccuracy: 100, ...extra }, r => { fix = r; });
     return fix;
   };
   assert.equal(run({ isInited: true, getLocation(cb) { cb(null); } }).source, 'web');
   assert.equal(run({ isInited: true, getLocation() { throw new Error('x'); } }).source, 'web');
   assert.equal(run({ isInited: false, init() {}, getLocation() {} }, { setTimeout: fn => { fn(); return 1; } }).source, 'web');
   assert.equal(run({ isInited: true, isAccessGranted: true, getLocation() {} }, { setTimeout: fn => { fn(); return 1; } }).source, 'web');
-  assert.equal(run({ isInited: true, getLocation(cb) { cb({ latitude: 53, longitude: 27, horizontal_accuracy: 90 }); } }).accuracy, 8);
+  assert.equal(run({ isInited: true, getLocation(cb) { cb({ latitude: 53, longitude: 27, horizontal_accuracy: 140 }); } }).accuracy, 8);
   const denied = run({ isInited: true, isAccessRequested: true, isAccessGranted: false, getLocation(cb) { cb(null); }, openSettings() {} });
   assert.equal(denied.status, 'denied');
   assert.equal(denied.canOpenSettings, true);
