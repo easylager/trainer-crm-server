@@ -13,46 +13,65 @@
 
   const ledge = '<span class="ir-ledge" aria-hidden="true"></span>';
 
-  // Позиции на иллюстрации map.svg (640 × 600). Ключи соответствуют рисункам, не GPS.
-  const minsk = {
-    0: [340, 218], 1: [293, 138], 2: [461, 292], 3: [86, 412], 4: [500, 438],
-    5: [202, 50], 6: [388, 282], 7: [438, 178], 8: [218, 210], 9: [229, 485],
-    10: [78, 159], 11: [214, 120], 12: [132, 62],
-  };
+  const pinPath = 'M15 2C8.37 2 3 7.37 3 14c0 8.5 10.6 18.8 11.4 19.6a.85.85 0 0 0 1.2 0C16.4 32.8 27 22.5 27 14 27 7.37 21.63 2 15 2Z';
+  const lockPinSvg = '<svg class="ir-pin__svg" width="30" height="36" viewBox="0 0 30 36" aria-hidden="true">' +
+    '<path class="ir-pin__body" d="' + pinPath + '"/>' +
+    '<rect x="10.5" y="13.5" width="9" height="7" rx="1.6" fill="none" stroke="#fff" stroke-width="1.7"/>' +
+    '<path d="M12.3 13.5v-2a2.7 2.7 0 0 1 5.4 0v2" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round"/>' +
+    '<circle cx="15" cy="17" r="1" fill="#fff"/></svg>';
+  const openPinSvg = '<svg class="ir-pin__svg" width="30" height="36" viewBox="0 0 30 36" aria-hidden="true">' +
+    '<path class="ir-pin__body" d="' + pinPath + '"/>' +
+    '<path d="M10.4 14.3 13.5 17.4 19.8 11.1" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  const clusterPinSvg = count => '<svg class="ir-pin__svg" width="30" height="36" viewBox="0 0 30 36" aria-hidden="true">' +
+    '<path class="ir-pin__body" d="' + pinPath + '"/>' +
+    '<text x="15" y="18.2" text-anchor="middle" fill="#fff" font-size="11.5" font-weight="800">' + count + '</text></svg>';
+  const caretSvg = '<svg class="ir-city-pick__caret" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M4 6.2 8 10.8 12 6.2H4Z"/></svg>';
+  const rinkWord = n => (n % 10 === 1 && n % 100 !== 11 ? 'катка' : 'катков');
 
-  function cityMap(rows) {
-    return '<div class="ir-map" aria-label="Схема Минска">' + rows.map((r, i) => {
-      const xy = minsk[r.rink_id];
-      if (!xy) return '';
-      return action('rink:' + r.rink_id, String(i + 1), 'ir-pin' + (r.visits ? ' is-open' : ''),
-        `style="left:${xy[0] / 6.4}%;top:${xy[1] / 6}%" aria-label="${i + 1}. ${esc(r.name)}"`);
-    }).join('') + '</div>';
+  function renderMapTiles(view) {
+    return M.visibleTiles(view).map(t =>
+      `<img class="ir-map-tile" data-tile="${t.key}" src="${t.url}" alt="" draggable="false" decoding="async" style="left:${t.left.toFixed(1)}px;top:${t.top.toFixed(1)}px;width:${t.size.toFixed(1)}px;height:${t.size.toFixed(1)}px">`).join('');
   }
 
-  // Широта и долгота приходят из каталога. Близкие города открываются одним списком.
-  function countryMap(rows) {
-    const groups = [];
-    for (const r of rows) {
-      if (!r.center) continue;
-      const [lat, lon] = r.center;
-      const x = (lon - 22.5) * 100 / 10.8;
-      const y = (56.55 - lat) * 100 / 5.75;
-      if (x < 3 || x > 97 || y < 3 || y > 97) continue;
-      let group = groups.find(g => Math.hypot(g.x - x, (g.y - y) * .9) < 11);
-      if (!group) {
-        group = { x, y, items: [] };
-        groups.push(group);
-      }
-      group.items.push(r);
-    }
-    return '<div class="ir-map ir-map--by" aria-label="Схема Беларуси">' + groups.map(g => {
-      const names = [...new Set(g.items.map(r => r.city))].join(', ');
-      return action('group:' + g.items.map(r => r.rink_id).join(','), String(g.items.length),
-        'ir-pin' + (g.items.some(r => r.visits) ? ' is-open' : ''),
-        `style="left:${g.x}%;top:${g.y}%" aria-label="${esc(names)}"`);
-    }).join('') + '</div>';
+  function renderMapPins(rows, view) {
+    const items = M.layoutMapPins(rows, view);
+    return items.map(it => {
+      const state = it.visited ? ' is-open' : '';
+      const svg = it.kind === 'cluster' ? clusterPinSvg(it.count) : (it.visited ? openPinSvg : lockPinSvg);
+      const pin = `<button type="button" class="ir-pin${state}" data-ir="${it.action}" aria-label="${esc(it.aria)}" style="left:${it.x.toFixed(1)}px;top:${it.y.toFixed(1)}px">${svg}</button>`;
+      const lbl = `<button type="button" class="ir-pin__lbl${state}" data-ir="${it.action}" tabindex="-1" aria-hidden="true" style="left:${it.labelX}px;top:${it.labelY}px">${esc(it.label)}</button>`;
+      return pin + lbl;
+    }).join('');
   }
 
+  function mapCard(rows, cities, page) {
+    const scope = M.stats(rows);
+    const isCountry = !page.city;
+    const width = 358, height = 316;
+    const fit = M.fitMapBounds(rows, width, height, isCountry);
+    const view = { ...fit, width, height, cluster: isCountry };
+    const title = page.city || 'Вся Беларусь';
+    return `<section class="ir-map-card">
+      <div class="ir-map-head">
+        <label class="ir-city-pick">
+          <span>${esc(title)}</span>${caretSvg}
+          <select aria-label="Город" id="ir-city"><option value="">Вся Беларусь</option>
+          ${cities.map(c => `<option ${c === page.city ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
+        </label>
+        <span class="ir-map-count">${scope.rinks_unlocked} из ${scope.rinks_total} ${rinkWord(scope.rinks_total)}</span>
+      </div>
+      <div class="ir-map-stage" data-country="${isCountry ? '1' : '0'}" role="region" aria-label="${esc(isCountry ? 'Карта катков Беларуси' : 'Карта катков: ' + title)}">
+        <div class="ir-map-tiles" aria-hidden="true">${renderMapTiles(view)}</div>
+        <div class="ir-map-pins">${renderMapPins(rows, view)}</div>
+        <div class="ir-map-zoom" aria-label="Масштаб карты">
+          <button type="button" class="ir-map-zbtn" data-map-act="in" aria-label="Приблизить">+</button>
+          <button type="button" class="ir-map-zbtn" data-map-act="out" aria-label="Отдалить">−</button>
+          <button type="button" class="ir-map-zbtn is-hidden" data-map-act="reset" aria-label="Показать все катки">↺</button>
+        </div>
+        <span class="ir-map-attr" aria-hidden="true">© Esri · OSM</span>
+      </div>
+    </section>`;
+  }
 
   const locateIcon = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="7.5"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22"/></svg>';
 
@@ -96,8 +115,6 @@
     const s = M.stats(rinks);
     const cities = [...new Set(rinks.map(r => r.city))].sort((a, b) => a.localeCompare(b, 'ru'));
     const rows = rinks.filter(r => !page.city || r.city === page.city);
-    const local = page.city === 'Минск';
-    const showMap = !page.list && (local || !page.city);
     const pending = rinks.filter(r => M.training(r, now) !== 'start');
     const share = s.rinks_total ? Math.round(s.rinks_unlocked / s.rinks_total * 100) : 0;
     return `<div class="ir-hero"><strong>${s.rinks_unlocked} из ${s.rinks_total} катков</strong>
@@ -106,16 +123,10 @@
       ${pending.map(r => action('rink:' + r.rink_id, '<span>Тренировка идёт · ' + esc(r.name) + '</span>' + chevron, 'ir-soft ir-link')).join('')}
       ${s.visits ? '' : note('Выбери каток и отметься, когда придёшь кататься. За первый визит получишь значок, а всего на каждом катке их пять.')}
       ${action('awards', '<span>Мои значки · ' + s.badges_unlocked + ' из ' + s.badges_total + '</span>' + chevron, 'ir-soft ir-link')}
-      <div class="ir-controls">
-        <select aria-label="Город" id="ir-city"><option value="">Вся Беларусь</option>
-        ${cities.map(c => `<option ${c === page.city ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
-        ${local || !page.city ? action('toggle', showMap ? 'Скрыть карту' : 'Показать карту') : ''}
-      </div>
-      ${showMap ? (local ? cityMap(rows) : countryMap(rows)) +
-        note(local ? 'Нажми на номер, чтобы открыть каток. Бирюзовым отмечены катки, где у тебя уже есть визиты.' : 'Цифра на метке показывает, сколько катков рядом.') : ''}
+      ${mapCard(rows, cities, page)}
       ${locateButton(page.near)}
       ${nearBlock(rinks, page)}
-      ${page.city ? list(rows, local && showMap, false) : byCity(rows)}`;
+      ${page.city ? list(rows, false, false) : byCity(rows)}`;
   }
 
   function list(rows, numbered, showCity = true) {
@@ -312,5 +323,5 @@
       ${note('Это просто приглашение, билеты вы покупаете сами.')}`);
   }
 
-  root.IceRouteViews = { action, card, esc, supportLink, entries, standModel, rinkRow, segments, route, list, album, game, rink, badge, invitation };
+  root.IceRouteViews = { action, card, esc, supportLink, entries, standModel, rinkRow, segments, route, list, album, game, rink, badge, invitation , renderMapTiles, renderMapPins };
 })(window);

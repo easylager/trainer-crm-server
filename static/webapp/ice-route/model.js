@@ -227,8 +227,332 @@
     });
   }
 
+
+  const MAP_MIN_ZOOM = 5.5;
+  const MAP_MAX_ZOOM = 16;
+
+  // Короткие подписи для пилюль на карте.
+  const SHORT_NAMES = {
+    0: 'Немига',
+    1: 'ТЦ Замок',
+    2: 'Юность',
+    3: 'DiaMond',
+    4: 'Чижовка',
+    5: 'Стадион',
+    6: 'Lays',
+    7: 'Лайм',
+    8: 'Ледовый дворец',
+    9: 'СДЮШОР',
+    10: 'Парк Чавеса',
+    11: 'Минск-Арена',
+    12: 'Олимпик',
+    13: 'Ледовый дворец',
+    14: 'Городской каток',
+    15: 'Приорбанк',
+    16: 'Солнечный',
+    17: 'Дворец спорта',
+    18: 'Приорбанк',
+    19: 'Дворец спорта',
+    20: 'пл. Единства',
+    21: 'Ледовый дворец',
+    22: 'Приорбанк',
+    23: 'Пышки',
+    24: 'Ледовый дворец',
+    25: 'Тринити',
+    26: 'Global ICE',
+    27: 'СДЮШОР №1',
+    28: 'Ледовый дворец',
+    29: 'Силичи',
+    30: 'СДЮШОР',
+    31: 'Ледовая арена',
+    32: 'Ледовая арена',
+    33: 'Ледовая арена',
+    34: 'Олимп-2011',
+    35: 'Волна',
+    36: 'СДЮШОР №2',
+    37: 'Ледовый дворец',
+    38: 'Ледовая арена',
+    39: 'Металлург',
+    40: 'Ледовый дворец',
+    41: 'Ледовый дворец',
+    42: 'Ледовая площадка',
+    43: 'СРЦ',
+    44: 'Раубичи',
+    45: 'СЗК',
+    46: 'Бобруйск-арена',
+    47: 'Ледовый дворец',
+    48: 'Ледовая арена',
+  };
+
+  function shortName(rink) {
+    if (!rink) return '';
+    if (Object.prototype.hasOwnProperty.call(SHORT_NAMES, rink.rink_id)) return SHORT_NAMES[rink.rink_id];
+    const name = String(rink.name || '').trim();
+    return name.length > 18 ? name.slice(0, 17).trim() + '…' : name;
+  }
+
+  function hasMapCenter(r) {
+    return Array.isArray(r?.center) && r.center.length === 2 && r.center.every(Number.isFinite);
+  }
+
+  function latLonToWorld(lat, lon, zoom) {
+    const size = 256 * Math.pow(2, zoom);
+    const clamped = Math.max(-85.0511, Math.min(85.0511, lat));
+    const sin = Math.sin(clamped * Math.PI / 180);
+    return {
+      x: ((lon + 180) / 360) * size,
+      y: (0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)) * size,
+    };
+  }
+
+  function worldToLatLon(wx, wy, zoom) {
+    const size = 256 * Math.pow(2, zoom);
+    const lon = (wx / size) * 360 - 180;
+    const n = Math.PI - (2 * Math.PI * wy) / size;
+    const lat = (180 / Math.PI) * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
+    return { lat, lon };
+  }
+
+  function fitMapBounds(rinks, width, height, isCountry = false) {
+    const pts = (rinks || []).filter(hasMapCenter).map(r => r.center);
+    if (!pts.length) {
+      return isCountry ? { lat: 53.7, lon: 27.95, zoom: 6.1 } : { lat: 53.9, lon: 27.56, zoom: 11.2 };
+    }
+    if (pts.length === 1) {
+      return { lat: pts[0][0], lon: pts[0][1], zoom: 13.2 };
+    }
+    let minLat = Infinity, maxLat = -Infinity, minLon = Infinity, maxLon = -Infinity;
+    for (const [lat, lon] of pts) {
+      if (lat < minLat) minLat = lat;
+      if (lat > maxLat) maxLat = lat;
+      if (lon < minLon) minLon = lon;
+      if (lon > maxLon) maxLon = lon;
+    }
+    const midLat = (minLat + maxLat) / 2;
+    const midLon = (minLon + maxLon) / 2;
+    if (Math.abs(maxLat - minLat) < 0.0005 && Math.abs(maxLon - minLon) < 0.0005) {
+      return { lat: midLat, lon: midLon, zoom: 12.6 };
+    }
+    const padX = isCountry ? 48 : 54;
+    const padTop = isCountry ? 50 : 54;
+    const padBottom = isCountry ? 48 : 50;
+    const availW = Math.max(80, width - padX * 2);
+    const availH = Math.max(80, height - padTop - padBottom);
+    const nw0 = latLonToWorld(maxLat, minLon, 0);
+    const se0 = latLonToWorld(minLat, maxLon, 0);
+    const spanX = Math.max(1e-6, se0.x - nw0.x);
+    const spanY = Math.max(1e-6, se0.y - nw0.y);
+    const zx = Math.log2(availW / spanX);
+    const zy = Math.log2(availH / spanY);
+    const maxFit = isCountry ? 8.5 : 13.6;
+    const zoom = Math.max(MAP_MIN_ZOOM, Math.min(maxFit, Math.min(zx, zy)));
+    // Центрируем в проекции Меркатора с лёгким смещением под нижнюю подпись.
+    const nw = latLonToWorld(maxLat, minLon, zoom);
+    const se = latLonToWorld(minLat, maxLon, zoom);
+    const center = worldToLatLon((nw.x + se.x) / 2, (nw.y + se.y) / 2 + (padBottom - padTop) / 4, zoom);
+    return { lat: center.lat, lon: center.lon, zoom };
+  }
+
+  function visibleTiles(view) {
+    const { lat, lon, zoom, width, height } = view;
+    const tileZ = Math.max(5, Math.min(17, Math.floor(zoom)));
+    const scale = Math.pow(2, zoom - tileZ);
+    const tilePx = 256 * scale;
+    const center = latLonToWorld(lat, lon, zoom);
+    const originX = center.x - width / 2;
+    const originY = center.y - height / 2;
+    const maxIdx = Math.pow(2, tileZ) - 1;
+    const minTx = Math.max(0, Math.floor(originX / tilePx) - 1);
+    const maxTx = Math.min(maxIdx, Math.floor((originX + width) / tilePx) + 1);
+    const minTy = Math.max(0, Math.floor(originY / tilePx) - 1);
+    const maxTy = Math.min(maxIdx, Math.floor((originY + height) / tilePx) + 1);
+    // ArcGIS World Topo Map: светлая зимняя палитра, без ключа API.
+    const tiles = [];
+    for (let ty = minTy; ty <= maxTy; ty++) {
+      for (let tx = minTx; tx <= maxTx; tx++) {
+        tiles.push({
+          key: tileZ + '/' + tx + '/' + ty,
+          left: tx * tilePx - originX,
+          top: ty * tilePx - originY,
+          size: tilePx + 0.6,
+          url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/' + tileZ + '/' + ty + '/' + tx,
+        });
+      }
+    }
+    return tiles;
+  }
+
+  function boxOverlap(a, b) {
+    const ox = Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x));
+    const oy = Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+    return ox * oy;
+  }
+
+  function layoutMapPins(rinks, view) {
+    const { lat, lon, zoom, width, height, cluster } = view;
+    const center = latLonToWorld(lat, lon, zoom);
+    const originX = center.x - width / 2;
+    const originY = center.y - height / 2;
+    const valid = (rinks || []).filter(hasMapCenter);
+    const raw = valid.map(r => {
+      const w = latLonToWorld(r.center[0], r.center[1], zoom);
+      return { rink: r, x: w.x - originX, y: w.y - originY };
+    });
+
+    let items;
+    if (cluster && zoom < 9.5) {
+      const groups = [];
+      for (const p of raw) {
+        let g = groups.find(item => Math.hypot(item.x - p.x, item.y - p.y) < 46);
+        if (!g) {
+          g = { x: p.x, y: p.y, items: [p] };
+          groups.push(g);
+        } else {
+          g.items.push(p);
+          g.x = g.items.reduce((s, i) => s + i.x, 0) / g.items.length;
+          g.y = g.items.reduce((s, i) => s + i.y, 0) / g.items.length;
+        }
+      }
+      items = groups.map(g => {
+        if (g.items.length === 1) {
+          const r = g.items[0].rink;
+          return {
+            kind: 'rink',
+            rink: r,
+            action: 'rink:' + r.rink_id,
+            label: r.city,
+            aria: r.name + ' (' + r.city + ')',
+            visited: r.visits > 0,
+            x: g.x,
+            y: g.y,
+            ox: g.x,
+            oy: g.y,
+          };
+        }
+        const cities = [...new Set(g.items.map(i => i.rink.city))];
+        const label = cities.length === 1 ? cities[0] : cities[0] + ' +' + (cities.length - 1);
+        return {
+          kind: 'cluster',
+          ids: g.items.map(i => i.rink.rink_id),
+          action: 'group:' + g.items.map(i => i.rink.rink_id).join(','),
+          count: g.items.length,
+          label,
+          aria: cities.join(', ') + ' (' + g.items.length + ')',
+          visited: g.items.some(i => i.rink.visits > 0),
+          x: g.x,
+          y: g.y,
+          ox: g.x,
+          oy: g.y,
+        };
+      });
+    } else {
+      items = raw.map(p => ({
+        kind: 'rink',
+        rink: p.rink,
+        action: 'rink:' + p.rink.rink_id,
+        label: shortName(p.rink),
+        aria: p.rink.name,
+        visited: p.rink.visits > 0,
+        x: p.x,
+        y: p.y,
+        ox: p.x,
+        oy: p.y,
+      }));
+    }
+
+    // Мягко разводим слишком близкие пины (например, Минск-Арена и Конькобежный стадион).
+    const minDist = 32;
+    const maxShift = 22;
+    for (let iter = 0; iter < 10; iter++) {
+      let moved = false;
+      for (let i = 0; i < items.length; i++) {
+        for (let j = i + 1; j < items.length; j++) {
+          const a = items[i], b = items[j];
+          let dx = b.x - a.x;
+          let dy = b.y - a.y;
+          let dist = Math.hypot(dx, dy);
+          if (dist < minDist) {
+            if (dist < 0.01) {
+              const angle = (i * 1.618 + j) * Math.PI * 0.5;
+              dx = Math.cos(angle);
+              dy = Math.sin(angle);
+              dist = 1;
+            }
+            const push = (minDist - dist) / 2;
+            const ux = dx / dist, uy = dy / dist;
+            a.x -= ux * push; a.y -= uy * push;
+            b.x += ux * push; b.y += uy * push;
+            moved = true;
+          }
+        }
+      }
+      for (const it of items) {
+        const sdx = it.x - it.ox, sdy = it.y - it.oy;
+        const sdist = Math.hypot(sdx, sdy);
+        if (sdist > maxShift) {
+          it.x = it.ox + (sdx / sdist) * maxShift;
+          it.y = it.oy + (sdy / sdist) * maxShift;
+        }
+      }
+      if (!moved) break;
+    }
+
+    // Оставляем только видимые (с запасом под подпись) и раскладываем белые пилюли без наложений.
+    const visible = items.filter(it => it.x > -40 && it.x < width + 40 && it.y > -40 && it.y < height + 40);
+    const pinBoxes = visible.map(it => ({ x: it.x - 15, y: it.y - 36, w: 30, h: 35 }));
+    const uiBoxes = [
+      { x: width - 50, y: height - 96, w: 50, h: 96 },
+      { x: 0, y: height - 24, w: 96, h: 24 },
+    ];
+    const placedLabels = [];
+    // Сначала раскладываем верхние пины, чтобы подписи ложились естественно сверху вниз.
+    const order = visible.map((it, idx) => ({ it, idx })).sort((a, b) => a.it.y - b.it.y || a.it.x - b.it.x);
+    for (const { it, idx } of order) {
+      const lbl = it.label;
+      const w = Math.max(42, Math.round(lbl.length * 7.2 + 20));
+      const h = 24;
+      const candidates = [
+        { x: it.x - w / 2, y: it.y + 4, pen: 0 },
+        { x: it.x - 14, y: it.y + 4, pen: 3 },
+        { x: it.x - w + 14, y: it.y + 4, pen: 3 },
+        { x: it.x - w / 2, y: it.y - 38 - h, pen: 5 },
+        { x: it.x + 18, y: it.y - 28, pen: 7 },
+        { x: it.x - 18 - w, y: it.y - 28, pen: 7 },
+        { x: it.x + 8, y: it.y - 38 - h, pen: 9 },
+        { x: it.x - w - 8, y: it.y - 38 - h, pen: 9 },
+        { x: it.x + 16, y: it.y + 2, pen: 10 },
+        { x: it.x - 16 - w, y: it.y + 2, pen: 10 },
+        { x: it.x - w / 2, y: it.y + 26, pen: 14 },
+      ];
+      let best = null;
+      let bestScore = Infinity;
+      for (const c of candidates) {
+        const cx = Math.max(6, Math.min(width - w - 6, c.x));
+        const cy = Math.max(6, Math.min(height - h - 6, c.y));
+        const box = { x: cx, y: cy, w, h };
+        let score = c.pen + (Math.abs(cx - c.x) + Math.abs(cy - c.y)) * 0.4;
+        const padBox = { x: box.x - 3, y: box.y - 3, w: box.w + 6, h: box.h + 6 };
+        for (const lb of placedLabels) score += boxOverlap(padBox, lb) * 65;
+        for (let p = 0; p < pinBoxes.length; p++) {
+          score += boxOverlap(p === idx ? box : padBox, pinBoxes[p]) * 110;
+        }
+        for (const ub of uiBoxes) score += boxOverlap(padBox, ub) * 32;
+        if (score < bestScore) {
+          bestScore = score;
+          best = box;
+        }
+      }
+      placedLabels.push(best);
+      it.labelX = Math.round(best.x);
+      it.labelY = Math.round(best.y);
+      it.labelW = best.w;
+    }
+
+    return visible;
+  }
+
   const model = { visits, needed, awards, arenaHop, hockeyCount, earned, next, collection, stats, training, active,
-    errors, checkin, applyResult, distanceMetres, nearestRinks, formatDistance, locateOutcome, silentFix, AT_RINK_M, time, day, span, when, until, localInput, invitation, inviteSlot, inviteUrl, isStale, MAX_ACCURACY };
+    errors, checkin, applyResult, distanceMetres, nearestRinks, formatDistance, locateOutcome, silentFix, AT_RINK_M, time, day, span, when, until, localInput, invitation, inviteSlot, inviteUrl, isStale, MAX_ACCURACY, MAP_MIN_ZOOM, MAP_MAX_ZOOM, SHORT_NAMES, shortName, latLonToWorld, worldToLatLon, fitMapBounds, visibleTiles, layoutMapPins };
   if (typeof module === 'object' && module.exports) module.exports = model;
   else root.IceRouteModel = model;
 })(globalThis);

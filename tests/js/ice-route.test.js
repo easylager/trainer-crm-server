@@ -720,3 +720,63 @@ async function routeScreenBrowser(rinks, nav) {
   const s = await routeScreen(rinks, { silent: nav });
   return s;
 }
+
+test('карта маршрута: короткие подписи, автоподгонка границ и раскладка пинов', () => {
+  assert.equal(M.shortName({ rink_id: 0, name: 'Каток на Немиге' }), 'Немига');
+  assert.equal(M.shortName({ rink_id: 1, name: 'ТЦ Замок' }), 'ТЦ Замок');
+  assert.equal(M.shortName({ rink_id: 999, name: 'Очень длинное название нового катка' }), 'Очень длинное наз…');
+
+  const single = M.fitMapBounds([{ center: [52.1046, 23.7586] }], 358, 316, false);
+  assert.equal(single.lat, 52.1046);
+  assert.equal(single.lon, 23.7586);
+  assert.equal(single.zoom, 13.2);
+
+  const dup = M.fitMapBounds([{ center: [53.9, 27.5] }, { center: [53.9, 27.5] }], 358, 316, false);
+  assert.ok(Number.isFinite(dup.zoom) && dup.zoom >= M.MAP_MIN_ZOOM && dup.zoom <= M.MAP_MAX_ZOOM);
+
+  const minskRinks = [
+    { rink_id: 0, city: 'Минск', name: 'Каток на Немиге', center: [53.9063, 27.5515], visits: 2 },
+    { rink_id: 1, city: 'Минск', name: 'ТЦ Замок', center: [53.9265, 27.5177], visits: 0 },
+    { rink_id: 5, city: 'Минск', name: 'Конькобежный стадион', center: [53.9367, 27.4820], visits: 0 },
+    { rink_id: 11, city: 'Минск', name: 'Минск-Арена', center: [53.9360, 27.4818], visits: 0 },
+  ];
+  const fit = M.fitMapBounds(minskRinks, 358, 316, false);
+  const pins = M.layoutMapPins(minskRinks, { ...fit, width: 358, height: 316, cluster: false });
+  assert.equal(pins.length, 4);
+  assert.equal(pins.find(p => p.rink.rink_id === 0).visited, true);
+  assert.equal(pins.find(p => p.rink.rink_id === 1).visited, false);
+  // Очень близкие Минск-Арена и Конькобежный стадион разводятся, чтобы пины не слипались.
+  const p5 = pins.find(p => p.rink.rink_id === 5);
+  const p11 = pins.find(p => p.rink.rink_id === 11);
+  assert.ok(Math.hypot(p5.x - p11.x, p5.y - p11.y) >= 20);
+
+  // В режиме «Вся Беларусь» близкие катки собираются в кластер.
+  const byFit = M.fitMapBounds(minskRinks, 358, 316, true);
+  const clusters = M.layoutMapPins(minskRinks, { ...byFit, zoom: 6.2, width: 358, height: 316, cluster: true });
+  assert.equal(clusters.length, 1);
+  assert.equal(clusters[0].kind, 'cluster');
+  assert.equal(clusters[0].count, 4);
+  assert.equal(clusters[0].visited, true);
+});
+
+test('карточка карты показывает выбор города, счётчик, пины с подписями и «Я на катке»', () => {
+  const V = loadViews();
+  const rows = [
+    { ...rink(), rink_id: 0, city: 'Минск', name: 'Каток на Немиге', center: [53.9063, 27.5515], visits: 1, badges: [rink().rewards[0]] },
+    { ...rink(), rink_id: 1, city: 'Минск', name: 'ТЦ Замок', center: [53.9265, 27.5177], visits: 0, badges: [] },
+    { ...rink(), rink_id: 21, city: 'Брест', name: 'Брестский ледовый дворец спорта', center: [52.1046, 23.7586], visits: 0, badges: [] },
+  ];
+  const minskHtml = V.route(rows, { city: 'Минск' }, Date.now());
+  assert.match(minskHtml, /class="ir-map-card"/);
+  assert.match(minskHtml, /id="ir-city"/);
+  assert.match(minskHtml, /1 из 2 катков/);
+  assert.match(minskHtml, /class="ir-pin is-open"[^>]*data-ir="rink:0"/);
+  assert.match(minskHtml, /class="ir-pin"[^>]*data-ir="rink:1"/);
+  assert.match(minskHtml, />Немига</);
+  assert.match(minskHtml, />ТЦ Замок</);
+  assert.match(minskHtml, /data-ir="locate"/);
+
+  const brestHtml = V.route(rows, { city: 'Брест' }, Date.now());
+  assert.match(brestHtml, /0 из 1 катка/);
+  assert.match(brestHtml, />Ледовый дворец</);
+});
