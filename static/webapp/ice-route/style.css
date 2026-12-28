@@ -91,13 +91,14 @@ dialog.ir.ir-fallback { display: block; z-index: 10000; top: 0; left: 0; right: 
 .ir .ir-pin {
   position: absolute; transform: translate(-50%, -100%); width: 32px; height: 38px;
   min-height: 0; padding: 0; margin: 0; border: 0; background: transparent;
-  pointer-events: auto; cursor: pointer; -webkit-tap-highlight-color: transparent;
-  transition: transform .12s ease;
+  pointer-events: auto; cursor: pointer; -webkit-tap-highlight-color: transparent; z-index: 1;
+  transition: transform .12s ease; z-index: 2;
 }
 .ir .ir-pin:active { transform: translate(-50%, -100%) scale(.92); }
 .ir .ir-pin:focus-visible { outline: 2px solid var(--g-accent-ink); border-radius: 50%; }
 .ir-pin__svg { display: block; width: 30px; height: 36px; margin: 0 auto; filter: drop-shadow(0 3px 5px rgb(13 27 38 / 32%)); }
-.ir-pin__body { fill: #132333; stroke: #fff; stroke-width: 2; }
+.ir-pin__body { fill: #2c4358; stroke: #fff; stroke-width: 2; }
+.ir .ir-pin.is-open { z-index: 3; }
 .ir .ir-pin.is-open .ir-pin__body { fill: var(--glide-700, #0d7a94); }
 .ir .ir-pin.is-open .ir-pin__svg { filter: drop-shadow(0 3px 6px rgb(13 122 148 / 42%)); }
 .ir .ir-pin__lbl {

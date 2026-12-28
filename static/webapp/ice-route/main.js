@@ -343,6 +343,25 @@
       zoomAt(view.zoom + (e.deltaY < 0 ? 0.65 : -0.65), e.clientX - box.left, e.clientY - box.top);
     };
     const onZoomClick = e => {
+      const clusterEl = e.target.closest('[data-ir^="group:"]');
+      if (clusterEl && view.zoom < M.MAP_MAX_ZOOM - 0.6) {
+        const ids = clusterEl.dataset.ir.slice(6).split(',').map(Number).filter(Number.isFinite);
+        const groupRows = rows.filter(r => ids.includes(r.rink_id));
+        if (groupRows.length > 1) {
+          const target = M.fitMapBounds(groupRows, view.width, view.height, false);
+          const nextZoom = Math.min(M.MAP_MAX_ZOOM, Math.max(view.zoom + 1.8, target.zoom));
+          if (nextZoom > view.zoom + 0.25) {
+            e.preventDefault();
+            e.stopPropagation();
+            view.lat = target.lat;
+            view.lon = target.lon;
+            view.zoom = nextZoom;
+            moved = true;
+            draw();
+            return;
+          }
+        }
+      }
       const btn = e.target.closest('[data-map-act]');
       if (!btn) return;
       e.stopPropagation();

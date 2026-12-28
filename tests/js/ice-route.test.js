@@ -742,13 +742,25 @@ test('карта маршрута: короткие подписи, автопо
   ];
   const fit = M.fitMapBounds(minskRinks, 358, 316, false);
   const pins = M.layoutMapPins(minskRinks, { ...fit, width: 358, height: 316, cluster: false });
-  assert.equal(pins.length, 4);
-  assert.equal(pins.find(p => p.rink.rink_id === 0).visited, true);
-  assert.equal(pins.find(p => p.rink.rink_id === 1).visited, false);
-  // Очень близкие Минск-Арена и Конькобежный стадион разводятся, чтобы пины не слипались.
-  const p5 = pins.find(p => p.rink.rink_id === 5);
-  const p11 = pins.find(p => p.rink.rink_id === 11);
-  assert.ok(Math.hypot(p5.x - p11.x, p5.y - p11.y) >= 20);
+  // Близкие Минск-Арена и Конькобежный стадион собираются в кластер на общем масштабе города.
+  assert.equal(pins.length, 3);
+  assert.equal(pins.find(p => p.kind === 'rink' && p.rink.rink_id === 0).visited, true);
+  assert.equal(pins.find(p => p.kind === 'rink' && p.rink.rink_id === 1).visited, false);
+  const arenaCluster = pins.find(p => p.kind === 'cluster');
+  assert.ok(arenaCluster);
+  assert.equal(arenaCluster.count, 2);
+  assert.deepEqual(arenaCluster.ids, [5, 11]);
+  // Каждая подпись жёстко привязана вплотную к своему пину (<= 4px от рамки пина).
+  for (const p of pins) {
+    const px1 = p.x - 15, px2 = p.x + 15, py1 = p.y - 36, py2 = p.y;
+    const lx1 = p.labelX, lx2 = p.labelX + p.labelW, ly1 = p.labelY, ly2 = p.labelY + 22;
+    const dx = Math.max(0, px1 - lx2, lx1 - px2);
+    const dy = Math.max(0, py1 - ly2, ly1 - py2);
+    assert.ok(Math.hypot(dx, dy) <= 4.5, 'подпись уехала от пина ' + p.label + ': dx=' + dx + ' dy=' + dy);
+  }
+  // При сильном приближении кластер Минск-Арены раскрывается на отдельные катки.
+  const zoomed = M.layoutMapPins(minskRinks, { lat: 53.9363, lon: 27.4819, zoom: 15.8, width: 358, height: 316, cluster: false });
+  assert.equal(zoomed.filter(p => p.kind === 'rink').length, 2);
 
   // В режиме «Вся Беларусь» близкие катки собираются в кластер.
   const byFit = M.fitMapBounds(minskRinks, 358, 316, true);
@@ -772,6 +784,9 @@ test('карточка карты показывает выбор города, 
   assert.match(minskHtml, /1 из 2 катков/);
   assert.match(minskHtml, /class="ir-pin is-open"[^>]*data-ir="rink:0"/);
   assert.match(minskHtml, /class="ir-pin"[^>]*data-ir="rink:1"/);
+  // У непосещённых пинов спокойная точка, без иконки замка.
+  assert.doesNotMatch(minskHtml, /<rect[^>]*rx="1.6"/);
+  assert.ok(minskHtml.includes('<circle cx="15" cy="14" r="3.8" fill="#fff"/>'));
   assert.match(minskHtml, />Немига</);
   assert.match(minskHtml, />ТЦ Замок</);
   assert.match(minskHtml, /data-ir="locate"/);

@@ -14,11 +14,9 @@
   const ledge = '<span class="ir-ledge" aria-hidden="true"></span>';
 
   const pinPath = 'M15 2C8.37 2 3 7.37 3 14c0 8.5 10.6 18.8 11.4 19.6a.85.85 0 0 0 1.2 0C16.4 32.8 27 22.5 27 14 27 7.37 21.63 2 15 2Z';
-  const lockPinSvg = '<svg class="ir-pin__svg" width="30" height="36" viewBox="0 0 30 36" aria-hidden="true">' +
+  const rinkPinSvg = '<svg class="ir-pin__svg" width="30" height="36" viewBox="0 0 30 36" aria-hidden="true">' +
     '<path class="ir-pin__body" d="' + pinPath + '"/>' +
-    '<rect x="10.5" y="13.5" width="9" height="7" rx="1.6" fill="none" stroke="#fff" stroke-width="1.7"/>' +
-    '<path d="M12.3 13.5v-2a2.7 2.7 0 0 1 5.4 0v2" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round"/>' +
-    '<circle cx="15" cy="17" r="1" fill="#fff"/></svg>';
+    '<circle cx="15" cy="14" r="3.8" fill="#fff"/></svg>';
   const openPinSvg = '<svg class="ir-pin__svg" width="30" height="36" viewBox="0 0 30 36" aria-hidden="true">' +
     '<path class="ir-pin__body" d="' + pinPath + '"/>' +
     '<path d="M10.4 14.3 13.5 17.4 19.8 11.1" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
@@ -37,7 +35,7 @@
     const items = M.layoutMapPins(rows, view);
     return items.map(it => {
       const state = it.visited ? ' is-open' : '';
-      const svg = it.kind === 'cluster' ? clusterPinSvg(it.count) : (it.visited ? openPinSvg : lockPinSvg);
+      const svg = it.kind === 'cluster' ? clusterPinSvg(it.count) : (it.visited ? openPinSvg : rinkPinSvg);
       const pin = `<button type="button" class="ir-pin${state}" data-ir="${it.action}" aria-label="${esc(it.aria)}" style="left:${it.x.toFixed(1)}px;top:${it.y.toFixed(1)}px">${svg}</button>`;
       const lbl = `<button type="button" class="ir-pin__lbl${state}" data-ir="${it.action}" tabindex="-1" aria-hidden="true" style="left:${it.labelX}px;top:${it.labelY}px">${esc(it.label)}</button>`;
       return pin + lbl;

@@ -333,9 +333,9 @@
     if (Math.abs(maxLat - minLat) < 0.0005 && Math.abs(maxLon - minLon) < 0.0005) {
       return { lat: midLat, lon: midLon, zoom: 12.6 };
     }
-    const padX = isCountry ? 48 : 54;
-    const padTop = isCountry ? 50 : 54;
-    const padBottom = isCountry ? 48 : 50;
+    const padX = 46;
+    const padTop = 54;
+    const padBottom = 48;
     const availW = Math.max(80, width - padX * 2);
     const availH = Math.max(80, height - padTop - padBottom);
     const nw0 = latLonToWorld(maxLat, minLon, 0);
@@ -399,153 +399,149 @@
       return { rink: r, x: w.x - originX, y: w.y - originY };
     });
 
-    let items;
-    if (cluster && zoom < 9.5) {
-      const groups = [];
-      for (const p of raw) {
-        let g = groups.find(item => Math.hypot(item.x - p.x, item.y - p.y) < 46);
-        if (!g) {
-          g = { x: p.x, y: p.y, items: [p] };
-          groups.push(g);
-        } else {
-          g.items.push(p);
-          g.x = g.items.reduce((s, i) => s + i.x, 0) / g.items.length;
-          g.y = g.items.reduce((s, i) => s + i.y, 0) / g.items.length;
+    // Кластеризуем близкие катки и на карте страны, и в городе (пока масштаб не раскроет их отдельно).
+    const isCountryCluster = Boolean(cluster) && zoom < 9.5;
+    const clusterRadius = isCountryCluster ? 54 : (zoom >= MAP_MAX_ZOOM - 0.3 ? 18 : 38);
+    const groups = [];
+    for (const p of raw) {
+      let best = null;
+      let bestDist = Infinity;
+      for (const g of groups) {
+        const d = Math.hypot(g.x - p.x, g.y - p.y);
+        if (d < clusterRadius && d < bestDist) {
+          best = g;
+          bestDist = d;
         }
       }
-      items = groups.map(g => {
-        if (g.items.length === 1) {
-          const r = g.items[0].rink;
-          return {
-            kind: 'rink',
-            rink: r,
-            action: 'rink:' + r.rink_id,
-            label: r.city,
-            aria: r.name + ' (' + r.city + ')',
-            visited: r.visits > 0,
-            x: g.x,
-            y: g.y,
-            ox: g.x,
-            oy: g.y,
-          };
+      if (!best) {
+        groups.push({ x: p.x, y: p.y, items: [p] });
+      } else {
+        best.items.push(p);
+        best.x = best.items.reduce((s, i) => s + i.x, 0) / best.items.length;
+        best.y = best.items.reduce((s, i) => s + i.y, 0) / best.items.length;
+      }
+    }
+    // Сливаем пары кластеров, чьи центры после добавления точек оказались ближе clusterRadius.
+    for (;;) {
+      let bi = -1, bj = -1, bd = clusterRadius;
+      for (let i = 0; i < groups.length; i++) {
+        for (let j = i + 1; j < groups.length; j++) {
+          const d = Math.hypot(groups[i].x - groups[j].x, groups[i].y - groups[j].y);
+          if (d < bd) { bd = d; bi = i; bj = j; }
         }
-        const cities = [...new Set(g.items.map(i => i.rink.city))];
-        const label = cities.length === 1 ? cities[0] : cities[0] + ' +' + (cities.length - 1);
+      }
+      if (bi < 0) break;
+      groups[bi].items.push(...groups[bj].items);
+      groups[bi].x = groups[bi].items.reduce((s, i) => s + i.x, 0) / groups[bi].items.length;
+      groups[bi].y = groups[bi].items.reduce((s, i) => s + i.y, 0) / groups[bi].items.length;
+      groups.splice(bj, 1);
+    }
+
+    const items = groups.map(g => {
+      if (g.items.length === 1) {
+        const r = g.items[0].rink;
         return {
-          kind: 'cluster',
-          ids: g.items.map(i => i.rink.rink_id),
-          action: 'group:' + g.items.map(i => i.rink.rink_id).join(','),
-          count: g.items.length,
-          label,
-          aria: cities.join(', ') + ' (' + g.items.length + ')',
-          visited: g.items.some(i => i.rink.visits > 0),
+          kind: 'rink',
+          rink: r,
+          action: 'rink:' + r.rink_id,
+          label: isCountryCluster ? r.city : shortName(r),
+          aria: isCountryCluster ? r.name + ' (' + r.city + ')' : r.name,
+          visited: r.visits > 0,
           x: g.x,
           y: g.y,
-          ox: g.x,
-          oy: g.y,
         };
-      });
-    } else {
-      items = raw.map(p => ({
-        kind: 'rink',
-        rink: p.rink,
-        action: 'rink:' + p.rink.rink_id,
-        label: shortName(p.rink),
-        aria: p.rink.name,
-        visited: p.rink.visits > 0,
-        x: p.x,
-        y: p.y,
-        ox: p.x,
-        oy: p.y,
-      }));
-    }
-
-    // Мягко разводим слишком близкие пины (например, Минск-Арена и Конькобежный стадион).
-    const minDist = 32;
-    const maxShift = 22;
-    for (let iter = 0; iter < 10; iter++) {
-      let moved = false;
-      for (let i = 0; i < items.length; i++) {
-        for (let j = i + 1; j < items.length; j++) {
-          const a = items[i], b = items[j];
-          let dx = b.x - a.x;
-          let dy = b.y - a.y;
-          let dist = Math.hypot(dx, dy);
-          if (dist < minDist) {
-            if (dist < 0.01) {
-              const angle = (i * 1.618 + j) * Math.PI * 0.5;
-              dx = Math.cos(angle);
-              dy = Math.sin(angle);
-              dist = 1;
-            }
-            const push = (minDist - dist) / 2;
-            const ux = dx / dist, uy = dy / dist;
-            a.x -= ux * push; a.y -= uy * push;
-            b.x += ux * push; b.y += uy * push;
-            moved = true;
-          }
-        }
       }
-      for (const it of items) {
-        const sdx = it.x - it.ox, sdy = it.y - it.oy;
-        const sdist = Math.hypot(sdx, sdy);
-        if (sdist > maxShift) {
-          it.x = it.ox + (sdx / sdist) * maxShift;
-          it.y = it.oy + (sdy / sdist) * maxShift;
-        }
+      const sorted = [...g.items].sort((a, b) =>
+        (b.rink.visits > 0 ? 1 : 0) - (a.rink.visits > 0 ? 1 : 0) || a.rink.rink_id - b.rink.rink_id
+      );
+      const ids = sorted.map(i => i.rink.rink_id);
+      let label, aria;
+      if (isCountryCluster) {
+        const cities = [...new Set(sorted.map(i => i.rink.city))];
+        label = cities.length === 1 ? cities[0] : cities[0] + ' +' + (cities.length - 1);
+        aria = cities.join(', ') + ' (' + sorted.length + ')';
+      } else {
+        label = shortName(sorted[0].rink) + ' +' + (sorted.length - 1);
+        aria = sorted.map(i => i.rink.name).join(', ') + ' (' + sorted.length + ')';
       }
-      if (!moved) break;
-    }
+      return {
+        kind: 'cluster',
+        ids,
+        action: 'group:' + ids.join(','),
+        count: sorted.length,
+        label,
+        aria,
+        visited: sorted.some(i => i.rink.visits > 0),
+        x: g.x,
+        y: g.y,
+      };
+    });
 
-    // Оставляем только видимые (с запасом под подпись) и раскладываем белые пилюли без наложений.
+    // Оставляем только видимые маркеры и жёстко привязываем подпись вплотную к своему пину (<= 3px).
     const visible = items.filter(it => it.x > -40 && it.x < width + 40 && it.y > -40 && it.y < height + 40);
-    const pinBoxes = visible.map(it => ({ x: it.x - 15, y: it.y - 36, w: 30, h: 35 }));
+    const pinBoxes = visible.map(it => ({ x: it.x - 15, y: it.y - 36, w: 30, h: 36 }));
     const uiBoxes = [
-      { x: width - 50, y: height - 96, w: 50, h: 96 },
+      { x: width - 46, y: height - 86, w: 46, h: 86 },
       { x: 0, y: height - 24, w: 96, h: 24 },
     ];
-    const placedLabels = [];
-    // Сначала раскладываем верхние пины, чтобы подписи ложились естественно сверху вниз.
-    const order = visible.map((it, idx) => ({ it, idx })).sort((a, b) => a.it.y - b.it.y || a.it.x - b.it.x);
-    for (const { it, idx } of order) {
-      const lbl = it.label;
-      const w = Math.max(42, Math.round(lbl.length * 7.2 + 20));
-      const h = 24;
-      const candidates = [
-        { x: it.x - w / 2, y: it.y + 4, pen: 0 },
-        { x: it.x - 14, y: it.y + 4, pen: 3 },
-        { x: it.x - w + 14, y: it.y + 4, pen: 3 },
-        { x: it.x - w / 2, y: it.y - 38 - h, pen: 5 },
-        { x: it.x + 18, y: it.y - 28, pen: 7 },
-        { x: it.x - 18 - w, y: it.y - 28, pen: 7 },
-        { x: it.x + 8, y: it.y - 38 - h, pen: 9 },
-        { x: it.x - w - 8, y: it.y - 38 - h, pen: 9 },
-        { x: it.x + 16, y: it.y + 2, pen: 10 },
-        { x: it.x - 16 - w, y: it.y + 2, pen: 10 },
-        { x: it.x - w / 2, y: it.y + 26, pen: 14 },
+
+    const candList = visible.map(it => {
+      const w = Math.max(40, Math.round(it.label.length * 6.3 + 18));
+      const h = 22;
+      // Горизонтальный сдвиг допустим только пока остриё пина остаётся прямо над/под пилюлей.
+      const clampTightX = rawX => {
+        const sc = Math.max(6, Math.min(width - w - 6, rawX));
+        return Math.max(it.x - w + 8, Math.min(it.x - 8, sc));
+      };
+      return [
+        { pos: 'below', x: clampTightX(it.x - w / 2),  y: it.y + 3,          w, h, pen: 0 },
+        { pos: 'below', x: clampTightX(it.x - 16),     y: it.y + 3,          w, h, pen: 2 },
+        { pos: 'below', x: clampTightX(it.x - w + 16), y: it.y + 3,          w, h, pen: 2 },
+        { pos: 'above', x: clampTightX(it.x - w / 2),  y: it.y - 36 - h - 3, w, h, pen: 4 },
+        { pos: 'above', x: clampTightX(it.x - 16),     y: it.y - 36 - h - 3, w, h, pen: 6 },
+        { pos: 'above', x: clampTightX(it.x - w + 16), y: it.y - 36 - h - 3, w, h, pen: 6 },
+        { pos: 'right', x: it.x + 17,                  y: it.y - 28,         w, h, pen: 7 },
+        { pos: 'left',  x: it.x - 17 - w,              y: it.y - 28,         w, h, pen: 7 },
       ];
-      let best = null;
-      let bestScore = Infinity;
-      for (const c of candidates) {
-        const cx = Math.max(6, Math.min(width - w - 6, c.x));
-        const cy = Math.max(6, Math.min(height - h - 6, c.y));
-        const box = { x: cx, y: cy, w, h };
-        let score = c.pen + (Math.abs(cx - c.x) + Math.abs(cy - c.y)) * 0.4;
-        const padBox = { x: box.x - 3, y: box.y - 3, w: box.w + 6, h: box.h + 6 };
-        for (const lb of placedLabels) score += boxOverlap(padBox, lb) * 65;
-        for (let p = 0; p < pinBoxes.length; p++) {
-          score += boxOverlap(p === idx ? box : padBox, pinBoxes[p]) * 110;
-        }
-        for (const ub of uiBoxes) score += boxOverlap(padBox, ub) * 32;
-        if (score < bestScore) {
-          bestScore = score;
-          best = box;
-        }
+    });
+
+    const chosen = new Array(visible.length).fill(null);
+    const scoreBox = (idx, c) => {
+      const outX = Math.max(0, 6 - c.x) + Math.max(0, c.x + c.w - (width - 6));
+      const outY = Math.max(0, 6 - c.y) + Math.max(0, c.y + c.h - (height - 6));
+      let score = c.pen + (outX * c.h + outY * c.w) * 160;
+      const padBox = { x: c.x - 3, y: c.y - 3, w: c.w + 6, h: c.h + 6 };
+      for (let j = 0; j < chosen.length; j++) {
+        if (j === idx || !chosen[j]) continue;
+        score += boxOverlap(padBox, chosen[j]) * 90;
       }
-      placedLabels.push(best);
-      it.labelX = Math.round(best.x);
-      it.labelY = Math.round(best.y);
-      it.labelW = best.w;
+      const nearBox = { x: c.x - 10, y: c.y - 10, w: c.w + 20, h: c.h + 20 };
+      for (let p = 0; p < pinBoxes.length; p++) {
+        score += boxOverlap(p === idx ? c : padBox, pinBoxes[p]) * 130;
+        if (p !== idx && boxOverlap(nearBox, pinBoxes[p]) > 0) score += 120;
+      }
+      for (const ub of uiBoxes) score += boxOverlap(padBox, ub) * 50;
+      return score;
+    };
+
+    const order = visible.map((_, i) => i).sort((a, b) => (visible[b].visited ? 1 : 0) - (visible[a].visited ? 1 : 0) || (visible[b].count || 1) - (visible[a].count || 1) || visible[a].y - visible[b].y || visible[a].x - visible[b].x);
+    for (let pass = 0; pass < 4; pass++) {
+      for (const i of order) {
+        let best = candList[i][0], bestScore = Infinity;
+        for (const c of candList[i]) {
+          const s = scoreBox(i, c);
+          if (s < bestScore) { bestScore = s; best = c; }
+        }
+        chosen[i] = best;
+      }
+    }
+
+    for (let i = 0; i < visible.length; i++) {
+      const best = chosen[i];
+      visible[i].labelX = Math.round(best.x);
+      visible[i].labelY = Math.round(best.y);
+      visible[i].labelW = best.w;
+      visible[i].labelPos = best.pos;
     }
 
     return visible;
