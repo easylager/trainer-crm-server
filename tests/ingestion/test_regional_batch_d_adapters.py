@@ -403,6 +403,25 @@ def test_shklov_find_latest_post_matches_singular_and_plural_mass_skate() -> Non
     )
 
 
+def test_shklov_find_latest_post_with_stem_config_skips_figure_skating() -> None:
+    mass_href = "https://sportshklov.by/2026/12/29/raspisanie-massovyh-katanij-28-dekabrya-03-yanvarya/"
+    index = (
+        '<h2 class="entry-title">'
+        '<a href="https://sportshklov.by/2026/12/30/raspisanie-zanyatij-po-figurnomu-kataniyu/">'
+        "Расписание занятий по фигурному катанию</a></h2>"
+        '<h2 class="entry-title">'
+        f'<a href="{mass_href}">Расписание массовых катаний 28 декабря &#8212; 03 января</a></h2>'
+    )
+    for needle in ("катани", "катания", "массового катания", "массовых катаний", None):
+        assert _shklov_find_latest_post(index, needle) == mass_href
+    figure_only = (
+        '<h2 class="entry-title">'
+        '<a href="https://sportshklov.by/2026/12/30/raspisanie-zanyatij-po-figurnomu-kataniyu/">'
+        "Расписание занятий по фигурному катанию</a></h2>"
+    )
+    assert _shklov_find_latest_post(figure_only, "катани") is None
+
+
 def test_shklov_week_window_without_year_infers_new_year_from_post_date() -> None:
     from src.ingestion.adapters_regional_batch_d import (
         _shklov_post_reference_date,

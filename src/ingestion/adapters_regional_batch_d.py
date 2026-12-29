@@ -424,6 +424,7 @@ _IMG_FULL = re.compile(r'<img[^>]+class="[^"]*size-full[^"]*"[^>]+src="([^"]+\.(
 # «19.10-25.10.2026», «16-22.11.2026» или без года: «28.12-03.01.jpg».
 _WEEK_FILENAME = re.compile(r"(\d{1,2})(?:\.(\d{2}))?-(\d{1,2})\.(\d{2})(?:\.(\d{4}))?")
 _SHKLOV_MASS_SKATE_TITLE = re.compile(r"массов\w+\s+катани\w*", re.IGNORECASE)
+_SHKLOV_MASS_SKATE_PHRASES = ("массового катания", "массовых катаний", "массовое катание", "массовые катания")
 _SHKLOV_POST_URL_DATE = re.compile(r"/(\d{4})/(\d{2})/(\d{2})/")
 _SHKLOV_UPLOAD_URL_YM = re.compile(r"/wp-content/uploads/(\d{4})/(\d{2})/")
 _SHKLOV_PUBLISHED_META = re.compile(
@@ -444,7 +445,13 @@ _WEEKDAY_BELOW_PX = 90
 
 def _shklov_find_latest_post(index_html: str, title_contains: str | None = None) -> str | None:
     needle = (title_contains or "").strip().lower()
-    use_default_re = not needle or bool(_SHKLOV_MASS_SKATE_TITLE.search(needle))
+    # На проде в конфиге стоит «катани»: это часть «массовых катаний», но подстрокой
+    # ловит и «фигурному катанию». Любой фрагмент этих фраз ищем строгим выражением.
+    use_default_re = (
+        not needle
+        or bool(_SHKLOV_MASS_SKATE_TITLE.search(needle))
+        or (len(needle) >= 4 and any(needle in phrase for phrase in _SHKLOV_MASS_SKATE_PHRASES))
+    )
     for href, title in _ENTRY_TITLE_LINK.findall(index_html):
         clean_title = html_unescape_cell(title).lower()
         if use_default_re:
