@@ -238,7 +238,7 @@
     const r = find(page.id);
     if (page.screen === 'rink' && r && !loadError) {
       const p = r.pending_training;
-      const changes = r.sessions.flatMap(s => [Date.parse(s.starts_at), Date.parse(s.ends_at)]);
+      const changes = r.sessions.flatMap(s => [M.checkinFrom(s), Date.parse(s.starts_at), Date.parse(s.ends_at), M.checkinUntil(s)]);
       if (p) changes.push(Date.parse(p.confirm_from), Date.parse(p.expires_at) + 1);
       const next = Math.min(...changes.filter(t => t > now()));
       if (Number.isFinite(next)) timer = setTimeout(() => {

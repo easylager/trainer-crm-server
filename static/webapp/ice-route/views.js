@@ -172,7 +172,7 @@
     return `<div class="ir-stand__head"><strong>Значки · ${s.badges_unlocked} из ${s.badges_total}</strong>
       ${note(s.badges_unlocked
         ? 'Цифра на значке показывает, сколько у тебя визитов на этом катке.'
-        : 'Отметься на катке во время катания, и здесь появится первый значок.')}
+        : 'Отметься на катке, и здесь появится первый значок.')}
       ${s.badges_unlocked ? action('export', 'Поделиться коллекцией', 'ir-soft') : action('route', 'Выбрать каток', 'ir-primary')}</div>
       <div class="ir-sec"><span class="ir-lbl">КАТКИ</span><div class="ir-shelf">${tiles}</div></div>`;
   }
@@ -259,12 +259,14 @@
         `<strong class="ir-done">✓ Сеанс ${M.span(s)}${slotExtra(s)} засчитан</strong>`).join('');
       if (canCheck) {
         body = done + open.map(s => action('check:' + s.session_id,
-          `<span>Отметить визит<small>Сеанс ${M.span(s)}${slotExtra(s)}</small></span>`, 'ir-primary ir-cta')).join('');
+          `<span>Отметить визит<small>Сеанс ${M.span(s)}${slotExtra(s)}${s.checkin_until ? ' · отметиться можно до ' + M.until(new Date(now).toISOString(), s.checkin_until) : ''}</small></span>`, 'ir-primary ir-cta')).join('');
       } else {
         const next = r.sessions.find(s => Date.parse(s.starts_at) > now);
+        const openHint = next && next.checkin_from
+          ? ' Отметиться можно с ' + M.until(new Date(now).toISOString(), next.checkin_from) + '.' : '';
         body = done + note(done
           ? (next ? 'Следующий сеанс ' + M.when(next.starts_at) + '.' : 'Отметка на этом сеансе уже есть.')
-          : next ? 'Сейчас катания нет. Следующий сеанс ' + M.when(next.starts_at) + '. Если ты на тренировке, переключись на «Тренировка».'
+          : next ? 'Сейчас катания нет. Следующий сеанс ' + M.when(next.starts_at) + '.' + openHint + ' Если ты на тренировке, переключись на «Тренировка».'
             : 'Сейчас катания нет. Если ты на тренировке, переключись на «Тренировка».');
       }
     }

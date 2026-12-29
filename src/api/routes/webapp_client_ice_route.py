@@ -47,6 +47,8 @@ class Slot(BaseModel):
     kind: str
     starts_at: datetime
     ends_at: datetime
+    checkin_from: datetime
+    checkin_until: datetime
     active_now: bool
     hall: str | None
     counted: bool = False
@@ -108,7 +110,7 @@ def _account(response: Response, principal: MiniAppPrincipal = Depends(get_clien
 async def get_route(
     arena_id: int | None = None, session: AsyncSession = Depends(get_session), account: int = Depends(_account)
 ):
-    """All route positions, including unmapped rinks, with ongoing and upcoming sessions for seven days."""
+    """All route positions, including unmapped rinks, with recently ended, ongoing and upcoming sessions for seven days."""
     return await ice_route(session, account, only_arena=arena_id)
 
 

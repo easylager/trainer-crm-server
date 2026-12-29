@@ -1,4 +1,4 @@
-"""Мост «Я иду» → «Ледовый маршрут»: напоминание отметиться в начале сеанса."""
+"""Мост «Я иду» → «Ледовый маршрут»: напоминание отметиться перед началом сеанса."""
 
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.application.client_profile_use_cases import sql_client_notify_telegram_id
 from src.application.ice_route_catalog import route_venues
 from src.application.ice_session_use_cases import CLIENT_ICE_SESSION_KINDS, STATUS_ACTIVE
+from src.shared.ice_route_checkin import CHECKIN_BEFORE_START
 from src.shared.notification_hours import (
     NOTIFICATION_END_HOUR,
     NOTIFICATION_START_HOUR,
@@ -22,6 +23,7 @@ from src.shared.notification_hours import (
     is_quiet_hours_bypass_active,
 )
 from src.shared.public_display import format_public_name
+from src.shared.ru_text import count_ru
 
 logger = logging.getLogger(__name__)
 
@@ -86,8 +88,17 @@ def checkin_url(base: str, rink_id: int) -> str:
     return f"{base.rstrip('/')}/webapp/client-me?{DEEP_LINK_PARAM}={int(rink_id)}"
 
 
-def reminder_text(*, place: str) -> str:
+def reminder_text(*, place: str, starts_at: datetime, now: datetime) -> str:
     name = html.escape(format_public_name(place) or "каток")
+    remaining = (starts_at - now).total_seconds()
+    if remaining > 0:
+        if remaining < 60:
+            head = f"Сеанс на катке «{name}» начнётся меньше чем через минуту."
+        else:
+            # Цикл работает раз в 30 секунд, поэтому округляем до ближайшей минуты.
+            minutes = int(remaining / 60 + 0.5)
+            head = f"Через {count_ru(minutes, 'минуту', 'минуты', 'минут')} сеанс на катке «{name}»."
+        return f"{head}\n\nКак приедешь, отметь визит в Ледовом маршруте, за визиты там дают значки."
     return (
         f"Сеанс на катке «{name}» уже начался.\n\n"
         "Когда будешь на месте, отметь визит в Ледовом маршруте. За визиты там дают значки."
@@ -113,7 +124,7 @@ _DUE_WHERE = """
     g.checkin_reminded_at IS NULL
     AND s.status = :active
     AND s.kind = ANY(:kinds)
-    AND s.starts_at_utc <= :now
+    AND s.starts_at_utc <= :latest_start
     AND s.starts_at_utc > :earliest_start
     AND s.ends_at_utc > :now
     AND (s.valid_until IS NULL OR s.valid_until >= :now)
@@ -126,6 +137,7 @@ def _due_params(now: datetime) -> dict[str, Any]:
         "active": STATUS_ACTIVE,
         "kinds": list(CLIENT_ICE_SESSION_KINDS),
         "earliest_start": now - REMIND_AFTER,
+        "latest_start": now + CHECKIN_BEFORE_START,
         "now": now,
     }
 
@@ -264,7 +276,11 @@ async def send_checkin_reminders(session: AsyncSession, bot: Any, *, now: dateti
         try:
             await bot.send_message(
                 chat_id=account,
-                text=reminder_text(place=str(row["arena_name"] or "")),
+                text=reminder_text(
+                    place=str(row["arena_name"] or ""),
+                    starts_at=row["starts_at_utc"],
+                    now=datetime.now(timezone.utc) if now is None else moment,
+                ),
                 reply_markup=reminder_keyboard(checkin_url(base, int(row["rink_id"]))),
                 disable_web_page_preview=True,
             )

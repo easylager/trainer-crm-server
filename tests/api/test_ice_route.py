@@ -140,10 +140,16 @@ async def test_live_schedule_and_user_isolation(client, db_session):
     )
     for options in ({"kind": "rental"}, {"status": "cancelled"}, {"status": "superseded"}):
         await _insert_session(db_session, aid, starts_at=NOW, **options)
-    await _insert_session(db_session, aid, starts_at=NOW - timedelta(hours=1))
+    ended = await _insert_session(db_session, aid, starts_at=NOW - timedelta(hours=1))
+    closed = await _insert_session(db_session, aid, starts_at=NOW - timedelta(minutes=70))
     await _insert_session(db_session, aid, starts_at=NOW + timedelta(days=8))
     rows = await _rinks(client)
-    assert [(s["session_id"], s["active_now"]) for s in rows[1]["sessions"]] == [(now, True), (future, False)]
+    assert [(s["session_id"], s["active_now"]) for s in rows[1]["sessions"]] == [
+        (ended, True),
+        (now, True),
+        (future, False),
+    ]
+    assert (await client.post(POST, json=_fix(aid, session_id=closed))).status_code == 409
     for slot in (future, expired):
         assert (await client.post(POST, json=_fix(aid, session_id=slot))).status_code == 409
     first = await client.post(POST, json=_fix(aid))
@@ -154,7 +160,7 @@ async def test_live_schedule_and_user_isolation(client, db_session):
     summary = (await client.get(SUMMARY, headers=other)).json()
     assert summary["rinks_unlocked"] == summary["visits"] == 0
     assert (await client.post(POST, json=_fix(aid), headers=other)).json()["visits"] == 1
-    await db_session.execute(text("DELETE FROM ice_sessions WHERE id=:id"), {"id": now})
+    await db_session.execute(text("DELETE FROM ice_sessions WHERE id IN (:id, :ended)"), {"id": now, "ended": ended})
     assert (await client.post(POST, json=_fix(aid))).json()["detail"] == "no_active_session"
     assert (await _rinks(client))[1]["visits"] == 1
 
@@ -462,3 +468,80 @@ async def test_route_marks_counted_session_and_training(client, db_session, monk
     assert (await _rinks(client))[1]["training_counted"] is True
     monkeypatch.setattr(ice_route, "_now", lambda: NOW + timedelta(hours=1))
     assert (await _rinks(client))[1]["training_counted"] is False
+
+
+@pytest.mark.parametrize(
+    ("seconds", "allowed"),
+    [
+        (-601, False),
+        (-600, True),
+        (-300, True),
+        (0, True),
+        (3599, True),
+        (3600, True),
+        (3900, True),
+        (4199, True),
+        (4200, False),
+    ],
+)
+async def test_mass_checkin_window(client, db_session, monkeypatch, seconds: int, allowed: bool):
+    aid = await _arena(db_session, 1)
+    slot = await _insert_session(db_session, aid, starts_at=NOW)
+    # Парсер ставит срок действия расписания на конец сеанса.
+    await db_session.execute(text("UPDATE ice_sessions SET valid_until=ends_at_utc WHERE id=:id"), {"id": slot})
+    moment = NOW + timedelta(seconds=seconds)
+    monkeypatch.setattr(ice_route, "_now", lambda: moment)
+    sessions = (await _rinks(client))[1]["sessions"]
+    assert any(s["session_id"] == slot and s["active_now"] for s in sessions) is allowed
+    if sessions:
+        assert datetime.fromisoformat(sessions[0]["checkin_from"]) == NOW - timedelta(minutes=10)
+        assert datetime.fromisoformat(sessions[0]["checkin_until"]) == NOW + timedelta(minutes=70)
+    if allowed:
+        far = await client.post(POST, json=_fix(aid, session_id=slot, latitude=LAT + 0.01))
+        assert far.json()["detail"] == "outside_rink"
+    response = await client.post(POST, json=_fix(aid, session_id=slot))
+    if allowed:
+        assert response.status_code == 200, response.text
+        assert response.json()["session_id"] == slot
+        repeated = await client.post(POST, json=_fix(aid, session_id=slot))
+        assert repeated.json()["detail"] == "session_already_counted"
+    else:
+        assert response.status_code == 409
+        assert response.json()["detail"] == "no_active_session"
+
+
+async def test_early_checkin_requires_location_measured_in_window(client, db_session, monkeypatch):
+    aid = await _arena(db_session, 1)
+    slot = await _insert_session(db_session, aid, starts_at=NOW)
+    opens = NOW - timedelta(minutes=10)
+    monkeypatch.setattr(ice_route, "_now", lambda: opens + timedelta(seconds=5))
+    stale = await client.post(
+        POST, json=_fix(aid, session_id=slot, measured_at=(opens - timedelta(seconds=1)).isoformat())
+    )
+    assert stale.json()["detail"] == "no_active_session"
+    await db_session.execute(text("UPDATE ice_sessions SET status='cancelled' WHERE id=:id"), {"id": slot})
+    assert (await client.post(POST, json=_fix(aid, session_id=slot))).json()["detail"] == "no_active_session"
+
+
+async def test_grace_after_end_does_not_restore_invalid_session(client, db_session, monkeypatch):
+    aid = await _arena(db_session, 1)
+    slot = await _insert_session(db_session, aid, starts_at=NOW)
+    await db_session.execute(
+        text("UPDATE ice_sessions SET valid_until=ends_at_utc - interval '1 second' WHERE id=:id"), {"id": slot}
+    )
+    monkeypatch.setattr(ice_route, "_now", lambda: NOW + timedelta(minutes=65))
+    assert (await _rinks(client))[1]["sessions"] == []
+    assert (await client.post(POST, json=_fix(aid, session_id=slot))).json()["detail"] == "no_active_session"
+
+
+@pytest.mark.parametrize(("minutes", "expected"), [(55, "previous"), (60, "next"), (65, "next"), (70, "next")])
+async def test_unspecified_checkin_prefers_current_session(
+    client, db_session, monkeypatch, minutes: int, expected: str
+):
+    aid = await _arena(db_session, 1)
+    previous = await _insert_session(db_session, aid, starts_at=NOW)
+    following = await _insert_session(db_session, aid, starts_at=NOW + timedelta(minutes=65))
+    monkeypatch.setattr(ice_route, "_now", lambda: NOW + timedelta(minutes=minutes))
+    response = await client.post(POST, json=_fix(aid))
+    assert response.status_code == 200, response.text
+    assert response.json()["session_id"] == (previous if expected == "previous" else following)

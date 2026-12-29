@@ -33,8 +33,15 @@
     return now < Date.parse(p.confirm_from) ? 'wait' : 'confirm';
   }
 
+  // Границы отметки присылает сервер. Без них остаётся время самого сеанса.
+  function checkinFrom(s) {
+    return Date.parse(s.checkin_from || s.starts_at);
+  }
+  function checkinUntil(s) {
+    return Date.parse(s.checkin_until || s.ends_at);
+  }
   function active(rink, now) {
-    return rink.sessions.filter(s => Date.parse(s.starts_at) <= now && now < Date.parse(s.ends_at));
+    return rink.sessions.filter(s => checkinFrom(s) <= now && now < checkinUntil(s));
   }
 
   const MAX_ACCURACY = 100;
@@ -430,7 +437,7 @@
     return null;
   }
 
-  const model = { visits, needed, awards, arenaHop, hockeyCount, earned, next, collection, stats, training, active,
+  const model = { visits, needed, awards, arenaHop, hockeyCount, earned, next, collection, stats, training, active, checkinFrom, checkinUntil,
     errors, checkin, applyResult, distanceMetres, nearestRinks, formatDistance, locateOutcome, silentFix, AT_RINK_M, time, day, span, when, until, localInput, invitation, inviteSlot, inviteUrl, isStale, MAX_ACCURACY, shortName, routeMap, detailMap, regions, FRAMES };
   if (typeof module === 'object' && module.exports) module.exports = model;
   else root.IceRouteModel = model;

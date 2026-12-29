@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.application.ice_route_catalog import RINKS, THRESHOLDS, Rink, Venue, route_venues
 from src.application.ice_session_use_cases import CLIENT_ICE_SESSION_KINDS, STATUS_ACTIVE, resolve_arena_timezone
+from src.shared.ice_route_checkin import CHECKIN_AFTER_END, CHECKIN_BEFORE_START, checkin_from, checkin_until
 
 _MIN_TRAINING = timedelta(minutes=30)
 _MAX_TRAINING = timedelta(minutes=180)
@@ -40,16 +41,26 @@ def _badge(rink: Rink, threshold: int, awarded_at: datetime) -> dict:
     return {**_reward(rink, threshold), "awarded_at": awarded_at}
 
 
+# Расписание обычно действует до конца сеанса. Если оно действовало в конце,
+# даём ещё немного времени на отметку визита. Аннулированные раньше сеансы не возвращаем.
 _VISIBLE_SESSIONS = """
     SELECT id, arena_id, kind, starts_at_utc, ends_at_utc, hall
     FROM ice_sessions
-    WHERE status = :active AND kind = ANY(:kinds) AND ends_at_utc > :now
-      AND (valid_until IS NULL OR valid_until >= :now)
+    WHERE status = :active AND kind = ANY(:kinds) AND ends_at_utc > :ended_after
+      AND (
+        valid_until IS NULL OR valid_until >= :now
+        OR valid_until >= ends_at_utc
+      )
 """
 
 
 def _session_params(now: datetime) -> dict:
-    return {"active": STATUS_ACTIVE, "kinds": list(CLIENT_ICE_SESSION_KINDS), "now": now}
+    return {
+        "active": STATUS_ACTIVE,
+        "kinds": list(CLIENT_ICE_SESSION_KINDS),
+        "now": now,
+        "ended_after": now - CHECKIN_AFTER_END,
+    }
 
 
 async def summary(session: AsyncSession, account_key: int) -> dict:
@@ -103,7 +114,9 @@ async def ice_route(session: AsyncSession, account_key: int, *, only_arena: int 
                 "kind": slot.kind,
                 "starts_at": slot.starts_at_utc,
                 "ends_at": slot.ends_at_utc,
-                "active_now": slot.starts_at_utc <= now,
+                "checkin_from": checkin_from(slot.starts_at_utc),
+                "checkin_until": checkin_until(slot.ends_at_utc),
+                "active_now": checkin_from(slot.starts_at_utc) <= now < checkin_until(slot.ends_at_utc),
                 "hall": slot.hall,
             }
         )
@@ -281,14 +294,26 @@ async def _mass_session(
     slot = (
         await session.execute(
             text(_VISIBLE_SESSIONS + """
-                    AND arena_id = :arena AND starts_at_utc <= :now
+                    AND arena_id = :arena AND starts_at_utc <= :latest_start
+                    AND starts_at_utc <= :latest_measured_start
                     AND (CAST(:slot AS integer) IS NULL OR id = :slot)
-                    ORDER BY starts_at_utc, id LIMIT 1 FOR SHARE
+                    ORDER BY CASE
+                        WHEN starts_at_utc <= :now AND ends_at_utc > :now THEN 0
+                        WHEN starts_at_utc > :now THEN 1
+                        ELSE 2
+                    END, starts_at_utc, id
+                    LIMIT 1 FOR SHARE
                 """),
-            {**_session_params(now), "arena": venue.arena_id, "slot": session_id},
+            {
+                **_session_params(now),
+                "arena": venue.arena_id,
+                "slot": session_id,
+                "latest_start": now + CHECKIN_BEFORE_START,
+                "latest_measured_start": measured_at + CHECKIN_BEFORE_START,
+            },
         )
     ).first()
-    if not slot or measured_at < slot.starts_at_utc:
+    if not slot or measured_at < checkin_from(slot.starts_at_utc):
         raise CheckinError("no_active_session")
     return slot.id, slot.starts_at_utc, slot.kind
 

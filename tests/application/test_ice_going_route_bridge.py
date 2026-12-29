@@ -94,7 +94,7 @@ async def _going_now(db, *, offset: timedelta = timedelta(minutes=-5), index: in
 
 
 def test_copy_is_plain_and_escapes_place() -> None:
-    body = bridge.reminder_text(place="Каток <A>")
+    body = bridge.reminder_text(place="Каток <A>", starts_at=NOW, now=NOW)
     assert "уже начался" in body and "Ледовом маршруте" in body and "&lt;A&gt;" in body and "—" not in body
     assert bridge.checkin_url(BASE + "/", 0) == BASE + "/webapp/client-me?ice_route=0"
 
@@ -118,14 +118,18 @@ async def test_reminder_opens_rink_checkin_once(route, db_session) -> None:
 
 @pytest.mark.parametrize(
     ("minutes", "expected"),
-    [(15, 0), (1, 0), (0, 1), (-14, 1), (-15, 0), (-90, 0)],
+    [(15, 0), (11, 0), (10, 1), (1, 1), (0, 1), (-14, 1), (-15, 0), (-90, 0)],
 )
 async def test_reminder_window(route, db_session, minutes: int, expected: int) -> None:
     await _going_now(db_session, offset=timedelta(minutes=minutes))
     bot = _bot()
     assert await bridge.send_checkin_reminders(db_session, bot, now=NOW) == expected
     if expected:
-        assert "уже начался" in bot.send_message.await_args.kwargs["text"]
+        body = bot.send_message.await_args.kwargs["text"]
+        if minutes > 0:
+            assert body.startswith("Через ") and "уже начался" not in body
+        else:
+            assert "уже начался" in body
 
 
 async def test_finished_session_is_not_reminded(route, db_session, monkeypatch) -> None:
@@ -453,3 +457,69 @@ async def test_migration_round_trip(db_session, monkeypatch) -> None:
         migration.downgrade()
 
     await (await db_session.connection()).run_sync(migrate)
+
+
+@pytest.mark.parametrize(
+    ("seconds", "expected"),
+    [
+        (600, "Через 10 минут сеанс на катке «ТЦ Замок»."),
+        (570, "Через 10 минут сеанс на катке «ТЦ Замок»."),
+        (300, "Через 5 минут сеанс на катке «ТЦ Замок»."),
+        (120, "Через 2 минуты сеанс на катке «ТЦ Замок»."),
+        (60, "Через 1 минуту сеанс на катке «ТЦ Замок»."),
+        (30, "Сеанс на катке «ТЦ Замок» начнётся меньше чем через минуту."),
+        (0, "Сеанс на катке «ТЦ Замок» уже начался."),
+        (-60, "Сеанс на катке «ТЦ Замок» уже начался."),
+    ],
+)
+def test_copy_uses_actual_time_until_start(seconds: int, expected: str) -> None:
+    body = bridge.reminder_text(place="ТЦ Замок", starts_at=NOW + timedelta(seconds=seconds), now=NOW)
+    assert body.split("\n\n")[0] == expected
+    assert "Ледовом маршруте" in body and "—" not in body
+    if seconds > 0:
+        assert "Как приедешь, отметь визит" in body
+
+
+async def test_late_going_gets_next_reminder_and_only_once(route, db_session) -> None:
+    from src.application.ice_session_going import set_going
+
+    aid = await _arena(db_session, 0)
+    sid = await _insert_session(db_session, aid, starts_at=NOW + timedelta(minutes=4))
+    cid, _ = await _person(db_session)
+    bot = _bot()
+    assert await bridge.send_checkin_reminders(db_session, bot, now=NOW) == 0
+    await set_going(db_session, client_id=cid, ice_session_id=sid, going=True)
+    assert await bridge.send_checkin_reminders(db_session, bot, now=NOW) == 1
+    assert bot.send_message.await_args.kwargs["text"].startswith("Через 4 минуты сеанс")
+    for minutes in (1, 4, 10):
+        assert await bridge.send_checkin_reminders(db_session, bot, now=NOW + timedelta(minutes=minutes)) == 0
+    bot.send_message.assert_awaited_once()
+
+
+async def test_cancelled_going_before_session_gets_no_reminder(route, db_session) -> None:
+    from src.application.ice_session_going import set_going
+
+    _, sid, cid, tid = await _going_now(db_session, offset=timedelta(minutes=5))
+    # Напоминание уже выбрано из базы, но пользователь успел отменить «Я иду».
+    assert len(await bridge.due_reminders(db_session, now=NOW)) == 1
+    await set_going(db_session, client_id=cid, ice_session_id=sid, going=False)
+    assert await bridge.claim_reminder(db_session, account_key=tid, ice_session_id=sid, now=NOW) == []
+    bot = _bot()
+    for minutes in (0, 5, 10):
+        assert await bridge.send_checkin_reminders(db_session, bot, now=NOW + timedelta(minutes=minutes)) == 0
+    bot.send_message.assert_not_awaited()
+
+
+async def test_reminders_sent_at_start_before_update_are_not_repeated(route, db_session) -> None:
+    aid, sid, cid, tid = await _going_now(db_session, offset=timedelta(minutes=-3))
+    await db_session.execute(
+        text("UPDATE ice_session_goings SET checkin_reminded_at=:at WHERE client_id=:c AND ice_session_id=:s"),
+        {"at": NOW - timedelta(minutes=3), "c": cid, "s": sid},
+    )
+    upcoming = await _insert_session(db_session, aid, starts_at=NOW + timedelta(minutes=8))
+    await _go(db_session, cid, upcoming)
+    bot = _bot()
+    assert await bridge.send_checkin_reminders(db_session, bot, now=NOW) == 1
+    assert bot.send_message.await_args.kwargs["text"].startswith("Через 8 минут")
+    assert await bridge.send_checkin_reminders(db_session, bot, now=NOW + timedelta(minutes=8)) == 0
+    assert bot.send_message.await_args.kwargs["chat_id"] == tid

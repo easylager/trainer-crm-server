@@ -800,3 +800,27 @@ test('карта загружает одну местную подложку, и
   assert.match(by, /data-ir="region:/);
   assert.doesNotMatch(by, /maps\/(minsk|brest)/);
 });
+
+test('отметка визита открывается до начала сеанса и закрывается после его конца', async () => {
+  const s = { session_id: 9, starts_at: '2026-12-28T18:00:00Z', ends_at: '2026-12-28T19:00:00Z',
+    checkin_from: '2026-12-28T17:50:00Z', checkin_until: '2026-12-28T19:10:00Z' };
+  const r = { ...rink(), center: [53, 27], url: 'https://glideclub.by/p/minsk/zamok', sessions: [s] };
+  for (const [at, open] of [
+    ['2026-12-28T17:49:59Z', false], ['2026-12-28T17:50:00Z', true],
+    ['2026-12-28T18:00:00Z', true], ['2026-12-28T19:00:00Z', true],
+    ['2026-12-28T19:09:59Z', true], ['2026-12-28T19:10:00Z', false],
+  ]) {
+    assert.equal(M.active(r, Date.parse(at)).length, open ? 1 : 0, at);
+    const page = await screen([r], at);
+    await page.open('checkin', 0);
+    if (open) {
+      assert.match(page.dialog.innerHTML, /data-ir="check:9"/);
+      assert.match(page.dialog.innerHTML, /отметиться можно до 22:10/);
+    } else {
+      assert.doesNotMatch(page.dialog.innerHTML, /data-ir="check:9"/);
+    }
+  }
+  const early = await screen([r], '2026-12-28T17:40:00Z');
+  await early.open('checkin', 0);
+  assert.match(early.dialog.innerHTML, /Отметиться можно с 20:50/);
+});
