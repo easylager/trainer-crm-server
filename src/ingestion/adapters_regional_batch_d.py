@@ -421,8 +421,15 @@ class MolodechnoSrcParser(IceParser):
 _ENTRY_TITLE_LINK = re.compile(r'<h2 class="entry-title"><a href="([^"]+)"[^>]*>([^<]*)</a></h2>', re.S)
 # Клуб выкладывает то JPG, то PNG (16.11.2026 — «16-22.11.2026.png»).
 _IMG_FULL = re.compile(r'<img[^>]+class="[^"]*size-full[^"]*"[^>]+src="([^"]+\.(?:jpe?g|png|webp))"', re.I)
-# «19.10-25.10.2026» или без месяца у начала, если он тот же: «16-22.11.2026».
-_WEEK_FILENAME = re.compile(r"(\d{2})(?:\.(\d{2}))?-(\d{2})\.(\d{2})\.(\d{4})")
+# «19.10-25.10.2026», «16-22.11.2026» или без года: «28.12-03.01.jpg».
+_WEEK_FILENAME = re.compile(r"(\d{1,2})(?:\.(\d{2}))?-(\d{1,2})\.(\d{2})(?:\.(\d{4}))?")
+_SHKLOV_MASS_SKATE_TITLE = re.compile(r"массов\w+\s+катани\w*", re.IGNORECASE)
+_SHKLOV_POST_URL_DATE = re.compile(r"/(\d{4})/(\d{2})/(\d{2})/")
+_SHKLOV_UPLOAD_URL_YM = re.compile(r"/wp-content/uploads/(\d{4})/(\d{2})/")
+_SHKLOV_PUBLISHED_META = re.compile(
+    r'(?:property="article:published_time"[^>]+content="|datetime=")(\d{4}-\d{2}-\d{2})',
+    re.IGNORECASE,
+)
 _HEADER_DAY = re.compile(r"^\d{1,2}$")
 _OCR_TIME_TOKEN = re.compile(r"^(\d{1,2})[.:](\d{2})-(\d{1,2})[.:](\d{2})$")
 _WEEKDAY_TOKEN = re.compile(
@@ -435,12 +442,51 @@ _WEEKDAY_INDEX = {
 _WEEKDAY_BELOW_PX = 90
 
 
-def _shklov_find_latest_post(index_html: str, title_contains: str) -> str | None:
-    needle = title_contains.lower()
+def _shklov_find_latest_post(index_html: str, title_contains: str | None = None) -> str | None:
+    needle = (title_contains or "").strip().lower()
+    use_default_re = not needle or bool(_SHKLOV_MASS_SKATE_TITLE.search(needle))
     for href, title in _ENTRY_TITLE_LINK.findall(index_html):
-        if needle in html_unescape_cell(title).lower():
+        clean_title = html_unescape_cell(title).lower()
+        if use_default_re:
+            if _SHKLOV_MASS_SKATE_TITLE.search(clean_title):
+                return href
+        elif needle in clean_title:
             return href
     return None
+
+
+def _shklov_post_reference_date(
+    post_url: str | None,
+    post_html: str | None,
+    image_url: str | None,
+    fallback: date,
+) -> date:
+    """Дата публикации поста Шклова (URL /YYYY/MM/DD/, meta/time, папка uploads) для вывода года."""
+    if post_url:
+        m = _SHKLOV_POST_URL_DATE.search(post_url)
+        if m:
+            try:
+                return date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+            except ValueError:
+                pass
+    if post_html:
+        m = _SHKLOV_PUBLISHED_META.search(post_html)
+        if m:
+            try:
+                return date.fromisoformat(m.group(1))
+            except ValueError:
+                pass
+    if image_url:
+        m = _SHKLOV_UPLOAD_URL_YM.search(image_url)
+        if m:
+            year, month = int(m.group(1)), int(m.group(2))
+            if (year, month) == (fallback.year, fallback.month):
+                return fallback
+            try:
+                return date(year, month, 15)
+            except ValueError:
+                pass
+    return fallback
 
 
 async def _fetch_shklov_index_html(job: ParserJob) -> str:
@@ -461,11 +507,12 @@ def _shklov_find_image_url(post_html: str) -> str | None:
     return m.group(1) if m else None
 
 
-async def _load_shklov_photo(job: ParserJob) -> tuple[bytes, str] | None:
+async def _load_shklov_photo(job: ParserJob) -> tuple[bytes, str, date] | None:
+    fallback_ref = parser_reference_date(job.config)
     fixture_dir = job.config.get("fixture_dir")
     if fixture_dir:
         filename = str(job.config.get("photo_filename") or "31.08-06.09.2026.jpg")
-        return (Path(fixture_dir) / filename).read_bytes(), filename
+        return (Path(fixture_dir) / filename).read_bytes(), filename, fallback_ref
     index_html = await _fetch_shklov_index_html(job)
     href = _shklov_find_latest_post(index_html, str(job.config.get("title_contains") or "массового катания"))
     if not href:
@@ -476,32 +523,68 @@ async def _load_shklov_photo(job: ParserJob) -> tuple[bytes, str] | None:
     if not image_url:
         raise RuntimeError("Шклов: фото расписания не найдено в посте")
     filename = image_url.rsplit("/", 1)[-1]
-    return await _fetch_bytes(image_url), filename
+    ref_date = _shklov_post_reference_date(post_url, post_html, image_url, fallback_ref)
+    return await _fetch_bytes(image_url), filename, ref_date
 
 
-def _shklov_month_year(filename: str) -> tuple[int, int]:
-    m = _WEEK_FILENAME.search(filename)
-    if not m:
-        today = minsk_today()
-        return today.month, today.year
-    end_month = int(m.group(4))
-    year = int(m.group(5))
-    return end_month, year
-
-
-def _shklov_week_window(filename: str) -> tuple[date, date] | None:
-    """Период недели из имени файла ``19.10-25.10.2026.jpg`` или ``16-22.11.2026.png``; переход через год учтён."""
+def _shklov_week_window(filename: str, *, reference: date | None = None) -> tuple[date, date] | None:
+    """Период недели из имени файла (с годом или без, например 28.12-03.01.jpg); переход через год учтён."""
     m = _WEEK_FILENAME.search(filename)
     if not m:
         return None
-    start_day, end_day, end_month, year = int(m.group(1)), int(m.group(3)), int(m.group(4)), int(m.group(5))
+    start_day, end_day, end_month = int(m.group(1)), int(m.group(3)), int(m.group(4))
     start_month = int(m.group(2)) if m.group(2) else end_month
-    try:
-        end = date(year, end_month, end_day)
-        start = date(year - 1 if start_month > end_month else year, start_month, start_day)
-    except ValueError:
+    year_str = m.group(5)
+    if year_str is not None:
+        year = int(year_str)
+        try:
+            end = date(year, end_month, end_day)
+            start = date(year - 1 if start_month > end_month else year, start_month, start_day)
+        except ValueError:
+            return None
+        return (start, end) if start <= end else None
+
+    ref = reference or minsk_today()
+    best: tuple[int, date, date] | None = None
+    for start_year in (ref.year - 1, ref.year, ref.year + 1):
+        end_year = start_year + 1 if start_month > end_month else start_year
+        try:
+            start = date(start_year, start_month, start_day)
+            end = date(end_year, end_month, end_day)
+        except ValueError:
+            continue
+        if start > end:
+            continue
+        dist = 0 if start <= ref <= end else min(abs((ref - start).days), abs((ref - end).days))
+        if best is None or dist < best[0]:
+            best = (dist, start, end)
+    return (best[1], best[2]) if best is not None else None
+
+
+def _shklov_resolve_date_without_window(
+    day_num: int, weekday: int | None, reference: date
+) -> date | None:
+    """Вывод даты по числу (и дню недели) относительно даты поста, когда в имени файла нет периода."""
+    ym_candidates = [
+        (reference.year - 1, 12) if reference.month == 1 else (reference.year, reference.month - 1),
+        (reference.year, reference.month),
+        (reference.year + 1, 1) if reference.month == 12 else (reference.year, reference.month + 1),
+    ]
+    dates: list[date] = []
+    for y, m in ym_candidates:
+        try:
+            dates.append(date(y, m, day_num))
+        except ValueError:
+            continue
+    if not dates:
         return None
-    return (start, end) if start <= end else None
+    nearby = [d for d in dates if -7 <= (d - reference).days <= 14]
+    pool = nearby or dates
+    if weekday is not None:
+        pool = [d for d in pool if d.weekday() == weekday]
+        if not pool:
+            return None
+    return min(pool, key=lambda d: abs((d - reference).days))
 
 
 def _shklov_resolve_date(day_num: int, weekday: int | None, window: tuple[date, date]) -> date | None:
@@ -632,10 +715,9 @@ class ShklovArenaParser(IceParser):
         loaded = await _load_shklov_photo(job)
         if loaded is None:
             return Extraction(arena_id=job.arena_id, parser_key=self.parser_key, snapshot="", slots=[])
-        image_bytes, filename = loaded
+        image_bytes, filename, ref_date = loaded
         prices_html = await load_source_text(job, filename="uslugi.html", url_keys=("prices_url",))
-        month, year = _shklov_month_year(filename)
-        window = _shklov_week_window(filename)
+        window = _shklov_week_window(filename, reference=ref_date)
         adult, child, rental = _shklov_prices(prices_html)
         tsv_text = await _ocr_tsv(image_bytes)
         age_note = "детский до 14 лет; прокат дет. 4.10, в каноне взр. 4.20"
@@ -644,14 +726,11 @@ class ShklovArenaParser(IceParser):
         for day_num, weekday, start, end in _shklov_parse_grid_with_weekdays(tsv_text):
             if window is not None:
                 local_date = _shklov_resolve_date(day_num, weekday, window)
-                if local_date is None:
-                    date_conflicts.append(f"{day_num} / weekday={weekday} / {start}-{end}")
-                    continue
             else:
-                try:
-                    local_date = date(year, month, day_num)
-                except ValueError:
-                    continue
+                local_date = _shklov_resolve_date_without_window(day_num, weekday, ref_date)
+            if local_date is None:
+                date_conflicts.append(f"{day_num} / weekday={weekday} / {start}-{end}")
+                continue
             slots.append(
                 ExtractedSlot(
                     local_date=local_date.isoformat(),

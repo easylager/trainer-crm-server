@@ -46,7 +46,7 @@ SHKLOV_ARENA_CONFIG: dict = {
     "prices_url": "http://sportshklov.by/uslugi/",
     "timezone": "Europe/Minsk",
     "kind": "public_skate",
-    "title_contains": "массового катания",
+    "title_contains": "катани",
     "fetch_scheme": "http",
     "prices_already_minor": True,
     "requires_by_egress": False,

@@ -377,3 +377,113 @@ async def test_shklov_real_photo_with_typo_gets_corrected_dates() -> None:
     got = sorted((s.local_date, s.starts_at_local) for s in extraction.slots)
     assert got == [("2026-10-20", "14:00"), ("2026-10-21", "14:15"), ("2026-10-22", "13:30")]
     assert extraction.snapshot["date_conflicts"] == []
+
+def test_shklov_find_latest_post_matches_singular_and_plural_mass_skate() -> None:
+    plural_index = (
+        '<h2 class="entry-title">'
+        '<a href="https://sportshklov.by/2026/12/29/raspisanie-massovyh-katanij-28-dekabrya-03-yanvarya/">'
+        "Расписание массовых катаний 28 декабря &#8212; 03 января</a></h2>"
+    )
+    singular_index = (
+        '<h2 class="entry-title">'
+        '<a href="https://sportshklov.by/2026/10/19/raspisanie-massovogo-kataniya/">'
+        "Расписание массового катания 19-25 октября</a></h2>"
+    )
+    assert (
+        _shklov_find_latest_post(plural_index, "массового катания")
+        == "https://sportshklov.by/2026/12/29/raspisanie-massovyh-katanij-28-dekabrya-03-yanvarya/"
+    )
+    assert (
+        _shklov_find_latest_post(singular_index, "массовых катаний")
+        == "https://sportshklov.by/2026/10/19/raspisanie-massovogo-kataniya/"
+    )
+    assert (
+        _shklov_find_latest_post(plural_index, "катани")
+        == "https://sportshklov.by/2026/12/29/raspisanie-massovyh-katanij-28-dekabrya-03-yanvarya/"
+    )
+
+
+def test_shklov_week_window_without_year_infers_new_year_from_post_date() -> None:
+    from src.ingestion.adapters_regional_batch_d import (
+        _shklov_post_reference_date,
+        _shklov_resolve_date_without_window,
+        _shklov_week_window,
+    )
+
+    ref_dec = _shklov_post_reference_date(
+        "https://sportshklov.by/2026/12/29/raspisanie-massovyh-katanij-28-dekabrya-03-yanvarya/",
+        "",
+        "http://sportshklov.by/wp-content/uploads/2026/12/28.12-03.01.jpg",
+        date(2026, 12, 29),
+    )
+    assert ref_dec == date(2026, 12, 29)
+    assert _shklov_week_window("28.12-03.01.jpg", reference=ref_dec) == (date(2026, 12, 28), date(2027, 1, 3))
+    assert _shklov_week_window("28.12-03.01.jpg", reference=date(2027, 1, 2)) == (date(2026, 12, 28), date(2027, 1, 3))
+    assert _shklov_week_window("04.01-10.01.jpg", reference=date(2026, 12, 30)) == (date(2027, 1, 4), date(2027, 1, 10))
+    assert _shklov_resolve_date_without_window(30, 2, date(2026, 12, 29)) == date(2026, 12, 30)
+    assert _shklov_resolve_date_without_window(1, 4, date(2026, 12, 29)) == date(2027, 1, 1)
+    assert _shklov_resolve_date_without_window(3, 6, date(2026, 12, 29)) == date(2027, 1, 3)
+
+
+@pytest.mark.asyncio
+async def test_shklov_extract_new_year_poster_without_year_in_filename(monkeypatch) -> None:
+    index_html = (
+        '<h2 class="entry-title">'
+        '<a href="https://sportshklov.by/2026/12/29/raspisanie-massovyh-katanij-28-dekabrya-03-yanvarya/">'
+        "Расписание массовых катаний 28 декабря &#8212; 03 января</a></h2>"
+    )
+    post_html = (
+        '<img class="size-full aligncenter" '
+        'src="http://sportshklov.by/wp-content/uploads/2026/12/28.12-03.01.jpg">'
+    )
+    prices_html = (_FIXTURES / "shklov-arena/uslugi.html").read_text(encoding="utf-8")
+
+    def _tok(left: int, top: int, text: str) -> str:
+        return f"5\t1\t1\t1\t1\t1\t{left}\t{top}\t40\t20\t95\t{text}"
+
+    tsv_lines = [
+        "level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext",
+        _tok(100, 100, "30"), _tok(100, 140, "среда"), _tok(100, 200, "13:30-14:15"), _tok(100, 240, "15:00-15:45"),
+        _tok(250, 100, "31"), _tok(250, 140, "четверг"), _tok(250, 200, "13:30-14:15"), _tok(250, 240, "15:00-15:45"),
+        _tok(400, 100, "1"), _tok(400, 140, "пятница"), _tok(400, 200, "13:30-14:15"), _tok(400, 240, "17:45-18:30"),
+        _tok(550, 100, "2"), _tok(550, 140, "суббота"), _tok(550, 200, "19:15-20:00"),
+        _tok(700, 100, "3"), _tok(700, 140, "воскресенье"), _tok(700, 200, "20:30-21:15"),
+    ]
+    fake_tsv = "\n".join(tsv_lines)
+
+    async def _fake_fetch_text(url: str) -> str:
+        if "category/raspisania" in url:
+            return index_html
+        if "raspisanie-massovyh-katanij" in url:
+            return post_html
+        if "uslugi" in url:
+            return prices_html
+        raise AssertionError(f"unexpected url: {url}")
+
+    async def _fake_fetch_bytes(_url: str) -> bytes:
+        return b"fake-jpeg"
+
+    async def _fake_ocr(_img: bytes) -> str:
+        return fake_tsv
+
+    monkeypatch.setattr("src.ingestion.adapters_regional_batch_d.fetch_http_text", _fake_fetch_text)
+    monkeypatch.setattr("src.ingestion.source_io.fetch_http_text", _fake_fetch_text)
+    monkeypatch.setattr("src.ingestion.adapters_regional_batch_d._fetch_bytes", _fake_fetch_bytes)
+    monkeypatch.setattr("src.ingestion.adapters_regional_batch_d._ocr_tsv", _fake_ocr)
+
+    cfg = dict(SHKLOV_ARENA_CONFIG)
+    cfg["title_contains"] = "массового катания"
+    job = _job(arena_id=42, parser_key=PARSER_KEY_SHKLOV_ARENA, config=cfg, job_id=204)
+    extraction = await ShklovArenaParser().extract(job)
+    got = sorted((s.local_date, s.starts_at_local) for s in extraction.slots)
+    assert got == [
+        ("2026-12-30", "13:30"),
+        ("2026-12-30", "15:00"),
+        ("2026-12-31", "13:30"),
+        ("2026-12-31", "15:00"),
+        ("2027-01-01", "13:30"),
+        ("2027-01-01", "17:45"),
+        ("2027-01-02", "19:15"),
+        ("2027-01-03", "20:30"),
+    ]
+    assert extraction.snapshot["date_conflicts"] == []
